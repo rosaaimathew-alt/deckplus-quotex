@@ -24,6 +24,7 @@ import { TodoDock } from './components/TodoPanel'
 import { openTodoCount } from './lib/todos'
 import { DEMO, resetDemo } from './demo'
 import PushCard from './components/PushCard'
+import MailboxNudge from './components/MailboxNudge'
 import { useIsPhone, canUseField, setViewPref } from './field/fieldMode'
 
 const ROLE_LABEL = { sales: 'Sales', pm: 'Project manager', manager: 'Manager' }
@@ -300,6 +301,8 @@ export default function AppShell() {
             <button onClick={resetDemo} className="underline underline-offset-2 hover:opacity-80 font-medium shrink-0">Reset demo</button>
           </div>
         )}
+
+        <MailboxNudge />
 
         {/* Top bar: search everything, to-do */}
         <header className="lg:hidden h-14 bg-white border-b border-gray-200 flex items-center gap-2 sm:gap-3 px-3 sm:px-4 no-print shrink-0">

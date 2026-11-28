@@ -5,6 +5,7 @@ import { extractDominantColor, applyBrandStyles, applyTheme, DEFAULT_BRAND_COLOR
 import { canCustomizeBranding, PLAN_ORDER, PLAN_META } from '../plans'
 import { ROLE_ORDER, ROLE_META } from '../roles'
 import { DEMO } from '../demo'
+import { refreshMailbox, fetchRetry } from '../lib/mailbox'
 import { TeamCard, PasswordCard } from '../components/TeamCard'
 import { CompanySignatureCard, WelcomeEmailCard } from '../components/ContractAutomationCards'
 
@@ -49,24 +50,30 @@ function EmailConnectCard() {
   const [f, setF] = useState({ provider: 'gmail', email: '', password: '', host: '', port: 587, companyDefault: false })
   const set = (p) => setF(x => ({ ...x, ...p }))
 
+  // (a request that never got through is tried again before anything is shown: lib/mailbox)
   const load = useCallback(async () => {
-    try {
-      const r = await fetch('/api/google-auth/mailbox-status')
-      const body = await r.json().catch(() => ({}))
-      if (!r.ok) { setLoadErr(body.error || `Couldn't load your email settings (error ${r.status}).`); return }
-      setStatus(body); setLoadErr('')
-    } catch { setLoadErr("Couldn't reach the server.") }
+    setLoadErr('')
+    if (DEMO) return
+    const out = await refreshMailbox()
+    if (out.status) setStatus(out.status)
+    else setLoadErr(out.error || "Couldn't load your email settings.")
   }, [])
   useEffect(() => { load() }, [load])
+  // "Connect email" (the bar at the top of the app, Send to Client) lands here
+  const card = useRef(null)
+  useEffect(() => {
+    if (back.get('email') || back.get('mailbox')) setTimeout(() => card.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const post = async (action, payload, label) => {
     setBusy(label); setError(''); setNote('')
     try {
-      const r = await fetch(`/api/google-auth/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) })
+      const r = await fetchRetry(`/api/google-auth/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }, action === 'mailbox-test' ? 1 : 3)
       const body = await r.json().catch(() => ({}))
       if (!r.ok) { setError(body.error || `Something went wrong (error ${r.status}).`); return null }
       return body
-    } catch { setError("Couldn't reach the server."); return null }
+    } catch { setError("Couldn't reach the server. Check your internet connection and try again."); return null }
     finally { setBusy('') }
   }
   const signInWithGoogle = async () => {
@@ -96,14 +103,14 @@ function EmailConnectCard() {
   const providerLabel = (m) => m.provider === 'google' ? 'Google · signed in with Google' : (providers[m.provider]?.label || m.host)
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5">
+    <div ref={card} className="bg-white rounded-xl border border-gray-200 p-5">
       <div className="flex items-center gap-2 mb-1">
         <Mail size={16} className="text-gray-400" />
         <h3 className="font-semibold text-gray-800 text-sm">Email Account</h3>
       </div>
       <p className="text-xs text-gray-400 mb-4">Connect your own mailbox so the quotes, follow-ups and reminders you send come from your address.</p>
 
-      {loadErr && <p className="text-xs text-red-600 mb-3">{loadErr}</p>}
+      {loadErr && <p className="text-xs text-red-600 mb-3">{loadErr} <button type="button" onClick={load} className="underline font-semibold">Try again</button></p>}
 
       {mine && !editing && (
         <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3">

@@ -10,6 +10,7 @@ import { supabase } from '../supabase'
 import { useStore } from '../store'
 import { QuickPicks } from './FilterBar'
 import { loadContractReminders } from '../lib/contractReminders'
+import { useMailbox } from '../lib/mailbox'
 
 const DAILY = 1
 const EVERY = [
@@ -23,6 +24,7 @@ const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${d.toL
 export default function SendContract({ proposal, links, autoSigned = false, onReminder }) {
   const me = useStore(s => s.me)
   const saveContractDraft = useStore(s => s.saveContractDraft)
+  const noMailbox = useMailbox().state === 'missing'   // emails go out from the sender's own address
   const draft = proposal?.contractDraft || {}
   const [copied, setCopied] = useState('')
   const [to, setTo] = useState(draft.sentToClientEmail || proposal?.email || '')
@@ -105,6 +107,12 @@ export default function SendContract({ proposal, links, autoSigned = false, onRe
       {/* 2. Email it from here */}
       <div className={box}>
         <p className={head}><Mail size={15} className="text-gray-400" /> Email it to the client</p>
+        {noMailbox && (
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Connect your email first, or copy the link above and send it yourself.{' '}
+            <a href="/settings?email=1" className="font-semibold underline">Connect email</a>
+          </p>
+        )}
         <div className="flex gap-2">
           <input type="email" value={to} onChange={e => setTo(e.target.value)} placeholder="Customer's email" aria-label="Customer's email"
             className="flex-1 min-w-0 text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[var(--brand-300)]" />
