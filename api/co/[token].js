@@ -122,7 +122,7 @@ export default async function handler(req, res) {
         esign: {
           consentText:  CONSENT_TEXT,
           otpRequired:  await otpRequired(),
-          otpAvailable: await isMailerConfigured(),
+          otpAvailable: (await otpRequired()) && (await isMailerConfigured()),
           emailHint:    maskEmail(emailOnFile),
           hasEmailOnFile: !!emailOnFile,
           verified,

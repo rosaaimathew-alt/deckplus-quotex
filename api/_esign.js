@@ -149,10 +149,10 @@ export async function verifyChain() {
 }
 
 // ── Email verification code ──────────────────────────────────────────────────
-// Required whenever the server can send email (or ESIGN_REQUIRE_OTP is on).
+// Off: signers adopt their signature without an email code (the owner's
+// call, Nov 28). Turned back on only by setting ESIGN_REQUIRE_OTP.
 export async function otpRequired() {
-  if (/^(1|true|on|yes)$/i.test(process.env.ESIGN_REQUIRE_OTP || '')) return true
-  return isMailerConfigured()
+  return /^(1|true|on|yes)$/i.test(process.env.ESIGN_REQUIRE_OTP || '')
 }
 export const maskEmail = (e) => {
   const [u, d] = String(e || '').split('@')
