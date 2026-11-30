@@ -1530,7 +1530,7 @@
     railCable: () => mat('railCable', () => std({ color: '#c9ccd1', roughness: 0.3, metalness: 0.8 })),
     cap: () => mat(`cap-${S.decking}-${S.color}`, () => std({ color: '#ffffff', map: deckTex(), roughness: 0.6 })),
     pt: () => mat('pt', () => std({ color: '#ffffff', map: T.pt, bumpMap: T.pt, bumpScale: 0.01, roughness: 0.9 })),
-    glass: () => mat('glass', () => std({ color: '#1d2a33', roughness: 0.04, metalness: 0.95, envMapIntensity: 1.2 })),
+    glass: () => mat('glass', () => std({ color: '#182128', roughness: 0.08, metalness: 0.55, envMapIntensity: 0.55 })),
     door: () => mat('door', () => std({ color: '#2f3d4a', roughness: 0.45 })),
     doorPanel: () => mat('doorPanel', () => std({ color: '#384858', roughness: 0.45 })),
     brass: () => mat('brass', () => std({ color: '#b08a43', metalness: 0.9, roughness: 0.3 })),
@@ -2479,10 +2479,10 @@
               for (let i = 1; i < 4; i++) put(mid, fy + 0.28 + vh * i, len - 0.1, 0.05, 0.05, 0.05, t);
               if (len > 2.2) put(mid, (fy + winTop) / 2, 0.05, winTop - fy - 0.3, 0.05, 0.05, t);
             } else put(mid, fy + 3, len, 0.14, 0, 0.14, t);                    // ScreenEze chair rail
-            if (onDeck) {
+            if (onDeck) {                                                    // the railing inside the wall: the railing chosen for the job
               const off = -0.32;
-              axis === 'x' ? railRun(a, fixed + n * off, b, fixed + n * off, fy, fy, { postA: false, postB: false, style: 'aluminum', H: 2.9 })
-                           : railRun(fixed + n * off, a, fixed + n * off, b, fy, fy, { postA: false, postB: false, style: 'aluminum', H: 2.9 });
+              axis === 'x' ? railRun(a, fixed + n * off, b, fixed + n * off, fy, fy, { postA: false, postB: false, H: 2.9 })
+                           : railRun(fixed + n * off, a, fixed + n * off, b, fy, fy, { postA: false, postB: false, H: 2.9 });
             }
           });
         });
@@ -2818,8 +2818,11 @@
     for (let st = 1; st <= stories; st++) [-1, 1].forEach(sd => [-7, -19].forEach(z => windowAt(group(hx + sd * HW / 2, WIN_Y + (st - 1) * STORY + (sd === split ? RISE : 0), z, sd * Math.PI / 2), 3, 4.6)));
 
     // Landscaping beds in front of the house where nothing is built.
-    const spans = [...att.map(s => [rect(s).x0 - 1, rect(s).x1 + 1]), ...freeAt.map(p => [p.houseSpan[0] - 1, p.houseSpan[1] + 1])];
-    subtract(hx - HW / 2, hx + HW / 2, spans).forEach(([a, b]) => {
+    const spans = [...att.map(s => [rect(s).x0 - 1, rect(s).x1 + 1]), ...freeAt.map(p => [p.houseSpan[0] - 1, p.houseSpan[1] + 1]),
+      ...S.sections.filter(s => offHouse(s) && rect(s).z0 < 5).map(s => { const q = s.pts ? s.pts.map(v => v[0]) : [rect(s).x0, rect(s).x1]; return [Math.min(...q) - 1, Math.max(...q) + 1]; }),
+      ...(S.free?.plats || []).filter(p => !p.houseSpan && Math.min(...p.pts.map(v => v[1])) < 5).map(p => [Math.min(...p.pts.map(v => v[0])) - 1, Math.max(...p.pts.map(v => v[0])) + 1]),
+      ...(S.free?.yard || []).filter(y => y.z - (y.d || 0) / 2 < 5).map(y => [y.x - (y.w || 2) / 2 - 0.5, y.x + (y.w || 2) / 2 + 0.5])];
+    if (hs?.beds !== 'none') subtract(hx - HW / 2, hx + HW / 2, spans).forEach(([a, b]) => {
       if (b - a < 3) return;
       B(b - a, 0.12, 3.4, M.mulch(), (a + b) / 2, 0.06, 1.9, { cast: false });
       for (let x = a + 1.8; x < b - 1.2; x += 3.4) shrub(x + (R() - 0.5) * 0.6, 2 + (R() - 0.5) * 0.5, 1.0 + R() * 0.45);
