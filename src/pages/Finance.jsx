@@ -311,6 +311,7 @@ function Kpi(props) { return <StatCard {...props} /> }
 
 // ── Overview ─────────────────────────────────────────────────────────────────
 function Overview({ sum, period, onReviewUnaccounted }) {
+  const [showUnaccounted, setShowUnaccounted] = useState(false)
   const maxB = Math.max(1, ...Object.values(sum.byBucket))
   return (
     <div className="space-y-5">
@@ -321,28 +322,40 @@ function Overview({ sum, period, onReviewUnaccounted }) {
         <Kpi label="Owed by customers" value={money(sum.outstanding)} sub="Open invoice balances" />
       </div>
 
-      {/* Unaccounted */}
-      <div className={`rounded-2xl border-2 p-5 ${sum.unaccounted > 0 ? 'border-red-200 bg-red-50/60' : 'border-green-200 bg-green-50/50'}`}>
-        <div className="flex items-start gap-3 flex-wrap">
-          <AlertTriangle size={20} className={sum.unaccounted > 0 ? 'text-red-600 mt-0.5' : 'text-green-600 mt-0.5'} />
-          <div className="flex-1 min-w-[240px]">
-            <p className="text-sm font-semibold text-gray-900">Unaccounted spend (Miscellaneous)</p>
-            <p className="text-3xl font-bold text-red-700 mt-1">{money(sum.unaccounted)}</p>
-            <p className="text-xs text-gray-600 mt-1">{sum.unaccountedCount} transaction{sum.unaccountedCount === 1 ? '' : 's'} with no project and no bucket · {pct(sum.unaccountedPct)} of all spending {period.key === 'all' ? '' : `(${period.label.toLowerCase()})`}</p>
-            {sum.unaccounted > 0 && (
-              <button onClick={onReviewUnaccounted} className="mt-2 text-xs font-semibold text-red-700 hover:underline">Sort these expenses →</button>
-            )}
-          </div>
-          <div className="min-w-[260px] bg-white rounded-xl border border-gray-200 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">If it's all project cost</p>
-            <p className="text-sm text-gray-700 mt-1">Take <strong className="text-red-700">{ratePct(sum.unaccountedRate)}</strong> off every job's margin</p>
-            <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-              <div><p className="text-gray-400">Profit, finished jobs</p><p className="font-semibold text-gray-900">{money(sum.jobProfit)}</p><p className="text-gray-500">{pct(sum.jobMargin)} margin</p></div>
-              <div><p className="text-gray-400">Adjusted</p><p className={`font-semibold ${sum.adjustedJobProfit >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{money(sum.adjustedJobProfit)}</p><p className="text-gray-500">{pct(sum.adjustedJobMargin)} margin</p></div>
+      {/* Unaccounted: closed until asked for */}
+      <div>
+        <button onClick={() => setShowUnaccounted(v => !v)} aria-expanded={showUnaccounted}
+          className="flex items-center gap-1.5 text-sm font-medium text-gray-700 hover:text-gray-900">
+          {showUnaccounted ? <ChevronDown size={16} className="text-gray-400" /> : <ChevronRight size={16} className="text-gray-400" />}
+          Unaccounted spend (Miscellaneous)
+          <span className={`font-semibold ${sum.unaccounted > 0 ? 'text-red-700' : 'text-gray-500'}`}>{money(sum.unaccounted)}</span>
+        </button>
+        {showUnaccounted && (
+          <div className="mt-2">
+          <div className={`rounded-2xl border-2 p-5 ${sum.unaccounted > 0 ? 'border-red-200 bg-red-50/60' : 'border-green-200 bg-green-50/50'}`}>
+            <div className="flex items-start gap-3 flex-wrap">
+              <AlertTriangle size={20} className={sum.unaccounted > 0 ? 'text-red-600 mt-0.5' : 'text-green-600 mt-0.5'} />
+              <div className="flex-1 min-w-[240px]">
+                <p className="text-sm font-semibold text-gray-900">Unaccounted spend (Miscellaneous)</p>
+                <p className="text-3xl font-bold text-red-700 mt-1">{money(sum.unaccounted)}</p>
+                <p className="text-xs text-gray-600 mt-1">{sum.unaccountedCount} transaction{sum.unaccountedCount === 1 ? '' : 's'} with no project and no bucket · {pct(sum.unaccountedPct)} of all spending {period.key === 'all' ? '' : `(${period.label.toLowerCase()})`}</p>
+                {sum.unaccounted > 0 && (
+                  <button onClick={onReviewUnaccounted} className="mt-2 text-xs font-semibold text-red-700 hover:underline">Sort these expenses →</button>
+                )}
+              </div>
+              <div className="min-w-[260px] bg-white rounded-xl border border-gray-200 p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">If it's all project cost</p>
+                <p className="text-sm text-gray-700 mt-1">Take <strong className="text-red-700">{ratePct(sum.unaccountedRate)}</strong> off every job's margin</p>
+                <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                  <div><p className="text-gray-400">Profit, finished jobs</p><p className="font-semibold text-gray-900">{money(sum.jobProfit)}</p><p className="text-gray-500">{pct(sum.jobMargin)} margin</p></div>
+                  <div><p className="text-gray-400">Adjusted</p><p className={`font-semibold ${sum.adjustedJobProfit >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{money(sum.adjustedJobProfit)}</p><p className="text-gray-500">{pct(sum.adjustedJobMargin)} margin</p></div>
+                </div>
+                <p className="text-[11px] text-gray-400 mt-2">Unaccounted ÷ job revenue sold ({money(sum.sold)}) {period.key === 'all' ? '' : period.label.toLowerCase()}.</p>
+              </div>
             </div>
-            <p className="text-[11px] text-gray-400 mt-2">Unaccounted ÷ job revenue sold ({money(sum.sold)}) {period.key === 'all' ? '' : period.label.toLowerCase()}.</p>
           </div>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Spend by bucket */}

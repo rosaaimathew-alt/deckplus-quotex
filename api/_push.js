@@ -147,6 +147,7 @@ export const looksLikeBot = (ua) => BOTS.test(String(ua || ''))
 // What the pop-up says. kind: 'proposal' | 'contract'
 export function openAlert(kind, { client, contractNum, origin, pkg }) {
   const who = String(client || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Your customer'
+  if (kind === 'signed') return { title: 'Proposal signed', body: `${who} signed their proposal.`, url: `${origin}/sales?tab=proposals` }
   if (kind === 'choice') return { title: 'Package chosen', body: `${who} chose the ${String(pkg || '').slice(0, 20)} package.`, url: `${origin}/sales?tab=proposals` }
   return kind === 'contract'
     ? { title: 'Contract opened', body: `${who} just opened contract ${String(contractNum || '').slice(0, 30)}`.trim() + '.', url: `${origin}/contracts` }
