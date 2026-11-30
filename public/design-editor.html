@@ -283,11 +283,13 @@
   </nav>
   <nav class="rail tools" role="toolbar" aria-label="Tools">
     <div class="tgrp" data-for="house" hidden>
+      <button type="button" data-tool="poly" data-poly="house" aria-pressed="false" title="Draw the house corner by corner, like a deck"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l3-1 11-11-2-2L5 17z"/><path d="M14 6l2 2"/></svg><span>Draw house</span></button>
+      <button type="button" data-tool="addpt" aria-pressed="false" title="Add a corner: click a side of the house where it goes, then drag it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19L10 5l11 14z"/><path d="M12 10v6M9 13h6"/></svg><span>Add corner</span></button>
+      <button type="button" data-hadd="fill" title="Put windows along the whole back of the house in one click"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="5" height="12" rx="1"/><rect x="10" y="6" width="5" height="12" rx="1"/><rect x="17" y="6" width="4" height="12" rx="1"/></svg><span>Fill windows</span></button>
       <button type="button" data-hadd="window" title="Add a window to the back of the house, then drag it along the wall"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="1"/><path d="M12 4v16M5 12h14"/></svg><span>Window</span></button>
       <button type="button" data-hadd="slider" title="Add a sliding glass door, then drag it along the wall"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16M8 12h1M15 12h1"/></svg><span>Sliding door</span></button>
       <button type="button" data-hadd="entry" title="Add a single door, then drag it along the wall"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="1"/><circle cx="14" cy="12" r=".9"/></svg><span>Entry door</span></button>
       <button type="button" data-hadd="bay" title="Add a bay window, then drag it along the wall"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l3 6h4l3-6h4"/><path d="M3 8v-3h18v3"/></svg><span>Bay window</span></button>
-      <button type="button" data-hadd="bump" title="Add a part of the house that sticks out, then drag it and pull its front edge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5v8h8V8h5"/><path d="M3 8V5h18v3"/></svg><span>Bump-out</span></button>
       <button type="button" data-hadd="gable" title="Add a gable rising from the back wall, then drag it along the wall"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18l8-11 8 11"/><path d="M4 18h16"/></svg><span>Gable</span></button>
       <button type="button" data-hadd="photo" title="Read the house from a photo of its back"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.500-2h5l1.500 2"/></svg><span>Match a photo</span></button>
     </div>
@@ -434,6 +436,7 @@
     ],
   };
   let sel = null;                 // selected element id
+  let POLY_FOR = 'deck';          // what the pen is drawing: a deck, or the house
   let STEP = 'build', hsel = null; // the toolbar's step; the window, door, bump-out or gable picked on the plan { what, ref }
   const byId = (id) => S.els.find(e => e.id === id);
 
@@ -935,7 +938,7 @@
   const snap = () => JSON.stringify({ v: 2, els: S.els, color: S.color, build: S.build, nextId, house: S.house || null, lot: S.lot || null, share: S.share !== false });
   let lastSaved = snap();
   let onChange = () => {};        // set once the saved design has loaded (see Save to the proposal)
-  function commit() { const now = snap(); if (now === lastSaved) return; hist.push(lastSaved); if (hist.length > 100) hist.shift(); fut.length = 0; lastSaved = now; refreshButtons(); onChange(); publish(); }
+  function commit() { syncHouseShape(); const now = snap(); if (now === lastSaved) return; hist.push(lastSaved); if (hist.length > 100) hist.shift(); fut.length = 0; lastSaved = now; refreshButtons(); onChange(); publish(); }
   function restore(json) { const o = JSON.parse(json); S.els = o.els; S.color = o.color; S.house = o.house || null; S.lot = o.lot || null; S.share = o.share !== false; if ($('b-share')) $('b-share').checked = S.share; if (typeof shareNote === 'function') shareNote(); S.build = { ...BUILD_DEF, ...(o.build || legacyBuild(o.color)) }; nextId = o.nextId; lastSaved = json; if (!byId(sel)) sel = null; changed(); }
   function undo() { if (!hist.length) return; fut.push(snap()); restore(hist.pop()); refreshButtons(); onChange(); publish(); }
   function redo() { if (!fut.length) return; hist.push(snap()); restore(fut.pop()); refreshButtons(); onChange(); publish(); }
@@ -965,7 +968,7 @@
   const px = () => EXPORT ? EXPORT.P : vb.w / Math.max(1, svg.getBoundingClientRect().width);   // feet per screen pixel (per point on the sheet)
 
   function drawPlan() {
-    migrateStairs();
+    migrateStairs(); syncHouseShape();
     const h = vbH();
     const zp = $('z-pct'); if (zp) zp.textContent = Math.round((svg.getBoundingClientRect().width || 1200) / vb.w / 0.24) + '%';
     svg.setAttribute('viewBox', `${vb.x} ${vb.z} ${vb.w} ${h}`);
@@ -976,21 +979,24 @@
     if (!EXPORT) for (let x = Math.floor(vb.x); x <= vb.x + vb.w; x++) el('line', { x1: x, y1: vb.z, x2: x, y2: vb.z + h, stroke: x % 5 ? 'var(--grid)' : 'var(--grid2)', 'stroke-width': P * (x % 5 ? 1 : 1.4) }, g);
     if (!EXPORT) for (let z = Math.floor(vb.z); z <= vb.z + h; z++) el('line', { x1: vb.x, y1: z, x2: vb.x + vb.w, y2: z, stroke: z % 5 ? 'var(--grid)' : 'var(--grid2)', 'stroke-width': P * (z % 5 ? 1 : 1.4) }, g);
     // house
-    el('rect', { x: vb.x, y: Math.min(vb.z, -40), width: vb.w, height: Math.max(0, -Math.min(vb.z, -40)), fill: '#ffffff' });
+    const HO = houseShape();      // the house as a shape (drawn, or being worked on in the House step); else the wall line
+    if (!HO) el('rect', { x: vb.x, y: Math.min(vb.z, -40), width: vb.w, height: Math.max(0, -Math.min(vb.z, -40)), fill: '#ffffff' });
     { const d0 = el('defs', {}), pat = el('pattern', { id: 'hatch', patternUnits: 'userSpaceOnUse', width: P * 7, height: P * 7, patternTransform: 'rotate(45)' }, d0);
       el('line', { x1: 0, y1: 0, x2: 0, y2: P * 7, stroke: '#94a3b8', 'stroke-width': P * 1.2 }, pat); }
-    el('rect', { x: vb.x, y: -0.75, width: vb.w, height: 0.75, fill: 'url(#hatch)' });
-    el('line', { x1: vb.x, y1: -0.75, x2: vb.x + vb.w, y2: -0.75, stroke: '#475569', 'stroke-width': P * 1.2 });
-    el('line', { x1: vb.x, y1: 0, x2: vb.x + vb.w, y2: 0, stroke: '#111827', 'stroke-width': P * 3 });
-    if (!S.house) [-1, 1].forEach(sd => el('line', { x1: sd * 22, y1: -40, x2: sd * 22, y2: 0, stroke: '#8e8c86', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 6} ${P * 4}` }));   // stock house corners
+    if (!HO) { el('rect', { x: vb.x, y: -0.75, width: vb.w, height: 0.75, fill: 'url(#hatch)' });
+      el('line', { x1: vb.x, y1: -0.75, x2: vb.x + vb.w, y2: -0.75, stroke: '#475569', 'stroke-width': P * 1.2 });
+      el('line', { x1: vb.x, y1: 0, x2: vb.x + vb.w, y2: 0, stroke: '#111827', 'stroke-width': P * 3 }); }
+    else { el('polygon', { points: ptsAttr(HO), fill: '#ffffff', stroke: '#111827', 'stroke-width': P * 3, 'stroke-linejoin': 'round' });
+      el('polygon', { points: ptsAttr(HO), fill: 'url(#hatch)', opacity: 0.45, 'pointer-events': 'none' }); }
+    if (!S.house && !HO) [-1, 1].forEach(sd => el('line', { x1: sd * 22, y1: -40, x2: sd * 22, y2: 0, stroke: '#8e8c86', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 6} ${P * 4}` }));   // stock house corners
     if (S.house) {
       const H = S.house, W = H.wallWidthFt || 44;
-      [-1, 1].forEach(sd => el('line', { x1: sd * W / 2, y1: -40, x2: sd * W / 2, y2: 0, stroke: '#8e8c86', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 6} ${P * 4}` }));
+      if (!HO) [-1, 1].forEach(sd => el('line', { x1: sd * W / 2, y1: -40, x2: sd * W / 2, y2: 0, stroke: '#8e8c86', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 6} ${P * 4}` }));
       let x = -W / 2;
       const grab = !CUSTOMER && !EXPORT;
       (H.segments || []).forEach((g, si) => {
         const w = Number(g.widthFt) || 0, out = Number(g.outFt) || 0;
-        if (out > 0.5) {
+        if (out > 0.5 && !HO) {
           const o = g.shape === 'bay' ? Math.max(0.5, Math.min(out, w / 2 - 1)) : 0;
           el('polygon', { points: ptsAttr([[x, 0], [x + o, out], [x + w - o, out], [x + w, 0]]), fill: '#eef1f4', stroke: '#1a1c38', 'stroke-width': P * 3, ...(grab ? { 'data-hd': `seg:${si}`, style: 'cursor:ew-resize' } : {}) });
           if (grab) {   // pull the front edge to set how far it sticks out
@@ -1025,7 +1031,7 @@
       else el('path', { d: `M${cx - hw} 0.12 L${cx - hw} ${0.12 + hw * 2} A${hw * 2} ${hw * 2} 0 0 0 ${cx + hw} 0.12`, fill: 'none', stroke: ink, 'stroke-width': P, 'stroke-dasharray': `${P * 3} ${P * 3}`, 'pointer-events': 'none' });
       if (!CUSTOMER && !EXPORT) el('rect', { x: cx - hw, y: -P * 18, width: hw * 2, height: P * 22, fill: 'transparent', 'data-hd': `door:${di}`, style: 'cursor:ew-resize' });
     });
-    const ht = el('text', { x: vb.x + P * 12, y: -0.75 - P * 8, 'font-size': P * 12, fill: '#8e8c86', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'letter-spacing': P * 2 }); ht.textContent = 'EXISTING HOUSE';
+    const ht = el('text', { x: HO ? Math.min(...HO.map(q => q[0])) + P * 10 : vb.x + P * 12, y: HO ? Math.min(...HO.map(q => q[1])) + P * 20 : -0.75 - P * 8, 'font-size': P * 12, fill: '#8e8c86', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'letter-spacing': P * 2 }); ht.textContent = 'EXISTING HOUSE';
     if (!CUSTOMER && PLAN === 'plot') el('rect', { x: vb.x, y: vb.z, width: vb.w, height: h, fill: '#ffffff' });   // a clean sheet for the plot plan: no grid, no wall band
     // elements, lowest first
     // ── Framing on the plan (a preview by Deck Plus's usual practice until the state code
@@ -1487,6 +1493,18 @@
       if (h.s > 0.4) lab(h.a[0] + h.ux * h.s / 2 + h.nx * 1.1, h.a[1] + h.uz * h.s / 2 + h.nz * 1.1, fmt(h.s));
       if (h.len - h.s > 0.4) lab(h.a[0] + h.ux * (h.s + h.len) / 2 + h.nx * 1.1, h.a[1] + h.uz * (h.s + h.len) / 2 + h.nz * 1.1, fmt(h.len - h.s));
     }
+    // The house's own corners and sides, in the House step: dragged like a deck's
+    if (HO && STEP === 'house' && !CUSTOMER && !EXPORT && tool !== 'poly') {
+      const hs = P * 9, [mx0, mz0] = centroid(HO);
+      edges(HO).forEach(([a, b], i) => {
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) return;
+        const vert = Math.abs(b[0] - a[0]) < Math.abs(b[1] - a[1]), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2;
+        let nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L; if (nx * (cx - mx0) + nz * (cz - mz0) > 0) { nx = -nx; nz = -nz; }     // the label goes inside the house
+        const t = el('text', { x: cx + nx * P * 16, y: cz + nz * P * 16 + P * 4, 'font-size': P * 10.5, 'text-anchor': 'middle', fill: '#475569', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600, 'pointer-events': 'none' }); t.textContent = fmt(L);
+        if (L >= 1.5) el('rect', { x: cx - hs * (vert ? 0.35 : 0.9), y: cz - hs * (vert ? 0.9 : 0.35), width: hs * (vert ? 0.7 : 1.8), height: hs * (vert ? 1.8 : 0.7), rx: hs * 0.3, fill: '#1d758b', stroke: '#fff', 'stroke-width': P, 'data-hd': `side:${i}`, style: `cursor:${vert ? 'ew' : 'ns'}-resize` });
+      });
+      HO.forEach((q, i) => el('rect', { x: q[0] - hs / 2, y: q[1] - hs / 2, width: hs, height: hs, fill: '#fff', stroke: '#1d758b', 'stroke-width': P * 2, 'data-hd': `pt:${i}`, style: 'cursor:crosshair' }));
+    }
     if (draft) {
       const all = draft.pts.concat(draft.hover ? [draft.hover] : []);
       el('polyline', { points: ptsAttr(all), fill: 'rgba(29,117,139,.08)', stroke: '#1d758b', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 5} ${P * 3}` });
@@ -1520,7 +1538,7 @@
   // Where the next corner would go (the side under the pointer), from where the pointer last was.
   function draftHover() {
     if (!draft?.m) return; const dp = draft.pts;
-    draft.hover = snapCorner(draft.m[0], draft.m[1], dp[dp.length - 1], dp.length >= 2 ? dp[0] : null, draft.alt); draft.hover[1] = Math.max(0, draft.hover[1]);
+    draft.hover = snapCorner(draft.m[0], draft.m[1], dp[dp.length - 1], dp.length >= 2 ? dp[0] : null, draft.alt); if (POLY_FOR !== 'house') draft.hover[1] = Math.max(0, draft.hover[1]);
   }
   // Sides snap square or at 45°: from a fixed corner `a` the pointer is pulled onto the nearest
   // of the eight directions (and the ½′ grid along it). With a second fixed corner `b` on the
@@ -1644,13 +1662,21 @@
     if (ev.button > 0) return;
     const [x, z] = toFt(ev), hEl = ev.target.closest('[data-h]');
     if (tool === 'poly') {
-      const dp = draft?.pts, p = snapCorner(x, z, dp?.[dp.length - 1], dp?.length >= 2 ? dp[0] : null, ev.altKey); p[1] = Math.max(0, p[1]);
+      const dp = draft?.pts, p = snapCorner(x, z, dp?.[dp.length - 1], dp?.length >= 2 ? dp[0] : null, ev.altKey); if (POLY_FOR !== 'house') p[1] = Math.max(0, p[1]);
       if (!draft) draft = { pts: [p] };
       else if (draft.pts.length >= 3 && Math.hypot(p[0] - draft.pts[0][0], p[1] - draft.pts[0][1]) < 0.75) {
-        const e = { id: nextId++, type: 'deck', h: 3, pts: draft.pts }; S.els.push(e); sel = e.id; draft = null; setTool('select'); commit(); changed(); return;
+        finishDraft(); return;
       } else draft.pts.push(p);
       draft.typed = ''; draft.m = [x, z]; draft.alt = ev.altKey;
       drawPlan(); return;
+    }
+    if (tool === 'addpt' && STEP === 'house') {       // a new corner on a side of the house, dragged straight away
+      const H = ownHouse(); if (!H.outline) { H.outline = outlineFromSpec(H); H.outlineKey = houseKey(H); }
+      const tol = vb.w / (svg.getBoundingClientRect().width || 1) * 16; let best = null;
+      edges(H.outline).forEach(([a, b], k) => { const q = projSeg(x, z, a, b); if (q.d < tol && (!best || q.d < best.d)) best = { d: q.d, k, a, b, t: q.t }; });
+      if (!best) return;
+      H.outline.splice(best.k + 1, 0, [snapV(best.a[0] + (best.b[0] - best.a[0]) * best.t), snapV(best.a[1] + (best.b[1] - best.a[1]) * best.t)]);
+      hsel = null; sel = null; drag = { kind: 'house', what: 'pt', i: best.k + 1, x0: x, z0: z, snap0: JSON.stringify(H) }; svg.setPointerCapture(ev.pointerId); drawPlan(); return;
     }
     if (tool === 'addpt') {                     // stays on: click each place a point goes, drag it if you like
       const h = deckEdgeAt(x, z); if (!h) return;
@@ -1668,7 +1694,7 @@
       if (h) { const bp = bumpPts(h); if (bp) { e.pts.splice(h.i + 1, 0, ...bp); commit(); changed(); } }
       return;
     }
-    const hd = !CUSTOMER && !spaceDown && S.house && ev.target.closest('[data-hd]');
+    const hd = !CUSTOMER && !spaceDown && ev.target.closest('[data-hd]');
     if (hd) { startHouseDrag(hd.dataset.hd, x, z); svg.setPointerCapture(ev.pointerId); return; }
     const e = byId(sel);
     if (spaceDown) { drag = { kind: 'pan', s0: [ev.clientX, ev.clientY], vb0: { ...vb } }; svg.setPointerCapture(ev.pointerId); return; }
@@ -1793,9 +1819,94 @@
     const best = cands.sort((a, b) => Math.abs(a - e.x) - Math.abs(b - e.x))[0];
     if (best != null && Math.abs(best - e.x) < 1.5) e.x = best;
   }
-  // ── Drag the house's windows, bump-outs (sideways, and their front edge) and gables ──
+  // ═══ The house as a shape ═══════════════════════════════════════════════
+  // Drawn like a deck: corners in plan feet (z grows toward the yard), kept as house.outline.
+  // The 3D builds the house from the side that faces the yard: the flat wall furthest back is
+  // the main wall (the line the decks sit on), anything forward of it is a bump-out, and the
+  // depth is how far back the outline goes. The house is kept centred on x = 0, so when it is
+  // drawn or reshaped everything else slides sideways with it and nothing moves on screen.
+  const houseKey = (h) => JSON.stringify([h.wallWidthFt, h.depthFt || 28, (h.segments || []).map(g => [g.widthFt, g.outFt, g.shape || 'box'])]);
+  function outlineFromSpec(h) {
+    const W = h.wallWidthFt || 44, D = h.depthFt || 28, pts = [[-W / 2, -D]]; let x = -W / 2;
+    const add = (q) => { const l = pts[pts.length - 1]; if (Math.hypot(l[0] - q[0], l[1] - q[1]) > 0.02) pts.push(q); };
+    (h.segments || []).forEach(g => { const w = Number(g.widthFt) || 0, out = Math.max(0, Number(g.outFt) || 0); if (w <= 0) return;
+      if (g.shape === 'bay' && out > 0.5) { const o = Math.max(0.5, Math.min(out, w / 2 - 1)); [[x, 0], [x + o, out], [x + w - o, out], [x + w, 0]].forEach(add); }
+      else { add([x, out]); add([x + w, out]); }
+      x += w; });
+    if (x < W / 2 - 0.02) { add([x, 0]); add([W / 2, 0]); }
+    add([W / 2, -D]);
+    // no corner in the middle of a straight wall
+    return pts.filter((q, i, a) => { const b = a[(i + a.length - 1) % a.length], n = a[(i + 1) % a.length]; return Math.abs((q[0] - b[0]) * (n[1] - q[1]) - (q[1] - b[1]) * (n[0] - q[0])) > 1e-6; });
+  }
+  // The outline on the plan: the one drawn, or (in the House step) the house there is now as a shape.
+  function houseShape() {
+    if (S.house?.outline?.length >= 3) return S.house.outline;
+    return STEP === 'house' && !CUSTOMER && !EXPORT ? outlineFromSpec(S.house || stockHouse()) : null;
+  }
+  // A width, depth or bump-out changed some other way (the settings, a photo): redraw the shape from it.
+  function syncHouseShape() {
+    const h = S.house; if (!h?.outline || houseKey(h) === h.outlineKey || (drag?.kind === 'house' && ['pt', 'side'].includes(drag.what))) return;
+    h.outline = outlineFromSpec(h); h.outlineKey = houseKey(h);
+  }
+  // The outline → what the 3D builds: width, depth, and the back wall's sections left to right.
+  function applyOutline(h) {
+    const o = h.outline; if (!o || o.length < 3) return;
+    const cross = (x) => { const zs = []; edges(o).forEach(([a, b]) => { if ((a[0] <= x && b[0] > x) || (b[0] <= x && a[0] > x)) zs.push(a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1])); }); return zs; };
+    const front = (x) => { const zs = cross(x); return zs.length ? Math.max(...zs) : null; };
+    const xs = [...new Set(o.map(q => +q[0].toFixed(2)))].sort((a, b) => a - b), secs = [];
+    for (let i = 0; i + 1 < xs.length; i++) {
+      const a = xs[i], b = xs[i + 1]; if (b - a < 0.05) continue;
+      const all = [front(a + 0.01), front(b - 0.01), front((a + b) / 2)].filter(v => v != null); if (!all.length) continue;
+      secs.push({ a, b, z: Math.max(...all), lo: Math.min(...all), slant: Math.max(...all) - Math.min(...all) > 0.3 });
+    }
+    if (!secs.length) return;
+    const flat = secs.filter(q => !q.slant), wall = flat.length ? Math.min(...flat.map(q => q.z)) : Math.min(...secs.map(q => q.lo));
+    const x0 = xs[0], x1 = xs[xs.length - 1], cx = (x0 + x1) / 2, rear = Math.min(...o.map(q => q[1]));
+    // sections: a slope up, a flat and a slope down that start and end on the main wall are one bay
+    const out = [];
+    for (let i = 0; i < secs.length; i++) {
+      const q = secs[i], n1 = secs[i + 1], n2 = secs[i + 2];
+      if (q.slant && n1 && !n1.slant && n2?.slant && Math.abs(q.lo - wall) < 0.3 && Math.abs(n2.lo - wall) < 0.3 && Math.abs(q.z - n1.z) < 0.1 && Math.abs(n2.z - n1.z) < 0.1) { out.push({ w: n2.b - q.a, o: n1.z - wall, shape: 'bay' }); i += 2; continue; }
+      const f = Math.max(0, q.z - wall), last = out[out.length - 1];
+      if (last && last.shape === 'box' && Math.abs(last.o - f) < 0.05) last.w += q.b - q.a; else out.push({ w: q.b - q.a, o: f, shape: 'box' });
+    }
+    const was = h.segments || [], r2 = (v) => Math.round(v * 100) / 100, W = x1 - x0;
+    h.wallWidthFt = r2(W); h.depthFt = Math.min(60, Math.max(16, r2(wall - rear)));
+    h.segments = out.length === 1 && out[0].o < 0.05 ? [] : out.map((g, i) => {
+      const old = was.length === out.length ? was[i] : null, bump = g.o > 0.5;
+      return { widthFt: r2(g.w), outFt: r2(g.o), shape: g.shape, stories: old?.stories || h.stories || 1,
+        roof: !bump ? 'main' : old && old.roof !== 'main' ? old.roof : g.shape === 'bay' ? 'hip' : (g.w >= 14 || g.o > 8) ? 'gable' : 'shed' };
+    });
+    // the main wall onto the wall line, the house centred; everything else slides sideways with it
+    o.forEach(q => { q[0] = r2(q[0] - cx); q[1] = r2(q[1] - wall); });
+    if (Math.abs(cx) > 0.001) { S.els.forEach(e => { if (e.pts) e.pts.forEach(q => { q[0] -= cx; }); if (typeof e.x === 'number') e.x -= cx; }); vb.x -= cx; }
+    h.outlineKey = houseKey(h);
+  }
+  // The pen's shape is finished: a deck, or the house.
+  function finishDraft() {
+    const pts = draft.pts.map(q => [q[0], q[1]]); draft = null; setTool('select');
+    if (POLY_FOR === 'house') {
+      const H = ownHouse(), t = { pts }; tidyPts(t); H.outline = t.pts; applyOutline(H);
+      hsel = null; sel = null; setStatus('House drawn: drag a corner or a side to change it'); commit(); changed(); send3D(true); return;
+    }
+    const e = { id: nextId++, type: 'deck', h: 3, pts }; S.els.push(e); sel = e.id; commit(); changed();
+  }
+  // Windows along the whole back of the house, every floor, in one click: one about every 7½′,
+  // none where a door is, and none cut through by a porch wall.
+  function fillWindows(h) {
+    const W = h.wallWidthFt || 44, doors = (h.doors || []).map(d => [(d.center - 0.5) * W, d.kind === 'slider' ? 3 : 1.5]);
+    const porches = S.els.filter(e => e.type === 'porch' && e.tie !== 'free').map(e => [e.x - e.w / 2, e.x + e.w / 2]);
+    return stockWindows(h).filter(w => { if ((w.story ?? 1) !== 1) return true; const c = (w.center - 0.5) * W, a = c - w.widthFt / 2 - 0.5, b = c + w.widthFt / 2 + 0.5;
+      return doors.every(([dc, dr]) => Math.abs(dc - c) >= dr + w.widthFt / 2 + 0.75) && porches.every(([pa, pb]) => b <= pa - 1.1 || a >= pb + 1.1 || (a >= pa + 0.3 && b <= pb - 0.3)); });
+  }
+
+  // ── Drag the house's corners and sides, its windows, doors, bump-outs and gables ──
   function startHouseDrag(tag, x, z) {
-    const [what, si] = tag.split(':'), H = S.house; let i = +si;
+    const [what, si] = tag.split(':'), H = ownHouse(); let i = +si;
+    if (what === 'pt' || what === 'side') {
+      if (!H.outline) { H.outline = outlineFromSpec(H); H.outlineKey = houseKey(H); }
+      hsel = null; sel = null; drag = { kind: 'house', what, i, x0: x, z0: z, snap0: JSON.stringify(H) }; return;
+    }
     if (what === 'seg') {
       // a bump-out moves between main-wall sections: make sure there is one on each side
       const segs = H.segments, W = H.wallWidthFt || 44, main = (w = 0) => ({ widthFt: w, outFt: 0, stories: H.stories || 1, roof: 'main', shape: 'box' });
@@ -1804,14 +1915,19 @@
     }
     drag = { kind: 'house', what, i, x0: x, z0: z, snap0: JSON.stringify(H) };
     // what was grabbed is now the picked piece of the house: its settings show on the right
-    const ref = what === 'win' ? H.windows[i] : what === 'door' ? H.doors[i] : what === 'cg' ? H.crossGables[i] : H.segments[i];
+    const ref = what === 'pt' || what === 'side' ? null : what === 'win' ? H.windows[i] : what === 'door' ? H.doors[i] : what === 'cg' ? H.crossGables[i] : H.segments[i];
     hsel = ref ? { what: what === 'segout' ? 'seg' : what, ref } : null; sel = null;
     if (STEP !== 'house') { STEP = 'house'; propTab = 'house'; finishesOpen = true; $('b-finish').setAttribute('aria-pressed', 'true'); showStep(); }
     document.body.classList.add('panel-open'); renderProps(); refreshButtons();
   }
   function moveHouse(x, z) {
     const H = S.house, o = JSON.parse(drag.snap0), W = H.wallWidthFt || 44, dx = snapV(x - drag.x0, 0.25), i = drag.i, c01 = (v) => Math.max(0, Math.min(1, v));
-    if (drag.what === 'win') H.windows[i].center = c01((o.windows[i].center * W + dx) / W);
+    if (drag.what === 'pt') { const n = H.outline.length, q = snapCornerNear(x, z, H.outline[(i + n - 1) % n], H.outline[(i + 1) % n]); H.outline[i] = [q[0], q[1]]; }
+    else if (drag.what === 'side') {              // a wall moves square to itself; its two corners go with it
+      const n = o.outline.length, j = (i + 1) % n, a = o.outline[i], b = o.outline[j], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L;
+      const d = snapV((x - drag.x0) * nx + (z - drag.z0) * nz); H.outline[i] = [a[0] + nx * d, a[1] + nz * d]; H.outline[j] = [b[0] + nx * d, b[1] + nz * d];
+    }
+    else if (drag.what === 'win') H.windows[i].center = c01((o.windows[i].center * W + dx) / W);
     else if (drag.what === 'door') H.doors[i].center = c01((o.doors[i].center * W + dx) / W);
     else if (drag.what === 'cg') H.crossGables[i].center = c01((o.crossGables[i].center * W + dx) / W);
     else if (drag.what === 'segout') H.segments[i].outFt = Math.max(0.75, Math.min(20, snapV(z, 0.25)));
@@ -1820,12 +1936,13 @@
       H.segments[i - 1].widthFt = a + d; H.segments[i + 1].widthFt = b - d;
     }
   }
-  const endDrag = () => { if (!drag) return; if (drag.kind === 'house' && S.house?.segments) S.house.segments = S.house.segments.filter(g => (Number(g.widthFt) || 0) > 0.05); if (['move', 'box'].includes(drag.kind)) { snapToBump(drag.e); fitPorch(drag.e); } if (['vertex', 'edge'].includes(drag.kind)) tidyPts(drag.e); if (drag.selectAfter) sel = drag.e.id; if (drag.kind === 'stairEnd') { const r = stairRun(drag.e); if (r) { const q = pointOn(r.o, (r.lo + r.hi) / 2); Object.assign(drag.e, { w: snapV(r.len), x: q[0], z: q[1] }); } } drag = null; commit(); changed(); };
+  const endDrag = () => { if (!drag) return; if (drag.kind === 'house' && ['pt', 'side'].includes(drag.what) && S.house?.outline) { const t = { pts: S.house.outline }; tidyPts(t); S.house.outline = t.pts; applyOutline(S.house); }
+    if (drag.kind === 'house' && S.house?.segments) S.house.segments = S.house.segments.filter(g => (Number(g.widthFt) || 0) > 0.05); if (['move', 'box'].includes(drag.kind)) { snapToBump(drag.e); fitPorch(drag.e); } if (['vertex', 'edge'].includes(drag.kind)) tidyPts(drag.e); if (drag.selectAfter) sel = drag.e.id; if (drag.kind === 'stairEnd') { const r = stairRun(drag.e); if (r) { const q = pointOn(r.o, (r.lo + r.hi) / 2); Object.assign(drag.e, { w: snapV(r.len), x: q[0], z: q[1] }); } } drag = null; commit(); changed(); };
   const liftFinger = (ev) => { fingers.delete(ev.pointerId); if (!fingers.size) pinch = null; };
   svg.addEventListener('pointerup', liftFinger); svg.addEventListener('pointercancel', liftFinger);
   svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
   svg.addEventListener('dblclick', (ev) => {
-    if (tool === 'poly' && draft && draft.pts.length >= 3) { const e = { id: nextId++, type: 'deck', h: 3, pts: draft.pts }; S.els.push(e); sel = e.id; draft = null; setTool('select'); commit(); changed(); }
+    if (tool === 'poly' && draft && draft.pts.length >= 3) finishDraft();
   });
   svg.addEventListener('wheel', (ev) => {
     ev.preventDefault();
@@ -1844,7 +1961,12 @@
 
   // ── Toolbar & keys ───────────────────────────────────────────────────────
   function setTool(t) { tool = t; draft = null; edgeHover = null; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === t))); svg.style.cursor = t === 'poly' || t === 'addpt' || t === 'bump' ? 'crosshair' : ''; $('tip').textContent = t === 'poly' ? 'Click each corner · type a length (16 or 12\'6) and press Enter for an exact side · Backspace takes a corner back · click the first corner to finish' : t === 'addpt' ? 'Click a deck’s or patio’s edge exactly where the new point goes (drag to pull it out) · click again for more · V or Esc to stop' : t === 'bump' ? 'Click the side of the deck where the bump-out goes · then drag its sides to size it · Esc cancels' : 'Drag to move · drag a side to stretch · scroll or pinch to zoom · ? for shortcuts'; drawPlan(); }
-  document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+  document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.tool === 'poly') POLY_FOR = b.dataset.poly || 'deck';
+    setTool(b.dataset.tool);
+    if (STEP === 'house' && b.dataset.tool === 'poly') $('tip').textContent = 'Click each corner of the house · type a length and press Enter for an exact wall · Backspace takes a corner back · click the first corner to finish';
+    if (STEP === 'house' && b.dataset.tool === 'addpt') $('tip').textContent = 'Click a side of the house where the new corner goes, then drag it · V or Esc to stop';
+  }));
   function viewCentre() { return [snapV(vb.x + vb.w / 2, 1), Math.max(2, snapV(vb.z + vbH() / 2, 1))]; }
   function addPiece(t) {
     const [cx, cz] = viewCentre(); let e;
@@ -2049,14 +2171,16 @@
     document.querySelectorAll('[data-ftab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ftab === propTab)));
   }
   function setStep(st) {
-    STEP = st;
+    const was = STEP; STEP = st;
     if (PLAN === 'plot' && st !== 'plans') document.querySelector('[data-plan="deck"]')?.click();
     if (st !== 'house') hsel = null;
     if (st === 'house') { propTab = 'house'; finishesOpen = true; sel = null; }
     else if (st === 'finish') { if (propTab === 'house') propTab = 'deck'; finishesOpen = true; sel = null; }
     else finishesOpen = false;
     if (st !== 'build') setTool('select');
+    const refit = (was === 'house') !== (st === 'house');
     $('b-finish').setAttribute('aria-pressed', String(finishesOpen)); showStep(); changed(false);
+    if (refit && fitted) requestAnimationFrame(fitPlan);
   }
   document.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => setStep(b.dataset.step)));
   document.querySelectorAll('[data-ftab]').forEach(b => b.addEventListener('click', () => { propTab = b.dataset.ftab; showStep(); renderProps(); }));
@@ -2079,7 +2203,8 @@
   function houseAdd(kind) {
     if (kind === 'photo') { if (STEP !== 'house') setStep('house'); $('h-photo')?.click(); return; }
     const h = ownHouse();
-    if (kind === 'window') { if (!(h.windows || []).length) h.windows = stockWindows(h); const w = { center: wallSpot(h, 1.5, [...doorsUsed(h), ...windowsUsed(h)]), story: 1, widthFt: 3, heightFt: 4.6 }; h.windows.push(w); hsel = { what: 'win', ref: w }; setStatus('Window added: drag it along the wall'); }
+    if (kind === 'fill') { h.windows = fillWindows(h); hsel = null; setStatus('Windows added along the back of the house'); }
+    else if (kind === 'window') { if (!(h.windows || []).length) h.windows = stockWindows(h); const w = { center: wallSpot(h, 1.5, [...doorsUsed(h), ...windowsUsed(h)]), story: 1, widthFt: 3, heightFt: 4.6 }; h.windows.push(w); hsel = { what: 'win', ref: w }; setStatus('Window added: drag it along the wall'); }
     // a door takes the place of any first-floor window it lands on
     else if (kind === 'slider' || kind === 'entry') { if (!(h.doors || []).length) h.doors = seedDoors(h); const W = h.wallWidthFt || 44, half = kind === 'slider' ? 3 : 1.5, d = { center: wallSpot(h, half, doorsUsed(h)), kind }; h.doors.push(d);
       if (!(h.windows || []).length) h.windows = stockWindows(h);
@@ -2148,18 +2273,18 @@
       if (k === 'enter' && draft.typed) {
         ev.preventDefault();
         const L = parseLen(draft.typed), a = draft.pts[draft.pts.length - 1], h = draft.hover, d = h ? Math.hypot(h[0] - a[0], h[1] - a[1]) : 0;
-        if (L > 0 && d > 0.01) draft.pts.push([a[0] + (h[0] - a[0]) / d * L, Math.max(0, a[1] + (h[1] - a[1]) / d * L)]);
+        if (L > 0 && d > 0.01) draft.pts.push([a[0] + (h[0] - a[0]) / d * L, POLY_FOR === 'house' ? a[1] + (h[1] - a[1]) / d * L : Math.max(0, a[1] + (h[1] - a[1]) / d * L)]);
         draft.typed = ''; draftHover(); drawPlan(); return;
       }
     }
     if (k === 'escape') { if (!$('keys').hidden) toggleKeys(false); else if (draft) { draft = null; drawPlan(); } else if (tool === 'addpt' || tool === 'bump') setTool('select'); else { sel = null; changed(false); } return; }
-    if (k === 'enter' && draft && draft.pts.length >= 3) { const d = { id: nextId++, type: 'deck', h: 3, pts: draft.pts }; S.els.push(d); sel = d.id; draft = null; setTool('select'); commit(); changed(); return; }
+    if (k === 'enter' && draft && draft.pts.length >= 3) { finishDraft(); return; }
     if (k === 'delete' || k === 'backspace') { ev.preventDefault(); delSel(); return; }
     if (k === '?' || (k === '/' && ev.shiftKey)) { toggleKeys(); return; }
     if (k === 'tab' && S.els.length) { ev.preventDefault(); const i2 = S.els.findIndex(o => o.id === sel); sel = S.els[(i2 + (ev.shiftKey ? -1 : 1) + S.els.length) % S.els.length].id; changed(false); return; }
     if (k === 'r') { rotSel(ev.shiftKey ? -45 : 45); return; }
     if (k === 'v') { setTool('select'); return; }
-    if (k === 'p') { setTool('poly'); return; }
+    if (k === 'p') { POLY_FOR = STEP === 'house' ? 'house' : 'deck'; setTool('poly'); return; }
     if (k === 'a' && !ev.metaKey && !ev.ctrlKey) { setTool('addpt'); return; }
     if (k === 'f') { fitPlan(); return; }
     const st = ev.shiftKey ? 5 : 0.5, mv = { arrowleft: [-st, 0], arrowright: [st, 0], arrowup: [0, -st], arrowdown: [0, st] }[k];
@@ -2855,10 +2980,11 @@
   function fitPlan() {
     if (PLAN === 'plot' && !CUSTOMER) return fitLot();
     // no size yet (0 tall or wide): wait for the ResizeObserver above, or the zoom would be infinite
-    const r = svg.getBoundingClientRect(), all = S.els.flatMap(polyOf); if (!all.length || !r.width || !r.height) return;
+    const HO = houseShape(), r = svg.getBoundingClientRect(), all = [...S.els.flatMap(polyOf), ...(HO || [])]; if (!all.length || !r.width || !r.height) return;
     fitted = true; planW = r.width;
     const xs = all.map(p => p[0]), zs = all.map(p => p[1]);
-    const x0 = Math.min(...xs) - 7, x1 = Math.max(...xs) + 7, z0 = -5, z1 = Math.max(...zs) + 7, asp = r.height / r.width;
+    // with the house as a shape, the whole house is in view (room to draw and reshape it)
+    const x0 = Math.min(...xs) - 7, x1 = Math.max(...xs) + 7, z0 = HO ? Math.min(...zs) - 6 : -5, z1 = Math.max(...zs) + 7, asp = r.height / r.width;
     const w = Math.max(x1 - x0, (z1 - z0) / asp, 20); vb = { x: (x0 + x1) / 2 - w / 2, z: z0 - ((w * asp) - (z1 - z0)) / 2 * 0.55, w }; drawPlan();
   }
   $('b-fit').addEventListener('click', fitPlan);

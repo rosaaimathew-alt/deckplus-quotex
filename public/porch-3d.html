@@ -1605,13 +1605,15 @@
   // ── Geometry helpers ───────────────────────────────────────────────────────
   let R = rng(1), G = null;
   // Box UVs in feet so textures keep real-world scale; `swap` turns grain along depth.
+  // Roof slabs sloping across their width pass swap 1 or -1: shingle courses then run along the
+  // eave, and -1 is for a slab whose +x runs downslope (each course's shadow line at its lower edge).
   function wuv(g, w, h, d, swap, du, dv) {
     const uv = g.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
     for (let f = 0; f < 6; f++) {
       const [su, sv] = dims[f];
       for (let k = 0; k < 4; k++) {
         const i = f * 4 + k, u = uv.getX(i), v = uv.getY(i);
-        if (swap && (f === 2 || f === 3)) uv.setXY(i, v * sv + du, u * su + dv); else uv.setXY(i, u * su + du, v * sv + dv);
+        if (swap && (f === 2 || f === 3)) uv.setXY(i, v * sv + du, (swap === -1 ? 1 - u : u) * su + dv); else uv.setXY(i, u * su + du, v * sv + dv);
       }
     }
   }
@@ -2337,7 +2339,7 @@
         [-1, 1].forEach(sd => {
           const vx = valleyX(s, sd < 0 ? 'left' : 'right', E), sp = vx != null ? Math.abs(vx) : span, ln = sp * k;
           const p = B(ln, rz, L, t, sd * sp / 2, beamTop + (hw - sp / 2) * gp + rz / 2 * k, zc); p.rotation.z = -sd * a;
-          const sh = B(ln + (vx != null ? 0.02 : 0.12), 0.1, L + 0.1, M.shingle(), sd * sp / 2, beamTop + (hw - sp / 2) * gp + (rz + 0.05) * k, zc + (free ? 0 : 0.05)); sh.rotation.z = -sd * a;
+          const sh = B(ln + (vx != null ? 0.02 : 0.12), 0.1, L + 0.1, M.shingle(), sd * sp / 2, beamTop + (hw - sp / 2) * gp + (rz + 0.05) * k, zc + (free ? 0 : 0.05), { swap: -sd }); sh.rotation.z = -sd * a;
           if (vx != null) {
             // Sloped valley: a tapered wedge between the porch gable and the house wing,
             // wide at the house wall, coming to a point where the two eaves meet, so the
@@ -2615,7 +2617,7 @@
       const runX = HW / 2 + 1.0, yrx = E - 0.5 + runX * pitch; ridgeTop = yrx;
       [-1, 1].forEach(sd => {
         beamXY(-HD / 2, hx, yrx + rz / 2 * k, hx + sd * runX, E - 0.5 + rz / 2 * k, HD + 2, rz, M.trim());
-        beamXY(-HD / 2, hx, yrx + (rz + 0.05) * k, hx + sd * (runX + 0.08), E - 0.5 + (rz + 0.05) * k, HD + 2.15, 0.1, M.shingle());
+        beamXY(-HD / 2, hx, yrx + (rz + 0.05) * k, hx + sd * (runX + 0.08), E - 0.5 + (rz + 0.05) * k, HD + 2.15, 0.1, M.shingle(), { swap: -1 });
       });
       B(1.1, 0.16, HD + 2.15, M.ridge(), hx, yrx + (rz + 0.1) * k + 0.04, -HD / 2);
       [0, -HD].forEach(z => tri([[-HW / 2, 0], [HW / 2, 0], [0, HW / 2 * pitch]], 0.2, M.siding(), m => m.position.set(hx, E, z === 0 ? -0.2 : z)));
@@ -2683,7 +2685,7 @@
         const ry = top - 0.5 + (w / 2 + 1) * pitch; g.roofTop = ry + 0.5;
         [-1, 1].forEach(sd => {
           beamXY(ze / 2, cx, ry + rz / 2 * k, cx + sd * (w / 2 + 1), top - 0.5 + rz / 2 * k, ze, rz, M.trim());
-          beamXY(ze / 2 + 0.04, cx, ry + (rz + 0.05) * k, cx + sd * (w / 2 + 1.08), top - 0.5 + (rz + 0.05) * k, ze + 0.08, 0.1, M.shingle());
+          beamXY(ze / 2 + 0.04, cx, ry + (rz + 0.05) * k, cx + sd * (w / 2 + 1.08), top - 0.5 + (rz + 0.05) * k, ze + 0.08, 0.1, M.shingle(), { swap: -1 });
           beamXY(ze, cx, ry + 0.05, cx + sd * (w / 2 + 1.05), top - 0.52, 0.14, 0.55, M.trim());
           B(0.4, 0.38, ze, M.gutter(), cx + sd * (w / 2 + 1.25), top - 0.5 + rz * k - 0.22, ze / 2);
         });
@@ -2711,7 +2713,7 @@
       const back = -half, zc = (1.6 + back) / 2, dz = 1.6 - back;
       [-1, 1].forEach(sd => {
         beamXY(zc, cx, apex + rz / 2 * k, cx + sd * (half + ov), apex - (half + ov) * pitch + rz / 2 * k, dz, rz, M.trim());
-        beamXY(zc + 0.04, cx, apex + (rz + 0.05) * k, cx + sd * (half + ov + 0.08), apex - (half + ov + 0.08) * pitch + (rz + 0.05) * k, dz + 0.08, 0.1, M.shingle());
+        beamXY(zc + 0.04, cx, apex + (rz + 0.05) * k, cx + sd * (half + ov + 0.08), apex - (half + ov + 0.08) * pitch + (rz + 0.05) * k, dz + 0.08, 0.1, M.shingle(), { swap: -1 });
         beamXY(1.62, cx, apex + 0.05, cx + sd * (half + ov + 0.05), apex - (half + ov + 0.05) * pitch - 0.02, 0.14, 0.55, M.trim());
       });
       B(1.1, 0.16, dz, M.ridge(), cx, apex + (rz + 0.1) * k + 0.04, zc);
@@ -2831,7 +2833,7 @@
       const vx = valleyX(a, side, E), toward = side === 'left' ? 1 : -1;   // q pointing at the porch
       [-1, 1].forEach(q => {
         const sp = vx != null && q === toward ? Math.abs(xm - (a.x + vx)) : span;
-        const pnl = B(sp * k2, rz, L, M.shingle(), xm + q * sp / 2, E + (WING / 2 - sp / 2) * 0.5 + rz / 2 * k2, L / 2 - 0.01); pnl.rotation.z = -q * ang;
+        const pnl = B(sp * k2, rz, L, M.shingle(), xm + q * sp / 2, E + (WING / 2 - sp / 2) * 0.5 + rz / 2 * k2, L / 2 - 0.01, { swap: -q }); pnl.rotation.z = -q * ang;
       });
       tri([[-WING / 2, 0], [WING / 2, 0], [0, WING / 4]], 0.2, M.siding(), m => m.position.set(xm, E, zEnd - 0.2));
       [-1, 1].forEach(q => beamXY(zEnd + 0.9, xm, E + WING / 4 + 0.6, xm + q * (span + 0.05), E - 0.5, 0.14, 0.5, M.trim()));
