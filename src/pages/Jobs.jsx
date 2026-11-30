@@ -22,6 +22,7 @@ import { useJobCostOf } from '../lib/jobCost'
 import { JobSummary, JobTransactions, JobDocuments, jobDocuments } from './books/JobBooks'; import { shareFor } from '../lib/split'
 import { QuickPicks, MenuChip, SearchLine } from '../components/FilterBar'
 import { runsOwnJobs } from '../lib/pmAssign'
+import { CLAUSE3_DUE } from '../contract/contractFields'
 import {
   CheckCircle2, Circle, ChevronDown, ChevronUp, CalendarDays,
   FileSignature, ClipboardList, MapPin, DollarSign, X, Plus,
@@ -1005,17 +1006,18 @@ function WarrantyTab({ proposal }) {
 }
 
 // Default payment milestone templates (mirrors ContractView.jsx)
+// The payments clause 3 of the agreement names are labeled in its words (clause3Label).
 const PM_STANDARD = [
-  { label: 'Schedule deposit — @ sign contract',            pct: 0.20 },
-  { label: 'Start payment — Material drop / Framing Start', pct: 0.30 },
-  { label: 'Pre-Paint Payment',                             pct: 0.40 },
-  { label: 'Paint Applied',                                 pct: 0.05 },
-  { label: 'Substantial completion payment',                pct: 0.05 },
+  { label: CLAUSE3_DUE.signature, pct: 0.20 },
+  { label: CLAUSE3_DUE.start,     pct: 0.30 },
+  { label: 'Pre-Paint Payment',   pct: 0.40 },
+  { label: 'Paint Applied',       pct: 0.05 },
+  { label: CLAUSE3_DUE.punch,     pct: 0.05 },
 ]
 const PM_UNDER20K = [
-  { label: 'Schedule deposit — @ sign contract', pct: 0.20 },
-  { label: 'Material drop / Framing Start',      pct: 0.40 },
-  { label: 'Substantial completion payment',     pct: 0.40 },
+  { label: CLAUSE3_DUE.signature, pct: 0.20 },
+  { label: CLAUSE3_DUE.start,     pct: 0.40 },
+  { label: CLAUSE3_DUE.punch,     pct: 0.40 },
 ]
 
 function getPaymentSchedule(proposal) {
