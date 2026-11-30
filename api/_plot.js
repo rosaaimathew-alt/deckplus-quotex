@@ -1,0 +1,100 @@
+/**
+ * Plot plan: a job address → that lot's corners from the county's parcel map, and an aerial
+ * photo of it.
+ *
+ *   1. the U.S. Census geocoder turns the address into a point (free, no key)
+ *   2. NC OneMap's statewide parcel layer (the counties' own lot lines) is searched around
+ *      that point for the lot with the same house number and street
+ *   3. the corners come back in feet east / north of the lot's middle, with the address of
+ *      an aerial photo (NC OneMap's latest orthoimagery) covering a square around it
+ *
+ * North Carolina only: South Carolina's counties are not on NC OneMap, so those lots are
+ * still entered by hand. County lot lines are tax-map lines, not a survey.
+ *
+ * Not its own serverless function (Vercel Hobby allows 12): api/ai-chat.js calls
+ * plotHandler(req, res) for ?task=plot.
+ * Body: { address: '123 Maple Lane, Waxhaw, NC 28173' }
+ *   → { address, parcel: { id, siteAddress, county, acres }, lot: [[eastFt, northFt], …], image: { url, sizeFt } }
+ */
+import { requireAuth } from './_auth.js'
+
+const GEOCODER = 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress'
+const PARCELS = 'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1/query'
+const AERIAL = 'https://services.nconemap.gov/secure/rest/services/Imagery/Orthoimagery_Latest/ImageServer/exportImage'
+const FT_PER_DEG = 364605          // one degree of latitude, in feet
+const EARTH_M = 6378137
+
+async function getJson(url, ms) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers: { Accept: 'application/json' } })
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  return r.json()
+}
+const words = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter(Boolean)
+// "RD", "ROAD", "E", "EAST" and the like say little about which street it is
+const WEAK = new Set(['N', 'S', 'E', 'W', 'NORTH', 'SOUTH', 'EAST', 'WEST', 'ST', 'STREET', 'RD', 'ROAD', 'DR', 'DRIVE', 'LN', 'LANE', 'CT', 'COURT', 'AVE', 'AVENUE', 'BLVD', 'WAY', 'PL', 'PLACE', 'CIR', 'CIRCLE', 'HWY', 'PKWY', 'TRL', 'TRAIL', 'NC'])
+
+// The lot among the candidates: the one whose site address shares the most street words;
+// when that is a tie, the one nearest the geocoded point.
+export function pickParcel(features, street, lon, lat) {
+  const want = words(street).filter(w => !WEAK.has(w) && !/^\d+$/.test(w))
+  let best = null
+  for (const f of features || []) {
+    const ring = f.geometry?.rings?.[0]; if (!ring || ring.length < 4) continue
+    const have = new Set(words(f.attributes?.siteadd))
+    const hits = want.filter(w => have.has(w)).length
+    const cx = ring.reduce((a, p) => a + p[0], 0) / ring.length, cy = ring.reduce((a, p) => a + p[1], 0) / ring.length
+    const far = Math.hypot((cx - lon) * Math.cos(lat * Math.PI / 180), cy - lat)
+    if (!best || hits > best.hits || (hits === best.hits && far < best.far)) best = { f, hits, far }
+  }
+  return best && (best.hits > 0 || !want.length) ? best.f : null
+}
+
+// A parcel ring (lon/lat) → corners in feet east / north of its middle, and that middle.
+export function ringToFeet(ring) {
+  const pts = ring.slice(0, ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? -1 : undefined)
+  const lon0 = pts.reduce((a, p) => a + p[0], 0) / pts.length, lat0 = pts.reduce((a, p) => a + p[1], 0) / pts.length
+  const k = Math.cos(lat0 * Math.PI / 180)
+  return { lon0, lat0, pts: pts.map(p => [Math.round((p[0] - lon0) * k * FT_PER_DEG * 10) / 10, Math.round((p[1] - lat0) * FT_PER_DEG * 10) / 10]) }
+}
+
+export async function plotHandler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  if (!(await requireAuth(req, res))) return
+  const address = String(req.body?.address || '').replace(/\s+/g, ' ').trim().slice(0, 200)
+  const num = /^(\d{1,6})[A-Za-z]?\s+\S/.exec(address)?.[1]
+  if (!num) return res.status(400).json({ error: 'Enter the full street address, starting with the house number.' })
+
+  let hit
+  try {
+    const g = await getJson(`${GEOCODER}?benchmark=Public_AR_Current&format=json&address=${encodeURIComponent(address)}`, 15000)
+    hit = g?.result?.addressMatches?.[0]
+  } catch { return res.status(502).json({ error: 'The address lookup did not answer. Try again in a minute.' }) }
+  if (!hit) return res.status(404).json({ error: 'That address was not found. Check the street name, town and ZIP.' })
+  const lon = Number(hit.coordinates?.x), lat = Number(hit.coordinates?.y), state = hit.addressComponents?.state
+  if (state && state !== 'NC') return res.status(404).json({ error: 'County lot lines are connected for North Carolina only so far. Enter this lot by hand.' })
+
+  let features
+  try {
+    const d = 0.006      // about 2,000 ft each way: the geocoded point sits on the street, not on the lot
+    const q = await getJson(`${PARCELS}?geometry=${lon - d},${lat - d},${lon + d},${lat + d}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects`
+      + `&where=${encodeURIComponent(`siteadd LIKE '${num} %'`)}&outFields=parno,siteadd,cntyname,gisacres&outSR=4326&returnGeometry=true&f=json`, 40000)
+    if (q?.error) throw new Error(q.error.message || 'query failed')
+    features = q?.features || []
+  } catch { return res.status(502).json({ error: 'The county parcel map did not answer. Try again in a minute.' }) }
+  const f = pickParcel(features, address.split(',')[0], lon, lat)
+  if (!f) return res.status(404).json({ error: 'No lot with that house number was found on the county map near that address. Enter the lot by hand.' })
+
+  const { lon0, lat0, pts } = ringToFeet(f.geometry.rings[0])
+  const reach = Math.max(...pts.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1]))))
+  const sizeFt = Math.round(Math.min(1200, Math.max(220, reach * 2 * 1.5)))
+  // a square of that many feet on the ground, in the map's own projection (Web Mercator)
+  const mx = lon0 * Math.PI / 180 * EARTH_M, my = Math.log(Math.tan(Math.PI / 4 + lat0 * Math.PI / 360)) * EARTH_M
+  const half = sizeFt * 0.3048 / 2 / Math.cos(lat0 * Math.PI / 180)
+  const a = f.attributes || {}
+  return res.json({
+    address: hit.matchedAddress || address,
+    parcel: { id: String(a.parno || ''), siteAddress: String(a.siteadd || '').replace(/\s+/g, ' ').trim(), county: String(a.cntyname || ''), acres: Math.round((Number(a.gisacres) || 0) * 100) / 100 },
+    lot: pts,
+    image: { url: `${AERIAL}?bbox=${mx - half},${my - half},${mx + half},${my + half}&bboxSR=3857&imageSR=3857&size=1400,1400&format=jpg&f=image`, sizeFt },
+  })
+}

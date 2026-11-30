@@ -16,6 +16,7 @@ import { requireAuth } from './_auth.js'
 import { renderHandler } from './_render.js'
 import { houseHandler } from './_house.js'
 import { propertyHandler } from './_property.js'
+import { plotHandler } from './_plot.js'
 
 export const config = { api: { bodyParser: { sizeLimit: '10mb' } } }
 
@@ -62,6 +63,8 @@ export default async function handler(req, res) {
   if (req.query?.task === 'render') return renderHandler(req, res)
   // Contract packet: subdivision, beds/baths and utility providers for the job address (api/_property.js).
   if (req.query?.task === 'property') return propertyHandler(req, res)
+  // Design editor: a lot's corners from the county parcel map, with an aerial photo (api/_plot.js).
+  if (req.query?.task === 'plot') return plotHandler(req, res)
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!(await requireAuth(req, res))) return
 
