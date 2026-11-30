@@ -11,6 +11,7 @@ import { useStore } from '../store'
 import { isSale, saleDateOf, saleValueOf } from '../lib/headline'
 import { MenuChip, QuickPicks } from '../components/FilterBar'
 import { useJobCostOf } from '../lib/jobCost'
+import { jobPhaseOf } from '../lib/jobPhase'
 import { shortMoney } from '../lib/shortMoney'
 
 const fmt   = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -99,7 +100,7 @@ export default function ProfitabilityTracker() {
 
   const [sortField, setSortField] = useState('closedAt')
   const [sortDir, setSortDir]     = useState('desc')
-  const [filterHasCosts, setFilterHasCosts] = useState('all')
+  const [filterHasCosts, setFilterHasCosts] = useState('finished')
   const [showMonthly, setShowMonthly] = useState(false)
 
   // Profit is attributed to the month the job was SOLD (won), not closed out —
@@ -129,7 +130,9 @@ export default function ProfitabilityTracker() {
     const profit = totalCost !== null ? rev - totalCost : null
     const margin = (totalCost !== null && rev > 0) ? (profit / rev) * 100 : null
     // closedAt here = the sale date (a Knowify sale has no close date in the app)
-    return { ...p, closedAt: p.status === 'Won' ? p.closedAt : saleDateOf(p), rev, totalCost, profit, margin, hasCosts: totalCost !== null, fromBooks: fin.fromBooks }
+    // A job still open will take more costs: its profit so far is not its profit.
+    // finished: Closed on Projects › Jobs (lib/jobPhase.js).
+    return { ...p, closedAt: p.status === 'Won' ? p.closedAt : saleDateOf(p), rev, totalCost, profit, margin, hasCosts: totalCost !== null, fromBooks: fin.fromBooks, finished: jobPhaseOf(p) === 'closed' }
   }), [wonJobs, costOf])
 
   // Everything below is scoped to the selected period, by SALE (won) month.
@@ -140,9 +143,14 @@ export default function ProfitabilityTracker() {
 
   // Summary stats (period-scoped)
   const stats = useMemo(() => {
-    const withCosts = periodJobs.filter(j => j.hasCosts)
+    // Profit and margin count finished jobs only, unless the office asks to see
+    // open jobs (their costs so far) or every won job. A job with no costs is
+    // never counted: it would read as 100% profit.
+    const scope = filterHasCosts === 'all' ? periodJobs
+      : filterHasCosts === 'open' ? periodJobs.filter(j => !j.finished)
+      : periodJobs.filter(j => j.finished)
+    const withCosts = scope.filter(j => j.hasCosts)
     const totalRev     = periodJobs.reduce((s, j) => s + j.rev, 0)
-    // margin over the jobs that have costs (the others would count as 100%)
     const costedRev    = withCosts.reduce((s, j) => s + j.rev, 0)
     const totalCost    = withCosts.reduce((s, j) => s + j.totalCost, 0)
     const totalProfit  = withCosts.reduce((s, j) => s + j.profit, 0)
@@ -151,10 +159,11 @@ export default function ProfitabilityTracker() {
     const margins = withCosts.map(j => j.margin).filter(Number.isFinite).sort((a, b) => a - b)
     const mid = Math.floor(margins.length / 2)
     const avgMargin = margins.length ? (margins.length % 2 ? margins[mid] : (margins[mid - 1] + margins[mid]) / 2) : null
-    const jobsEntered  = withCosts.length
-    const jobsPending  = periodJobs.length - withCosts.length
-    return { totalRev, costedRev, totalCost, totalProfit, avgMargin, jobsEntered, jobsPending, withCosts: withCosts.length, jobCount: periodJobs.length }
-  }, [periodJobs])
+    const jobsOpen     = periodJobs.filter(j => !j.finished).length
+    const jobsPending  = periodJobs.filter(j => j.finished && !j.hasCosts).length
+    const which = filterHasCosts === 'all' ? 'open jobs included' : filterHasCosts === 'open' ? 'open jobs, so far' : 'finished jobs'
+    return { totalRev, costedRev, totalCost, totalProfit, avgMargin, jobsOpen, jobsPending, which, withCosts: withCosts.length, jobCount: periodJobs.length }
+  }, [periodJobs, filterHasCosts])
 
   // Close rate overall + monthly breakdown
   const closeStats = useMemo(() => {
@@ -181,10 +190,12 @@ export default function ProfitabilityTracker() {
 
   // Sort
   const sorted = useMemo(() => {
-    const list = filterHasCosts === 'entered'
-      ? periodJobs.filter(j => j.hasCosts)
+    const list = filterHasCosts === 'finished'
+      ? periodJobs.filter(j => j.finished)
+      : filterHasCosts === 'open'
+      ? periodJobs.filter(j => !j.finished)
       : filterHasCosts === 'pending'
-      ? periodJobs.filter(j => !j.hasCosts)
+      ? periodJobs.filter(j => j.finished && !j.hasCosts)
       : [...periodJobs]
     return list.sort((a, b) => {
       let av = a[sortField], bv = b[sortField]
@@ -216,9 +227,10 @@ export default function ProfitabilityTracker() {
       {/* One flat line: which jobs, what's missing, and the period */}
       <div className="flex items-center gap-x-5 gap-y-1 flex-wrap border-b border-gray-200 mb-4">
         <QuickPicks value={filterHasCosts} onChange={setFilterHasCosts} options={[
-          { value: 'all', label: 'All won jobs' },
-          { value: 'entered', label: 'With costs' },
+          { value: 'finished', label: 'Finished' },
+          { value: 'open', label: 'Still open', count: stats.jobsOpen || null },
           { value: 'pending', label: 'No costs yet', count: stats.jobsPending || null },
+          { value: 'all', label: 'All won jobs' },
         ]} />
         <div className="ml-auto flex items-center gap-x-5">
           <MenuChip label="Period" value={statsYear} onChange={setStatsYear} align="right"
@@ -229,12 +241,12 @@ export default function ProfitabilityTracker() {
       {/* KPI cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <StatCard label="Won revenue" value={fmtSh(stats.totalRev)} sub={`${stats.jobCount} won job${stats.jobCount !== 1 ? 's' : ''} · ${periodLabel}`} />
-        <StatCard label="Total costs" value={stats.withCosts > 0 ? fmtSh(stats.totalCost) : '—'} sub={`${stats.withCosts} job${stats.withCosts !== 1 ? 's' : ''} with costs`} />
+        <StatCard label="Total costs" value={stats.withCosts > 0 ? fmtSh(stats.totalCost) : '—'} sub={`${stats.withCosts} job${stats.withCosts !== 1 ? 's' : ''} · ${stats.which}`} />
         <StatCard label="Gross profit" value={stats.withCosts > 0 ? fmtSh(stats.totalProfit) : '—'}
           tone={stats.withCosts > 0 ? (stats.totalProfit >= 0 ? 'text-green-600' : 'text-red-600') : 'text-gray-900'}
-          sub={stats.withCosts > 0 && stats.costedRev > 0 ? `${pct((stats.totalProfit / stats.costedRev) * 100)} overall margin` : 'add POs or bills in Money'} />
+          sub={stats.withCosts > 0 && stats.costedRev > 0 ? `${pct((stats.totalProfit / stats.costedRev) * 100)} of ${fmtSh(stats.costedRev)} · ${stats.which}` : 'add POs or bills in Money'} />
         <StatCard label="Typical margin" value={stats.avgMargin !== null ? pct(stats.avgMargin) : '—'}
-          tone={stats.avgMargin !== null ? MARGIN_COLOR(stats.avgMargin) : 'text-gray-900'} sub="the middle job" />
+          tone={stats.avgMargin !== null ? MARGIN_COLOR(stats.avgMargin) : 'text-gray-900'} sub={`the middle job · ${stats.which}`} />
       </div>
 
       {/* Monthly Revenue vs Profit — collapsible */}
@@ -243,9 +255,9 @@ export default function ProfitabilityTracker() {
           <button onClick={() => setShowMonthly(v => !v)}
             className="flex items-center gap-1.5 text-sm font-medium text-gray-700 hover:text-gray-900 mb-2">
             {showMonthly ? <ChevronDown size={16} className="text-gray-400" /> : <ChevronRight size={16} className="text-gray-400" />}
-            Monthly Revenue vs Profit (Won Jobs)
+            Monthly Revenue vs Profit ({stats.which})
           </button>
-          {showMonthly && <MonthlyChart jobs={periodJobs} />}
+          {showMonthly && <MonthlyChart jobs={sorted.filter(j => j.hasCosts)} />}
         </div>
       )}
 
@@ -316,18 +328,19 @@ export default function ProfitabilityTracker() {
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       {job.profit !== null
-                        ? <span className={`font-semibold ${job.profit >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                        ? <span className={`font-semibold ${!job.finished ? 'text-gray-400' : job.profit >= 0 ? 'text-green-600' : 'text-red-600'}`} title={job.finished ? undefined : 'Still open: more costs to come'}>
                             {job.profit >= 0 ? '+' : ''}${fmt(job.profit)}
+                            {!job.finished && <span className="block text-[11px] font-normal">so far</span>}
                           </span>
                         : <span className="text-gray-300">—</span>}
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       {job.margin !== null ? (
                         <div className="flex flex-col items-end gap-1">
-                          <span className={`font-bold ${MARGIN_COLOR(job.margin)}`}>{pct(job.margin)}</span>
+                          <span className={`font-bold ${job.finished ? MARGIN_COLOR(job.margin) : 'text-gray-400'}`}>{pct(job.margin)}</span>
                           <div className="w-16 h-1 bg-gray-100 rounded-full overflow-hidden">
                             <div
-                              className={`h-full rounded-full ${MARGIN_BAR(job.margin)}`}
+                              className={`h-full rounded-full ${job.finished ? MARGIN_BAR(job.margin) : 'bg-gray-300'}`}
                               style={{ width: `${Math.min(Math.max(job.margin, 0), 100)}%` }}
                             />
                           </div>

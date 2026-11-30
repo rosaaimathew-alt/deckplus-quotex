@@ -337,7 +337,7 @@ function Overview({ sum, period, onReviewUnaccounted }) {
             <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">If it's all project cost</p>
             <p className="text-sm text-gray-700 mt-1">Take <strong className="text-red-700">{ratePct(sum.unaccountedRate)}</strong> off every job's margin</p>
             <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-              <div><p className="text-gray-400">Job profit</p><p className="font-semibold text-gray-900">{money(sum.jobProfit)}</p><p className="text-gray-500">{pct(sum.jobMargin)} margin</p></div>
+              <div><p className="text-gray-400">Profit, finished jobs</p><p className="font-semibold text-gray-900">{money(sum.jobProfit)}</p><p className="text-gray-500">{pct(sum.jobMargin)} margin</p></div>
               <div><p className="text-gray-400">Adjusted</p><p className={`font-semibold ${sum.adjustedJobProfit >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{money(sum.adjustedJobProfit)}</p><p className="text-gray-500">{pct(sum.adjustedJobMargin)} margin</p></div>
             </div>
             <p className="text-[11px] text-gray-400 mt-2">Unaccounted ÷ job revenue sold ({money(sum.sold)}) {period.key === 'all' ? '' : period.label.toLowerCase()}.</p>

@@ -212,16 +212,21 @@ export function companySummary({ expenses = [], proposals = [], subscriptions = 
     }, 0)
   }
 
-  // Job profit for jobs sold in the period, and the same profit once the
-  // unaccounted (misc) spend is assumed to be project cost spread over them.
-  const jobProfit = soldJobs.reduce((s, p) => s + (costOf ? costOf(p) : jobFinancials(p, expenses, jobCosts?.[p.id])).profit, 0)
+  // Job profit for finished jobs sold in the period, and the same profit once
+  // their share of the unaccounted (misc) spend is assumed to be project cost.
+  // Only finished jobs with costs count: an open job will take more costs, and a
+  // job with none entered would read as all profit (the same rule as Insights > Profit).
+  const finOf = (p) => (costOf ? costOf(p) : jobFinancials(p, expenses, jobCosts?.[p.id]))
+  const doneJobs = soldJobs.filter(p => (p.jobData?.completedStages || []).includes('closed')).map(finOf).filter(f => f.hasCosts)
+  const jobProfit = doneJobs.reduce((s, f) => s + f.profit, 0)
+  const doneSold = doneJobs.reduce((s, f) => s + f.revenue, 0)
   const unaccountedRate = sold > 0 ? (byBucket.misc / sold) * 100 : 0
-  const adjustedJobProfit = jobProfit - byBucket.misc
+  const adjustedJobProfit = jobProfit - doneSold * unaccountedRate / 100
 
   return {
     byBucket, countBy, spend, collected, sold, outstanding,
-    jobProfit, jobMargin: sold > 0 ? (jobProfit / sold) * 100 : null,
-    unaccountedRate, adjustedJobProfit, adjustedJobMargin: sold > 0 ? (adjustedJobProfit / sold) * 100 : null,
+    jobProfit, jobMargin: doneSold > 0 ? (jobProfit / doneSold) * 100 : null,
+    unaccountedRate, adjustedJobProfit, adjustedJobMargin: doneSold > 0 ? (adjustedJobProfit / doneSold) * 100 : null,
     net: collected - spend,
     unaccounted: byBucket.misc, unaccountedCount: countBy.misc,
     unaccountedPct: spend > 0 ? (byBucket.misc / spend) * 100 : 0,
