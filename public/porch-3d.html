@@ -842,8 +842,8 @@
       if (stairEdge(x)) notes.push(`  Stairs ${(stairGeom(x)?.n || risers(S.H)) - 1} treads, ${x.stairBox === 'boxed' ? 'boxed' : 'open stringers'}`);
     });
     (S.free?.plats || []).forEach(p => { const xs = p.pts.map(q => q[0]), zs = p.pts.map(q => q[1]); notes.push(`${p.kind === 'landing' ? 'Landing' : 'Deck'} ${Math.round(Math.max(...xs) - Math.min(...xs))}′×${Math.round(Math.max(...zs) - Math.min(...zs))}′, ${fmtFt(p.h)} high`); });
-    (S.free?.stairs || []).forEach(st => { if (st.top - st.bottom > 0.3) notes.push(`  Stairs ${st.n - 1} treads, ${fmtFt(st.top)} to ${st.foot ? fmtFt(st.bottom) + ' landing' : 'grade'}${st.boxed ? ', boxed' : ''}`); });
-    (S.free?.wraps || []).forEach(w => notes.push(`  Steps ${w.n - 1} treads, ${fmtFt(w.top)} to grade, ${w.len}′ along the deck, around ${w.corners === 1 ? 'the corner' : w.corners + ' corners'}`));
+    (S.free?.stairs || []).forEach(st => { if (st.top - st.bottom > 0.3) notes.push(`  ${st.block ? 'Block steps' : 'Stairs'} ${st.n - 1} treads, ${fmtFt(st.top)} to ${st.foot ? fmtFt(st.bottom) + ' landing' : 'grade'}${st.boxed ? ', boxed' : ''}`); });
+    (S.free?.wraps || []).forEach(w => notes.push(`  Steps ${w.n - 1} treads, ${fmtFt(w.top)} to grade, ${w.len}′ along the ${w.block ? 'patio' : 'deck'}, around ${w.corners === 1 ? 'the corner' : w.corners + ' corners'}`));
     notes.push(`Decking: ${dk}. Floor ${fmtFt(S.H)} above grade.`);
     notes.push(`Railing: ${railSpec().desc}; equal sections, 8′ max.`);
     return notes;
@@ -1511,8 +1511,8 @@
         x.fillStyle = shade(sp.hex, -0.45); x.fillRect(0, 0, c.width, c.height);         // the joints show between the stones
         P.tile(pat, 0, 0, px, py).forEach(st => {
           x.beginPath(); st.pts.forEach(([u, v], i) => (i ? x.lineTo : x.moveTo).call(x, u * k, v * k)); x.closePath();
-          x.fillStyle = shade(sp.hex, (st.s - 0.5) * 0.18); x.fill();
-          x.lineWidth = Math.max(1, sp.joint * k); x.strokeStyle = shade(sp.hex, -0.45); x.stroke();
+          x.fillStyle = shade(sp.hex, (st.s - 0.5) * 0.34); x.fill();
+          x.lineWidth = Math.max(2, sp.joint * k * 1.5); x.strokeStyle = shade(sp.hex, -0.55); x.stroke();
         });
         for (let i = 0; i < c.width * c.height / 60; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},0.06)`; x.fillRect(Math.random() * c.width, Math.random() * c.height, 2, 2); }
         const t = tex(c, px / 12, py / 12);
@@ -2909,12 +2909,17 @@
         const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: y1 - y0, bevelEnabled: false }), mats);
         m.rotation.x = -Math.PI / 2; m.position.y = y0; m.castShadow = m.receiveShadow = true; G.add(m);
       };
-      wr.levels.forEach((lv, k) => solid(lv, wr.bottom, wr.top - (k + 1) * wr.rise, [top, M.fascia()]));
+      wr.levels.forEach((lv, k) => solid(lv, wr.bottom, wr.top - (k + 1) * wr.rise, wr.block ? [M.border(), M.block()] : [top, M.fascia()]));
     });
     (fr.stairs || []).forEach(st => {
       if (st.top - st.bottom < 0.3) return;
       const g = group(st.x, 0, st.z, st.rot * Math.PI / 180);
       withG(g, () => {
+        if (st.block) {                  // a raised patio's steps: solid block, a cap stone on each tread
+          for (let k = 1; k < st.n; k++) { const y = st.top - k * st.rise, zc = (k - 1) * RUN + RUN / 2, hb = Math.max(0.05, y - 0.15 - st.bottom);
+            B(st.w, hb, RUN, M.block(), 0, st.bottom + hb / 2, zc); B(st.w + 0.15, 0.15, RUN + 0.08, M.border(), 0, y - 0.075, zc + 0.04); }
+          return;
+        }
         const end = flight(st.top, st.n, st.rise, st.bottom, st.n >= 4, -0.2, st.boxed, false, st.w);
         if (!st.foot) B(st.w + 1.4, 0.2, 3, M.concrete(), 0, 0.1, end + 1.75);
       });
@@ -3269,6 +3274,10 @@
     if (THREE.EffectComposer && THREE.SSAOPass && THREE.FXAAShader && !matchMedia('(max-width: 820px)').matches) {
       composer = new THREE.EffectComposer(renderer);
       ssao = new THREE.SSAOPass(scene, camera, 16, 16);
+      // The pass ships with 16-bit depth, which from across the yard cannot tell surfaces a few
+      // inches apart: window glass vanished into the wall and the shading banded in stripes
+      // over every flat surface. 24-bit depth, before the targets are first used.
+      [ssao.beautyRenderTarget, ssao.normalRenderTarget].forEach(rt => { if (rt?.depthTexture) { rt.depthTexture.type = THREE.UnsignedIntType; } });
       ssao.kernelRadius = 1.1; ssao.minDistance = 0.00002; ssao.maxDistance = 0.004;
       ssao.output = THREE.SSAOPass.OUTPUT.Default;
       ssao.beautyRenderTarget.texture.encoding = THREE.sRGBEncoding;   // keep colors in sRGB through the chain
@@ -3330,8 +3339,8 @@
     const extra = [
       ...plats.map(p => { const xs = p.pts.map(q => q[0]), zs = p.pts.map(q => q[1]), w = Math.round(Math.max(...xs) - Math.min(...xs)), d = Math.round(Math.max(...zs) - Math.min(...zs)), sk = p.skirt || S.skirt;
         return `${w}×${d} ft ${p.kind === 'landing' ? 'stair landing' : 'deck'} ${ftIn(p.h)} above grade${sk && sk !== 'none' ? ` with ${SK[sk]}` : ''}`; }),
-      ...(free.stairs || []).filter(st => st.top - st.bottom > 0.3).map(st => `${st.w} ft wide stairs with ${st.n - 1} treads${st.boxed ? ', boxed sides' : ''}`),
-      ...(free.wraps || []).map(w => `box steps with ${w.n - 1} treads wrapping around ${w.corners === 1 ? 'a corner' : w.corners + ' corners'} of the deck`),
+      ...(free.stairs || []).filter(st => st.top - st.bottom > 0.3).map(st => st.block ? `${st.w} ft wide stone block steps with ${st.n - 1} treads down from the raised patio` : `${st.w} ft wide stairs with ${st.n - 1} treads${st.boxed ? ', boxed sides' : ''}`),
+      ...(free.wraps || []).map(w => `${w.block ? 'stone block steps' : 'box steps'} with ${w.n - 1} treads wrapping around ${w.corners === 1 ? 'a corner' : w.corners + ' corners'} of the ${w.block ? 'raised patio' : 'deck'}`),
     ];
     const hs = HS(), house = hs ? [
       `${hs.stories}-story house${hs.walkout ? ' over a walkout basement' : ''}, ${hs.wallWidthFt} ft wide`,
@@ -3428,8 +3437,8 @@
         if (t) L.push(`YARD: ${t}, exactly where the screenshot shows it.`); });
       const more = [n('tree') && nWord(n('tree'), 'added tree', 'added trees'), n('shrub') && nWord(n('shrub'), 'added shrub', 'added shrubs'), n('light') && nWord(n('light'), 'low path light', 'low path lights')].filter(Boolean);
       if (more.length) L.push(`YARD: ${more.join(', ')}, where the screenshot shows them.`); }
-    (S.free?.stairs || []).filter(st => st.top - st.bottom > 0.3).forEach(st => L.push(`NEW STAIRS: ${nWord(st.n - 1, 'tread', 'treads')}, ${st.w} ft wide${st.boxed ? ', boxed sides' : ', open stringers'}${st.n >= 4 ? ', railing on both sides' : ''}, landing on ${st.foot ? 'a landing' : 'a small concrete pad'}.`));
-    (S.free?.wraps || []).forEach(w => L.push(`NEW STEPS: ${nWord(w.n - 1, 'tread', 'treads')} of box steps, ${w.len} ft along the deck, wrapping around ${w.corners === 1 ? 'a corner' : w.corners + ' corners'} of the deck, down to grade.`));
+    (S.free?.stairs || []).filter(st => st.top - st.bottom > 0.3).forEach(st => L.push(st.block ? `NEW PATIO STEPS: ${nWord(st.n - 1, 'tread', 'treads')} of stone block steps, ${st.w} ft wide, down from the raised patio to grade.` : `NEW STAIRS: ${nWord(st.n - 1, 'tread', 'treads')}, ${st.w} ft wide${st.boxed ? ', boxed sides' : ', open stringers'}${st.n >= 4 ? ', railing on both sides' : ''}, landing on ${st.foot ? 'a landing' : 'a small concrete pad'}.`));
+    (S.free?.wraps || []).forEach(w => L.push(`NEW STEPS: ${nWord(w.n - 1, 'tread', 'treads')} of ${w.block ? 'stone block' : 'box'} steps, ${w.len} ft along the ${w.block ? 'raised patio' : 'deck'}, wrapping around ${w.corners === 1 ? 'a corner' : w.corners + ' corners'} of the ${w.block ? 'patio' : 'deck'}, down to grade.`));
     S.sections.filter(x => x.kind === 'patio').forEach(x => { const pw = patioWall(x); L.push(`NEW PATIO: ${x.w} × ${x.d} ft ${x.mat === 'concrete' ? 'concrete' : 'paver'} patio${pw ? `, raised ${ftIn(pw.H)} on a block retaining wall${pw.steps ? ` with ${pw.steps} block steps down` : ''}` : ''}.`); });
     // finishes
     const deck = S.decking === 'pt' ? 'pressure-treated wood (natural tan)' : `${DECKING[S.decking].label} composite in ${COLORS.find(c => c.key === S.color).name} (${colorWord(COLORS.find(c => c.key === S.color).hex)})`;

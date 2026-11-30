@@ -170,7 +170,7 @@
       });
       // stairs: stringers 12" o.c., two boards a tread, a riser board each
       let stairTreadLF = 0, riserLF = 0;
-      S.els.filter(e => e.type === 'stairs' && e.of == null).forEach(e => {
+      S.els.filter(e => e.type === 'stairs' && e.of == null && e.on == null).forEach(e => {
         const i = stairInfo(e), w = i.run ? i.run.len : (Number(e.w) || 4), n = i.n, rise = i.rise;
         const L = Math.hypot(n * rise, Math.max(1, n - 1) * RUN) + 1;
         stick('Lumber', 'Stair stringer', '2x12', Math.min(L, 20), Math.max(2, Math.ceil(w / OC) + 1));
@@ -203,7 +203,7 @@
       add('Railing', 'Rail posts', '', railPostAt.size);
       // stair rails: both sides of a stair of four risers or more
       let stairRail = 0;
-      S.els.filter(e => e.type === 'stairs' && e.of == null).forEach(e => { const i = stairInfo(e); if (!i.run && i.n >= 4) stairRail += 2 * Math.hypot(i.n * i.rise, (i.n - 1) * RUN); });
+      S.els.filter(e => e.type === 'stairs' && e.of == null && e.on == null).forEach(e => { const i = stairInfo(e); if (!i.run && i.n >= 4) stairRail += 2 * Math.hypot(i.n * i.rise, (i.n - 1) * RUN); });
       add('Railing', 'Stair railing', '', stairRail, 'LF');
       [...hangers.entries()].forEach(([size, n]) => add('Hardware', 'Joist hanger', size, n));
       [...bases.entries()].forEach(([size, n]) => { add('Hardware', 'Post base', size, n); add('Hardware', 'Post cap / beam connector', size, n); });
@@ -217,7 +217,9 @@
         if (e.mat === 'concrete') add('Hardscape', `${name}: concrete, 4″ slab`, '', sf * (4 / 12) / 27 * 1.05, 'cu yd');
         else { add('Hardscape', `${name}: pavers (5% for cuts)`, '', sf * 1.05, 'sq ft'); add('Hardscape', `${name}: bedding sand, 1″`, '', sf * (1 / 12) / 27, 'cu yd'); add('Hardscape', `${name}: edge restraint`, '', per, 'LF'); }
         add('Hardscape', `${name}: stone base, 4″`, '', sf * (4 / 12) / 27, 'cu yd');
-        if (wall > 0) { const wl = Number(e.wallLen) || per; add('Hardscape', `${name}: wall block, face`, '', wl * wall, 'sq ft'); add('Hardscape', `${name}: wall cap`, '', wl, 'LF'); }
+        if (wall > 0) { const wl = Number(e.wallLen) || per; add('Hardscape', `${name}: wall block, face`, '', wl * wall, 'sq ft'); add('Hardscape', `${name}: wall cap`, '', wl, 'LF');
+          const treadLF = S.els.filter(o => o.type === 'stairs' && o.on === e.id).reduce((s, o) => { const i = stairInfo(o); return s + Math.max(0, i.n - 1) * (i.run ? i.run.len : (Number(o.w) || 4)); }, 0);
+          if (treadLF > 0) add('Hardscape', `${name}: block step treads`, '', treadLF, 'LF'); }
       });
       return { rows, cuts: [...cuts.values()].sort((a, b) => a.what.localeCompare(b.what) || a.size.localeCompare(b.size, undefined, { numeric: true }) || a.stock - b.stock || b.cut - a.cut) };
     }
