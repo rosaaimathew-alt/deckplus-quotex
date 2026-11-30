@@ -247,7 +247,7 @@
     <button type="button" class="icon" id="b-fit" title="Fit in window (Ctrl/⌘+0)" aria-label="Fit in window"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
     <button type="button" class="icon" id="b-keys" aria-expanded="false" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
   </nav>
-  <div class="hint"><span id="tip">Drag to move · drag a side to stretch · Add point (A) puts a corner where you click (double-click removes it) · sides snap square or 45° when close (Alt = free) · round handle turns 45° (Shift = any angle) · scroll to zoom · ? for shortcuts</span></div>
+  <div class="hint"><span id="tip">Drag to move · drag a side to stretch · Add point (A) puts a corner where you click (double-click removes it) · sides snap square or 45° when close (Alt = free) · round handle turns 45° (Shift = any angle) · scroll or pinch to zoom · ? for shortcuts</span></div>
   <div class="main">
     <div class="plan-wrap">
       <svg id="plan" aria-label="Plan view" role="img"></svg>
@@ -255,7 +255,7 @@
         <b>Keyboard shortcuts</b> <span class="muted">⌘ on Mac = Ctrl on Windows</span>
         <dl>
           <dt>V</dt><dd>Selection tool</dd>
-          <dt>P</dt><dd>Draw deck (pen): Enter finishes, Esc cancels</dd>
+          <dt>P</dt><dd>Draw deck (pen): type a length + Enter for an exact side, Backspace takes a corner back, Enter finishes, Esc cancels</dd>
           <dt>A</dt><dd>Add point: click a deck's or patio's edge where it goes, drag to place it</dd>
           <dt>⌘Z / ⇧⌘Z</dt><dd>Undo / Redo (also ⌘Y)</dd>
           <dt>⌘C ⌘X ⌘V</dt><dd>Copy, Cut, Paste (pastes 2′ offset)</dd>
@@ -1252,13 +1252,40 @@
       if (h.len - h.s > 0.4) lab(h.a[0] + h.ux * (h.s + h.len) / 2 + h.nx * 1.1, h.a[1] + h.uz * (h.s + h.len) / 2 + h.nz * 1.1, fmt(h.len - h.s));
     }
     if (draft) {
-      el('polyline', { points: ptsAttr(draft.pts.concat(draft.hover ? [draft.hover] : [])), fill: 'rgba(29,117,139,.08)', stroke: '#1d758b', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 5} ${P * 3}` });
+      const all = draft.pts.concat(draft.hover ? [draft.hover] : []);
+      el('polyline', { points: ptsAttr(all), fill: 'rgba(29,117,139,.08)', stroke: '#1d758b', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 5} ${P * 3}` });
       draft.pts.forEach((p, i) => el('circle', { cx: p[0], cy: p[1], r: P * (i === 0 ? 7 : 4), fill: i === 0 ? '#1d758b' : '#fff', stroke: '#1d758b', 'stroke-width': P * 2 }));
+      // Each side's length as it is drawn, just outside the shape. The side being pulled out
+      // shows what has been typed for it (a length + Enter puts the corner exactly there).
+      const mx = all.reduce((t, q) => t + q[0], 0) / all.length, mz = all.reduce((t, q) => t + q[1], 0) / all.length;
+      for (let i = 0; i + 1 < all.length; i++) {
+        const a = all[i], b = all[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), live = !!draft.hover && i === all.length - 2, typed = live && draft.typed;
+        if (L < 0.4 && !typed) continue;
+        const cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2; let nx = L ? -(b[1] - a[1]) / L : 0, nz = L ? (b[0] - a[0]) / L : 1;
+        if (nx * (cx - mx) + nz * (cz - mz) < 0 || (all.length < 3 && nz < 0)) { nx = -nx; nz = -nz; }
+        const t = typed ? `${draft.typed}▏` : fmt(L), w = t.length * P * 6.8 + P * 10, x = cx + nx * P * 16, z = cz + nz * P * 16, g = el('g', { 'pointer-events': 'none' });
+        el('rect', { x: x - w / 2, y: z - P * 9, width: w, height: P * 18, rx: P * 4, fill: live ? '#1d758b' : '#334155' }, g);
+        el('text', { x, y: z + P * 4, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#fff', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, g).textContent = t;
+      }
     }
   }
 
   // ── Pointer interaction ──────────────────────────────────────────────────
   let drag = null, edgeHover = null, lastV = null;
+  // Two fingers on a touch screen zoom and slide the plan (pinch), whatever tool is on.
+  const fingers = new Map(); let pinch = null, draft0 = null, sel0 = null;
+  // A typed length: 16 · 12.5 · 12'6 · 12-6 · 6" → feet
+  function parseLen(t) {
+    const s = String(t || '').trim(); let m;
+    if ((m = s.match(/^(\d*\.?\d+)"$/))) return +m[1] / 12;
+    if ((m = s.match(/^(\d+)['-](\d*\.?\d*)"?$/))) return +m[1] + (+m[2] || 0) / 12;
+    return /^\d*\.?\d+$/.test(s) ? +s : NaN;
+  }
+  // Where the next corner would go (the side under the pointer), from where the pointer last was.
+  function draftHover() {
+    if (!draft?.m) return; const dp = draft.pts;
+    draft.hover = snapCorner(draft.m[0], draft.m[1], dp[dp.length - 1], dp.length >= 2 ? dp[0] : null, draft.alt); draft.hover[1] = Math.max(0, draft.hover[1]);
+  }
   // Sides snap square or at 45°: from a fixed corner `a` the pointer is pulled onto the nearest
   // of the eight directions (and the ½′ grid along it). With a second fixed corner `b` on the
   // other side, it lands where the two snapped sides meet when that is close by. Alt = free.
@@ -1352,6 +1379,20 @@
     if (!e.manual) e.rot = Math.round(outwardAngle(best.a, best.b, best.pts));
   }
   svg.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType === 'touch') {
+      if (ev.isPrimary) { fingers.clear(); pinch = null; draft0 = draft ? JSON.stringify(draft) : null; sel0 = sel; }
+      fingers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+      if (fingers.size > 2) return;
+      if (fingers.size === 2) {
+        // not a drag after all: put back whatever the first finger had begun to move or draw
+        if (drag && drag.kind !== 'pan') { drag = null; restore(lastSaved); } drag = null;
+        if (tool === 'poly') draft = draft0 ? JSON.parse(draft0) : null;
+        if (!CUSTOMER && sel !== sel0) { sel = byId(sel0) ? sel0 : null; changed(false); }
+        const [a, b] = [...fingers.values()];
+        pinch = { d0: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, c0: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], vb0: { ...vb } };
+        drawPlan(); return;
+      }
+    }
     if (CUSTOMER) { if (ev.button > 0) return; drag = { kind: 'pan', s0: [ev.clientX, ev.clientY], vb0: { ...vb } }; svg.setPointerCapture(ev.pointerId); return; }
     if (ev.button > 0) return;
     const [x, z] = toFt(ev), hEl = ev.target.closest('[data-h]');
@@ -1361,6 +1402,7 @@
       else if (draft.pts.length >= 3 && Math.hypot(p[0] - draft.pts[0][0], p[1] - draft.pts[0][1]) < 0.75) {
         const e = { id: nextId++, type: 'deck', h: 3, pts: draft.pts }; S.els.push(e); sel = e.id; draft = null; setTool('select'); commit(); changed(); return;
       } else draft.pts.push(p);
+      draft.typed = ''; draft.m = [x, z]; draft.alt = ev.altKey;
       drawPlan(); return;
     }
     if (tool === 'addpt') {                     // stays on: click each place a point goes, drag it if you like
@@ -1420,7 +1462,18 @@
     svg.setPointerCapture(ev.pointerId); changed(false);
   });
   svg.addEventListener('pointermove', (ev) => {
-    if (tool === 'poly' && draft) { const [x, z] = toFt(ev), dp = draft.pts; draft.hover = snapCorner(x, z, dp[dp.length - 1], dp.length >= 2 ? dp[0] : null, ev.altKey); draft.hover[1] = Math.max(0, draft.hover[1]); drawPlan(); return; }
+    if (fingers.has(ev.pointerId)) fingers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+    if (pinch) {
+      if (fingers.size >= 2) {
+        // the spot that was between the fingers stays between them
+        const [a, b] = [...fingers.values()], r = svg.getBoundingClientRect(), d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
+        const k0 = pinch.vb0.w / r.width, fx = pinch.vb0.x + (pinch.c0[0] - r.left) * k0, fz = pinch.vb0.z + (pinch.c0[1] - r.top) * k0;
+        const w = Math.min(160, Math.max(10, pinch.vb0.w * pinch.d0 / d)), k = w / r.width;
+        vb = { x: fx - (cx - r.left) * k, z: fz - (cy - r.top) * k, w }; drawPlan();
+      }
+      return;                                        // one finger left down after a pinch does nothing
+    }
+    if (tool === 'poly' && draft) { if (ev.pointerType === 'touch') return; draft.m = toFt(ev); draft.alt = ev.altKey; draftHover(); drawPlan(); return; }
     if (tool === 'addpt' && !drag) { const [x, z] = toFt(ev); edgeHover = deckEdgeAt(x, z); drawPlan(); return; }
     if (tool === 'bump' && !drag) { const d = byId(sel); if (d?.type === 'deck') { const [x, z] = toFt(ev); edgeHover = nearEdge(d, x, z); drawPlan(); } return; }
     if (!drag) return;
@@ -1512,13 +1565,15 @@
     }
   }
   const endDrag = () => { if (!drag) return; if (drag.kind === 'house' && S.house?.segments) S.house.segments = S.house.segments.filter(g => (Number(g.widthFt) || 0) > 0.05); if (['move', 'box'].includes(drag.kind)) { snapToBump(drag.e); fitPorch(drag.e); } if (['vertex', 'edge'].includes(drag.kind)) tidyPts(drag.e); if (drag.selectAfter) sel = drag.e.id; if (drag.kind === 'stairEnd') { const r = stairRun(drag.e); if (r) { const q = pointOn(r.o, (r.lo + r.hi) / 2); Object.assign(drag.e, { w: snapV(r.len), x: q[0], z: q[1] }); } } drag = null; commit(); changed(); };
+  const liftFinger = (ev) => { fingers.delete(ev.pointerId); if (!fingers.size) pinch = null; };
+  svg.addEventListener('pointerup', liftFinger); svg.addEventListener('pointercancel', liftFinger);
   svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
   svg.addEventListener('dblclick', (ev) => {
     if (tool === 'poly' && draft && draft.pts.length >= 3) { const e = { id: nextId++, type: 'deck', h: 3, pts: draft.pts }; S.els.push(e); sel = e.id; draft = null; setTool('select'); commit(); changed(); }
   });
   svg.addEventListener('wheel', (ev) => {
     ev.preventDefault();
-    const [x, z] = toFt(ev), k = Math.exp(ev.deltaY * 0.0015), w = Math.min(160, Math.max(10, vb.w * k)), f = w / vb.w;
+    const [x, z] = toFt(ev), k = Math.exp(ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015)), w = Math.min(160, Math.max(10, vb.w * k)), f = w / vb.w;
     vb.x = x - (x - vb.x) * f; vb.z = z - (z - vb.z) * f; vb.w = w; drawPlan();
   }, { passive: false });
 
@@ -1532,7 +1587,7 @@
   }
 
   // ── Toolbar & keys ───────────────────────────────────────────────────────
-  function setTool(t) { tool = t; draft = null; edgeHover = null; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === t))); svg.style.cursor = t === 'poly' || t === 'addpt' || t === 'bump' ? 'crosshair' : ''; $('tip').textContent = t === 'poly' ? 'Click each corner · click the first corner (or double-click) to finish · Esc cancels' : t === 'addpt' ? 'Click a deck’s or patio’s edge exactly where the new point goes (drag to pull it out) · click again for more · V or Esc to stop' : t === 'bump' ? 'Click the side of the deck where the bump-out goes · then drag its sides to size it · Esc cancels' : 'Drag to move · drag a side to stretch · Add point (A) puts a corner where you click (double-click removes it) · sides snap square or 45° when close (Alt = free) · round handle turns 45° (Shift = any angle) · scroll to zoom · ? for shortcuts'; drawPlan(); }
+  function setTool(t) { tool = t; draft = null; edgeHover = null; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === t))); svg.style.cursor = t === 'poly' || t === 'addpt' || t === 'bump' ? 'crosshair' : ''; $('tip').textContent = t === 'poly' ? 'Click each corner · type a length (16 or 12\'6) and press Enter for an exact side · Backspace takes a corner back · click the first corner to finish' : t === 'addpt' ? 'Click a deck’s or patio’s edge exactly where the new point goes (drag to pull it out) · click again for more · V or Esc to stop' : t === 'bump' ? 'Click the side of the deck where the bump-out goes · then drag its sides to size it · Esc cancels' : 'Drag to move · drag a side to stretch · Add point (A) puts a corner where you click (double-click removes it) · sides snap square or 45° when close (Alt = free) · round handle turns 45° (Shift = any angle) · scroll or pinch to zoom · ? for shortcuts'; drawPlan(); }
   document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
   function viewCentre() { return [snapV(vb.x + vb.w / 2, 1), Math.max(2, snapV(vb.z + vbH() / 2, 1))]; }
   document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
@@ -1576,11 +1631,11 @@
   // 2D, 2D + 3D or 3D (remembered on this device); the plan and 3D refit to their new size.
   function setView(v) {
     document.body.dataset.view = v;
-    document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+    document.querySelectorAll('button[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
     try { localStorage.setItem('qx-editor-view', v); } catch { /* not kept */ }
     requestAnimationFrame(() => { drawPlan(); if (v !== '2d') send3D(true); });
   }
-  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+  document.querySelectorAll('button[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
   { let v0 = null; try { v0 = localStorage.getItem('qx-editor-view'); } catch { v0 = null; }
     setView(['2d', 'split', '3d'].includes(v0) ? v0 : '2d'); }
   $('z-in').addEventListener('click', () => zoomBy(1 / 1.25));
@@ -1605,6 +1660,24 @@
       else if (k === '=' || k === '+') { ev.preventDefault(); zoomBy(1 / 1.25); }
       else if (k === '-') { ev.preventDefault(); zoomBy(1.25); }
       return;
+    }
+    if (tool === 'poly' && draft) {
+      // a length typed for the side being drawn: Enter puts the corner that far along it
+      if (/^[0-9.'"-]$/.test(ev.key)) { ev.preventDefault(); draft.typed = ((draft.typed || '') + ev.key).slice(0, 8); drawPlan(); return; }
+      if (k === 'escape' && draft.typed) { draft.typed = ''; drawPlan(); return; }
+      if (k === 'backspace' || k === 'delete') {     // takes back what was typed, then the last corner
+        ev.preventDefault();
+        if (draft.typed) draft.typed = draft.typed.slice(0, -1);
+        else if (draft.pts.length > 1) { draft.pts.pop(); draftHover(); }
+        else draft = null;
+        drawPlan(); return;
+      }
+      if (k === 'enter' && draft.typed) {
+        ev.preventDefault();
+        const L = parseLen(draft.typed), a = draft.pts[draft.pts.length - 1], h = draft.hover, d = h ? Math.hypot(h[0] - a[0], h[1] - a[1]) : 0;
+        if (L > 0 && d > 0.01) draft.pts.push([a[0] + (h[0] - a[0]) / d * L, Math.max(0, a[1] + (h[1] - a[1]) / d * L)]);
+        draft.typed = ''; draftHover(); drawPlan(); return;
+      }
     }
     if (k === 'escape') { if (!$('keys').hidden) toggleKeys(false); else if (draft) { draft = null; drawPlan(); } else if (tool === 'addpt' || tool === 'bump') setTool('select'); else { sel = null; changed(false); } return; }
     if (k === 'enter' && draft && draft.pts.length >= 3) { const d = { id: nextId++, type: 'deck', h: 3, pts: draft.pts }; S.els.push(d); sel = d.id; draft = null; setTool('select'); commit(); changed(); return; }
