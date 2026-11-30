@@ -2249,7 +2249,7 @@
 
       // ── Coach lights: a lantern on every other column, on the front and on each side that
       // isn't the house (part of the whole-project lighting).
-      if (hasLight('porch')) {
+      if (hasLight('porch') && S.coach !== 'none') {
         const every2 = (list) => list.slice().sort((a, b) => a - b).filter((v, k, all) => all.indexOf(v) === k).filter((_, k) => k % 2 === 0);
         const lantern = (x, z, ry, top) => withG(group(x, 0, z, ry), () => {          // +z is out from the column
           const y = Math.min(fy + 6.3, top - 1.2), o = col / 2;
