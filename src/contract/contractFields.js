@@ -52,6 +52,20 @@ export function amountInWords(amount) {
   return `${chunks.join(' ')} Dollars and ${String(cents).padStart(2, '0')}/100`
 }
 
+// When each payment is due, in the words of clause 3. The Scope of Work's payment
+// schedule (and anything else that names a payment) says it the same way, so the
+// agreement reads the same on every page: first → upon contract signature, second →
+// the day job starts, last → after 1st punch list is completed. A payment in between
+// keeps its own label (clause 3 prints that one in brackets). Same mapping as
+// paymentsToSlots below.
+export const CLAUSE3_DUE = { signature: 'Upon contract signature', start: 'The day job starts', punch: 'After 1st punch list is completed' }
+export function clause3Label(i, count, own = '') {
+  if (i === 0) return CLAUSE3_DUE.signature
+  if (count >= 2 && i === count - 1) return CLAUSE3_DUE.punch
+  if (count >= 3 && i === 1) return CLAUSE3_DUE.start
+  return own
+}
+
 // The agreement prints exactly four payment lines (clause 3). Map the quote's
 // milestone schedule onto them: first → at signature, second → day job starts,
 // last → after 1st punch list, anything in between → the labeled third line.

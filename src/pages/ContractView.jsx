@@ -6,7 +6,7 @@ import { useStore } from '../store'
 import { DEMO } from '../demo'
 import DeckPlusContract from '../contract/DeckPlusContract'
 import { PACKET_FORMS } from '../contract/deckPlusAgreement'
-import { PACKET_VERSION, autoContractValues, autoChecks, defaultPacket, requiredSignFields, STATES, COUNTIES } from '../contract/contractFields'
+import { PACKET_VERSION, autoContractValues, autoChecks, defaultPacket, requiredSignFields, STATES, COUNTIES, CLAUSE3_DUE, clause3Label } from '../contract/contractFields'
 import { locateAddress } from '../lib/permitFees'
 import { dropUnsold, unsoldUpgrades } from '../lib/scopeUpgrades'
 import { specPrefill } from '../contract/specPrefill'
@@ -54,38 +54,40 @@ const PROJECT_TYPES = ['Open Deck', 'Screen Porches', 'Eze-Breeze Porches', 'Ope
 // ── Payment schedules ───────────────────────────────────────────────────────
 // The agreement prints four payment lines (at signature / day job starts / a
 // labeled middle payment / after 1st punch list); paymentsToSlots maps these
-// milestones onto them.
+// milestones onto them. The payments clause 3 names are labeled in its own
+// words (clause3Label), so the Scope of Work says the same as page one.
+const SIGN = CLAUSE3_DUE.signature, START = CLAUSE3_DUE.start, PUNCH = CLAUSE3_DUE.punch
 const PAYMENT_MILESTONES = [
-  { label: 'Schedule deposit — @ sign contract',            pct: 0.20 },
-  { label: 'Start payment — Material drop / Framing Start', pct: 0.30 },
-  { label: 'Pre-Paint Payment',                             pct: 0.40 },
-  { label: 'Paint Applied',                                 pct: 0.05 },
-  { label: 'Substantial completion payment',                pct: 0.05 },
+  { label: SIGN,                pct: 0.20 },
+  { label: START,               pct: 0.30 },
+  { label: 'Pre-Paint Payment', pct: 0.40 },
+  { label: 'Paint Applied',     pct: 0.05 },
+  { label: PUNCH,               pct: 0.05 },
 ]
 const PAYMENT_MILESTONES_UNDER20K = [
-  { label: 'Schedule deposit — @ sign contract', pct: 0.20 },
-  { label: 'Material drop / Framing Start',      pct: 0.40 },
-  { label: 'Substantial completion payment',     pct: 0.40 },
+  { label: SIGN,  pct: 0.20 },
+  { label: START, pct: 0.40 },
+  { label: PUNCH, pct: 0.40 },
 ]
 const PAYMENT_MILESTONES_HARDSCAPE = [
-  { label: 'Schedule deposit — @ sign contract', pct: 0.20 },
-  { label: 'Material delivery / Work Start',     pct: 0.40 },
-  { label: 'Substantial completion payment',     pct: 0.40 },
+  { label: SIGN,  pct: 0.20 },
+  { label: START, pct: 0.40 },
+  { label: PUNCH, pct: 0.40 },
 ]
 const PAYMENT_MILESTONES_30_50_20 = [
-  { label: 'Schedule deposit — @ sign contract', pct: 0.30 },
-  { label: 'Material drop / Framing Start',      pct: 0.50 },
-  { label: 'Substantial completion payment',     pct: 0.20 },
+  { label: SIGN,  pct: 0.30 },
+  { label: START, pct: 0.50 },
+  { label: PUNCH, pct: 0.20 },
 ]
 const PAYMENT_MILESTONES_50_50 = [
-  { label: 'Schedule deposit — @ sign contract', pct: 0.50 },
-  { label: 'Substantial completion payment',     pct: 0.50 },
+  { label: SIGN,  pct: 0.50 },
+  { label: PUNCH, pct: 0.50 },
 ]
 const PAYMENT_MILESTONES_20_30_40_10 = [
-  { label: 'Schedule deposit — @ sign contract',            pct: 0.20 },
-  { label: 'Start payment — Material drop / Framing Start', pct: 0.30 },
-  { label: 'Pre-Paint Payment',                             pct: 0.40 },
-  { label: 'Substantial completion payment',                pct: 0.10 },
+  { label: SIGN,                pct: 0.20 },
+  { label: START,               pct: 0.30 },
+  { label: 'Pre-Paint Payment', pct: 0.40 },
+  { label: PUNCH,               pct: 0.10 },
 ]
 // $30k–$100k jobs: 10% deposit, $3,000 final payment, and the rest split into
 // two equal payments. Built from the contract total, so it's a formula rather
@@ -98,10 +100,10 @@ function formulaMilestones(total, projectTag) {
   const midPct = (1 - FORMULA_DEPOSIT_PCT - finalPct) / 2
   const middle = projectTag === 'Deck' || projectTag === 'Hardscapes' ? 'Progress payment' : 'Pre-Paint Payment'
   return Object.assign([
-    { label: 'Schedule deposit — @ sign contract',            pct: FORMULA_DEPOSIT_PCT },
-    { label: 'Start payment — Material drop / Framing Start', pct: midPct },
-    { label: middle,                                          pct: midPct },
-    { label: 'Substantial completion payment',                pct: finalPct },
+    { label: SIGN,   pct: FORMULA_DEPOSIT_PCT },
+    { label: START,  pct: midPct },
+    { label: middle, pct: midPct },
+    { label: PUNCH,  pct: finalPct },
   ], { formula: true })
 }
 // Buttons the rep can pick. The older fixed splits (20/30/40/5/5, 20/30/40/10,
@@ -364,7 +366,8 @@ export default function ContractView() {
   const milestones  = getMilestoneSet(paymentScheduleOverride, projectTag, total)
   const payments    = milestones.map((m, i) => {
     const pct = milestonePcts[i] != null ? milestonePcts[i] / 100 : m.pct
-    return { ...m, pct, label: milestoneLabels[i] ?? m.label, amount: total * pct }
+    // Clause 3 says when the first, second and last payments are due: those keep its wording
+    return { ...m, pct, label: clause3Label(i, milestones.length, milestoneLabels[i] ?? m.label), amount: total * pct }
   })
   const pctSum      = Math.round(payments.reduce((s, p) => s + p.pct * 100, 0) * 100) / 100
   // Spec-form answers the calculators already know, from the lines on this contract.
@@ -802,8 +805,10 @@ export default function ContractView() {
                             onChange={e => { const v = Number(e.target.value); setMilestonePcts(prev => { const n = [...prev]; n[i] = isNaN(v) ? Math.round(m.pct * 100) : v; return n }) }} />
                           <span className="text-xs text-gray-400">%</span>
                         </div>
-                        <input className="order-last basis-full sm:order-none sm:basis-auto sm:flex-1 min-w-0 border border-gray-200 rounded-lg px-2 h-11 sm:h-auto sm:py-1.5 text-base sm:text-xs" value={milestoneLabels[i] ?? m.label}
-                          onChange={e => setMilestoneLabels(prev => { const n = [...prev]; n[i] = e.target.value; return n })} />
+                        {clause3Label(i, milestones.length, null) != null
+                          ? <span title="Clause 3 wording" className="order-last basis-full sm:order-none sm:basis-auto sm:flex-1 min-w-0 border border-gray-100 bg-gray-50 text-gray-600 rounded-lg px-2 h-11 sm:h-auto py-2.5 sm:py-1.5 text-base sm:text-xs">{payments[i].label}</span>
+                          : <input className="order-last basis-full sm:order-none sm:basis-auto sm:flex-1 min-w-0 border border-gray-200 rounded-lg px-2 h-11 sm:h-auto sm:py-1.5 text-base sm:text-xs" value={milestoneLabels[i] ?? m.label}
+                              onChange={e => setMilestoneLabels(prev => { const n = [...prev]; n[i] = e.target.value; return n })} />}
                         <span className="text-sm sm:text-xs text-gray-400 shrink-0 ml-auto sm:ml-0 sm:w-24 text-right">${fmt(total * (milestonePcts[i] != null ? milestonePcts[i] / 100 : m.pct))}</span>
                       </div>
                     )
@@ -811,7 +816,7 @@ export default function ContractView() {
                   <div className="flex flex-wrap sm:flex-nowrap gap-2 items-center pt-2 border-t border-gray-100 mt-1">
                     <input className="basis-full sm:basis-auto sm:flex-1 min-w-0 border border-gray-200 rounded-lg px-2 h-11 sm:h-auto sm:py-1.5 text-base sm:text-xs" placeholder="Name this schedule (e.g. Deck Standard, HOA Porch…)" value={schedSaveName} onChange={e => { setSchedSaveName(e.target.value); setSchedSaved(false) }} />
                     <button disabled={!schedSaveName.trim() || pctSum !== 100}
-                      onClick={() => { savePaymentSchedule({ name: schedSaveName.trim(), milestones: milestones.map((m, i) => ({ label: milestoneLabels[i] ?? m.label, pct: milestonePcts[i] != null ? milestonePcts[i] / 100 : m.pct })) }); setSchedSaved(true); setSchedSaveName('') }}
+                      onClick={() => { savePaymentSchedule({ name: schedSaveName.trim(), milestones: milestones.map((m, i) => ({ label: payments[i].label, pct: milestonePcts[i] != null ? milestonePcts[i] / 100 : m.pct })) }); setSchedSaved(true); setSchedSaveName('') }}
                       className="shrink-0 px-3 min-h-[44px] sm:min-h-0 sm:py-1.5 rounded-lg text-sm sm:text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40">{schedSaved ? '✓ Saved' : 'Save schedule'}</button>
                   </div>
                 </div>
