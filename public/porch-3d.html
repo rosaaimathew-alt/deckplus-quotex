@@ -3007,6 +3007,19 @@
     else if (kind === 'arborvitae') conifer(x, z, r * 6, r * 1.1);
     else shrub(x, z, r, kind.startsWith('hydrangea') ? kind : 'green');
   }
+  function poolOutline(w, d, style) {
+    const hw = w / 2, hd = d / 2, out = [];
+    if (style === 'oval') { for (let k = 0; k < 48; k++) { const t = k / 48 * Math.PI * 2; out.push([Math.cos(t) * hw, Math.sin(t) * hd]); } return out; }
+    if (style === 'kidney') {
+      const raw = []; for (let k = 0; k < 64; k++) { const t = k / 64 * Math.PI * 2; raw.push([Math.cos(t), Math.sin(t) - 0.34 * Math.cos(2 * t)]); }
+      const zs = raw.map(q => q[1]), z0 = Math.min(...zs), z1 = Math.max(...zs);
+      return raw.map(([x, z]) => [x * hw, ((z - z0) / (z1 - z0) - 0.5) * d]);
+    }
+    if (style === 'rect') return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
+    const r = Math.min(hw, hd) * 0.38;                      // rounded corners
+    [[hw - r, hd - r, 0], [-hw + r, hd - r, 1], [-hw + r, -hd + r, 2], [hw - r, -hd + r, 3]].forEach(([cx, cz, q]) => { for (let k = 0; k <= 8; k++) { const t = (q + k / 8) * Math.PI / 2; out.push([cx + Math.cos(t) * r, cz + Math.sin(t) * r]); } });
+    return out;
+  }
   const YARD3D = {
     firepit(p) {
       const r = p.w / 2, st = yStone(p.stone), h = 1.35, t = 0.75;
@@ -3109,6 +3122,17 @@
       [-1, 1].forEach(b => [-0.2, 0.2].forEach(o => B(w + 1.6, 0.75, 0.13, m, 0, H + 0.38, b * pz + o)));            // doubled beams front and back
       for (let x = -w / 2 - 0.3; x <= w / 2 + 0.31; x += Math.max(1.2, (w + 0.6) / Math.max(4, Math.round((w + 0.6) / 1.5)))) B(0.13, 0.62, d + 1.8, m, x, H + 1.06, 0);   // rafters
       for (let z = -d / 2; z <= d / 2 + 0.01; z += Math.max(1, d / Math.max(3, Math.round(d / 1.4)))) B(w + 1.2, 0.12, 0.12, m, 0, H + 1.43, z);                             // purlins
+    },
+    // In-ground pool: water a few inches down inside a ring of coping, flush with the ground or
+    // the patio it is set in (the piece stands on that floor, so it draws over the pavers).
+    pool(p) {
+      const shapeOf = (k) => { const q = poolOutline(p.w + k, p.d + k, p.style || 'round'), sh = new THREE.Shape(); q.forEach(([u, v], i) => (i ? sh.lineTo(u, -v) : sh.moveTo(u, -v))); sh.closePath(); return sh; };
+      const flat = (geo, m, y) => { const mesh = new THREE.Mesh(geo, m); mesh.rotation.x = -Math.PI / 2; mesh.position.y = y; mesh.receiveShadow = true; G.add(mesh); return mesh; };
+      const ring = shapeOf(2); ring.holes.push(shapeOf(0));
+      flat(new THREE.ExtrudeGeometry(ring, { depth: 0.14, bevelEnabled: false }), mat('poolCoping', () => std({ color: '#e4dfd3', roughness: 0.85 })), 0.02).castShadow = true;
+      flat(new THREE.ShapeGeometry(shapeOf(0)), mat('poolWater', () => std({ color: lin('#2fa3d6'), emissive: lin('#0d6a96'), emissiveIntensity: 0.35, roughness: 0.06, metalness: 0.25, envMapIntensity: 1.1 })), 0.06);
+      // a darker deep end, so it reads as water with depth and not a blue slab
+      flat(new THREE.ShapeGeometry(shapeOf(-Math.min(p.w, p.d) * 0.45)), mat('poolDeep', () => new THREE.MeshBasicMaterial({ color: lin('#12567c'), transparent: true, opacity: 0.35, depthWrite: false })), 0.065);
     },
     light(p) {
       B(0.1, 1.5, 0.1, M.metal(), 0, 0.75, 0); yAdd(new THREE.ConeGeometry(0.34, 0.22, 14), M.metal(), 0, 1.74, 0);
