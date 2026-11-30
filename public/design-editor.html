@@ -2347,6 +2347,19 @@
           if (inPoly(x + nx * .3, z + nz * .3, polyOf(o)) || inPoly(x - nx * .3, z - nz * .3, polyOf(o))) cuts.push([t - .25, t + .25]); } });
       return cuts;
     };
+    // No railing along a side that runs against a porch: an enclosed porch's wall (and its
+    // door) is there, and so is an open porch whose floor is level with this one or higher.
+    // An open porch lower than the deck is a drop, so that side keeps its railing.
+    const porchCuts = (a, b, self) => {
+      const cuts = [], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, nx = -uz, nz = ux;
+      S.els.forEach(o => {
+        if (o.type !== 'porch' || (o.ptype === 'open' && elH(o) < self.h - 0.05)) return;
+        const P = polyOf(o);
+        for (let t = .25; t < L; t += .5) { const x = a[0] + ux * t, z = a[1] + uz * t;
+          if (inPoly(x + nx * .4, z + nz * .4, P) || inPoly(x - nx * .4, z - nz * .4, P)) cuts.push([t - .25, t + .25]); }
+      });
+      return cuts;
+    };
     S.els.filter(e => e.type === 'deck' || e.type === 'landing').forEach(e => {
       const pts = polyOf(e), h = e.h, [cx, cz] = centroid(pts), eds = [], posts = [];
       let houseSpan = null;
@@ -2354,7 +2367,7 @@
         const L = Math.hypot(b[0] - a[0], b[1] - a[1]), house = Math.abs(a[1]) < .05 && Math.abs(b[1]) < .05;
         if (house) houseSpan = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
         const rails = [];
-        if (!house && h >= 2) subtract(0, L, [...stairCuts(a, b), ...sharedCuts(a, b, e)]).forEach(([p, q]) => {
+        if (!house && h >= 2) subtract(0, L, [...stairCuts(a, b), ...sharedCuts(a, b, e), ...porchCuts(a, b, e)]).forEach(([p, q]) => {
           const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, inx = cx - (a[0] + b[0]) / 2, inz = cz - (a[1] + b[1]) / 2, il = Math.hypot(inx, inz) || 1, ox = inx / il * .2, oz = inz / il * .2;
           rails.push([a[0] + ux * p + ox, a[1] + uz * p + oz, a[0] + ux * q + ox, a[1] + uz * q + oz]);
         });
