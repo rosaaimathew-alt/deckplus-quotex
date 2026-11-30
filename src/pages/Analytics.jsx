@@ -266,16 +266,18 @@ function SalesHeatMap({ proposals }) {
   )
 }
 
-const PROJECT_TYPES = ['Open Deck','Screen Porches','Eze-Breeze Porches','Open Porches','Porch Conversions','Sunrooms','Hardscapes']
-
-const EMPTY_FORM = { client: '', address: '', saleDate: '', total: '', projectType: 'Open Deck' }
+const EMPTY_FORM = { client: '', address: '', saleDate: '', total: '', projectType: 'Open Deck', soldBy: '' }
 
 const BULK_EMPTY = { count: '70', status: 'Lost', startDate: '2026-01-01', endDate: '2026-04-30' }
 
 function PastJobPanel() {
-  const { proposals, projectTypes: PROJECT_TYPES, importHistoricalJob, bulkImportHistoricalProposals, deleteProposal,
+  const { proposals, projectTypes, importHistoricalJob, bulkImportHistoricalProposals, deleteProposal, saveProposal,
           importHistory2024_2025, clearHistory2024_2025, historyImported } = useStore()
   const me = useStore(s => s.me)
+  // Repairs is always a choice here, even if the office's own list of job types dropped it
+  const PROJECT_TYPES = projectTypes.includes('Repairs') ? projectTypes : [...projectTypes, 'Repairs']
+  // Office and admin say who sold a past job; a rep's entries are their own
+  const { canChoose, reps } = useScopedProposals()
   const canDelete = canDeleteProposals(me)
   const [open, setOpen] = useState(false)
   const [tab, setTab]   = useState('won')   // 'won' | 'nonwon'
@@ -305,8 +307,9 @@ function PastJobPanel() {
       projectTypes: [form.projectType],
       total: Number(form.total),
       saleDate: form.saleDate,
+      ...(canChoose ? { ownerId: form.soldBy || null } : {}),
     })
-    setForm(f => ({ ...EMPTY_FORM, projectType: f.projectType, saleDate: f.saleDate }))
+    setForm(f => ({ ...EMPTY_FORM, projectType: f.projectType, saleDate: f.saleDate, soldBy: f.soldBy }))
   }
 
   const submitBulk = () => {
@@ -372,7 +375,7 @@ function PastJobPanel() {
               <p className="text-xs text-gray-400 mb-3">
                 Enter jobs sold before you started using QuoteX. They'll count toward revenue totals and the trendline.
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+              <div className={`grid grid-cols-1 sm:grid-cols-2 gap-2 ${canChoose ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}>
                 <input placeholder="Client name *" value={form.client}
                   onChange={e => setF('client', e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && submitWon()}
@@ -385,6 +388,13 @@ function PastJobPanel() {
                   className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300">
                   {PROJECT_TYPES.map(t => <option key={t}>{t}</option>)}
                 </select>
+                {canChoose && (
+                  <select value={form.soldBy} onChange={e => setF('soldBy', e.target.value)} aria-label="Sold by"
+                    className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300">
+                    <option value="">Sold by</option>
+                    {reps.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                  </select>
+                )}
                 <input type="date" value={form.saleDate} onChange={e => setF('saleDate', e.target.value)}
                   className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
                 <input type="number" placeholder="Total $" value={form.total}
@@ -415,6 +425,14 @@ function PastJobPanel() {
                           )}
                         </div>
                         <div className="flex items-center gap-3 shrink-0">
+                          {canChoose && (
+                            <select value={reps.some(r => r.id === p.ownerId) ? p.ownerId : ''} aria-label={`Sold by, ${p.client || 'job'}`}
+                              onChange={e => saveProposal({ id: p.id, ownerId: e.target.value || null })}
+                              className="text-xs text-gray-600 bg-transparent border-0 py-0 pl-0 pr-5 focus:outline-none focus:ring-0 cursor-pointer">
+                              <option value="">No sales rep</option>
+                              {reps.map(r => <option key={r.id} value={r.id}>{r.name.split(' ')[0]}</option>)}
+                            </select>
+                          )}
                           <span className="text-xs text-gray-400">
                             {new Date(p.closedAt || p.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                           </span>
@@ -678,6 +696,7 @@ const TYPE_STROKE_MAP = {
   'Porch Conversions':  '#a855f7',
   'Sunrooms':           '#f59e0b',
   'Hardscapes':         '#ea580c',
+  'Repairs':            '#e11d48',
   'Other':              '#9ca3af',
 }
 function typeStroke(type, allTypes) {
@@ -692,6 +711,7 @@ const TYPE_BG = {
   'Porch Conversions':  'bg-purple-100 text-purple-700 border-purple-300',
   'Sunrooms':           'bg-amber-100 text-amber-700 border-amber-300',
   'Hardscapes':         'bg-orange-100 text-orange-700 border-orange-300',
+  'Repairs':            'bg-rose-100 text-rose-700 border-rose-300',
   'Other':              'bg-gray-100 text-gray-600 border-gray-300',
 }
 const TYPE_COLORS_BAR = {
@@ -702,6 +722,7 @@ const TYPE_COLORS_BAR = {
   'Porch Conversions':  'bg-purple-500',
   'Sunrooms':           'bg-amber-500',
   'Hardscapes':         'bg-orange-500',
+  'Repairs':            'bg-rose-500',
   'Other':              'bg-gray-400',
 }
 const TYPE_LIGHT = {
@@ -712,6 +733,7 @@ const TYPE_LIGHT = {
   'Porch Conversions':  'bg-purple-50 text-purple-700',
   'Sunrooms':           'bg-amber-50 text-amber-700',
   'Hardscapes':         'bg-orange-50 text-orange-700',
+  'Repairs':            'bg-rose-50 text-rose-700',
   'Other':              'bg-gray-100 text-gray-600',
 }
 

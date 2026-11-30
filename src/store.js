@@ -402,7 +402,7 @@ export const useStore = create(
       // ── Project / service types (analytics, user-editable) ───────────────
       projectTypes: [
         'Open Deck','Screen Porches','Eze-Breeze Porches','Open Porches',
-        'Porch Conversions','Sunrooms','Hardscapes',
+        'Porch Conversions','Sunrooms','Hardscapes','Repairs',
       ],
 
       addProjectType: (name) =>
@@ -720,7 +720,7 @@ export const useStore = create(
 
       // Import a historical won job with a real sale date (bypasses saveProposal's
       // forced status=Draft and createdAt=now so analytics bucket it correctly).
-      importHistoricalJob: ({ client, address, projectTypes, total, saleDate }) =>
+      importHistoricalJob: ({ client, address, projectTypes, total, saleDate, ownerId }) =>
         set((s) => {
           const id = s.nextProposalId
           const iso = saleDate
@@ -753,8 +753,9 @@ export const useStore = create(
                 activities: [],
                 reminders: [],
                 isHistorical: true,
-                // Owned by whoever logs it: the database only saves a rep's own deals.
-                ownerId: currentUserId(),
+                // The office says who sold it (null: nobody on the team). A rep's own
+                // entries are theirs: the database only saves a rep's own deals.
+                ownerId: ownerId === undefined ? currentUserId() : (ownerId || null),
               },
             ],
             nextProposalId: id + 1,
@@ -1701,7 +1702,7 @@ if (DEMO && typeof window !== 'undefined') {
 // ways. Membership role → app role (roles.js appRoleOf): rep→sales, pm→pm,
 // paint→paint (Field mode only), office/admin→manager.
 const SETTINGS_DEFAULTS = () => ({
-  projectTypes: ['Open Deck', 'Screen Porches', 'Eze-Breeze Porches', 'Open Porches', 'Porch Conversions', 'Sunrooms', 'Hardscapes'],
+  projectTypes: ['Open Deck', 'Screen Porches', 'Eze-Breeze Porches', 'Open Porches', 'Porch Conversions', 'Sunrooms', 'Hardscapes', 'Repairs'],
   catalogCategories: ['Fencing', 'Gates', 'Demo', 'Materials', 'Labor', 'Framing', 'Concrete', 'Electrical',
     'Plumbing', 'Roofing', 'Flooring', 'Drywall', 'Painting', 'HVAC', 'Windows', 'Doors', 'Tile', 'Insulation', 'Siding', 'General'],
   deckComponentRates:  JSON.parse(JSON.stringify(DECK_COMPONENT_DEFAULTS)),

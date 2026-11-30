@@ -15,10 +15,12 @@ export function useScopedProposals({ includeImported = false } = {}) {
   const officeView = useStore(s => s.officeView || 'everyone')
   const setOfficeView = useStore(s => s.setOfficeView)
   const canChoose  = role === 'manager' && !!me
-  // The people to choose from: every sales rep, plus anyone who has written a proposal.
+  // The people to choose from: every sales rep, plus an admin who has written a proposal
+  // (owners who also sell). Office staff are never listed as a sales rep, even when one of
+  // them made a proposal: it still shows under Everyone.
   const owners = new Set(all.map(p => p.ownerId))
   const reps = (members || [])
-    .filter(m => m.role === 'rep' || owners.has(m.id))
+    .filter(m => m.role === 'rep' || (m.role === 'admin' && owners.has(m.id)))
     .map(m => ({ id: m.id, name: m.displayName || (m.email || '').split('@')[0] || 'Unnamed' }))
     .sort((a, b) => a.name.localeCompare(b.name))
   // 'mine' (the old default) means the signed-in person.
