@@ -1741,16 +1741,24 @@
   // the design and the 3D view builds that house. The photo itself is not stored.
   let houseBusy = false, houseMsg = '', houseKnownW = 0, propTab = 'deck';
   const SIDING = [['vinyl', 'Vinyl siding'], ['wood', 'Wood siding'], ['brick', 'Brick'], ['stone', 'Stone'], ['stucco', 'Stucco']];
+  // The stock house as settings: what House starts from until a photo is matched or something
+  // here is changed (the first change makes the drawing's own house from it).
+  const stockHouse = () => ({ stories: 1, walkout: false, split: '', siding: S.build.house === 'brick' ? 'brick' : 'vinyl', sidingColor: (OPTS?.houses || []).find(x => x.key === S.build.house)?.hex || '#c8b994',
+    roofColor: '#5b5c61', trimColor: '#ffffff', roofPitch: 6, wallWidthFt: 44, depthFt: 28, roofStyle: 'gable-side', lower: 'none', chimney: 'none', shutters: false, segments: [], windows: [], doors: [], crossGables: [] });
+  const ownHouse = () => S.house || (S.house = stockHouse());
+  // The windows the stock house shows (one every 7½′ on each floor), as the drawing's own.
+  const stockWindows = (h) => { const W = h.wallWidthFt || 44, out = []; for (let st = 1; st <= (h.stories || 1); st++) for (let x = -W / 2 + 4.5; x <= W / 2 - 4.5; x += 7.5) out.push({ center: (x + W / 2) / W, story: st, widthFt: 3, heightFt: 4.6 }); return out; };
   function houseProps() {
-    const h = S.house, n = (k, label, v, step, min) => `<label>${label}<input type="number" data-hk="${k}" step="${step}" min="${min}" value="${+(+v).toFixed(1)}"></label>`;
+    const own = !!S.house, h = S.house || stockHouse(), n = (k, label, v, step, min) => `<label>${label}<input type="number" data-hk="${k}" step="${step}" min="${min}" value="${+(+v).toFixed(1)}"></label>`;
     const col = (k, label) => `<label>${label}<input type="color" data-hk="${k}" value="${h[k] || '#888888'}"></label>`;
     const sel = (k, label, opts, v) => `<label>${label}<select data-hk="${k}">${opts.map(([val, t]) => `<option value="${val}"${String(v) === String(val) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
-    let out = `<span class="hrow"><b>Customer's house</b><input type="file" id="h-file" accept="image/jpeg,image/png,image/webp" hidden>
-      <button type="button" class="ghost-btn" id="h-photo"${houseBusy ? ' disabled' : ''}>${houseBusy ? 'Reading photo…' : h ? 'Match a new photo' : 'Match house from photo'}</button>
-      ${h ? '<button type="button" class="ghost-btn" id="h-clear">Use stock house</button>' : ''}
+    let out = `<span class="hrow"><b>House</b><input type="file" id="h-file" accept="image/jpeg,image/png,image/webp" hidden>
+      <button type="button" class="ghost-btn" id="h-photo"${houseBusy ? ' disabled' : ''}>${houseBusy ? 'Reading photo…' : 'Match from a photo'}</button>
+      ${own ? '<button type="button" class="ghost-btn" id="h-clear">Start over</button>' : ''}
       <label class="mw">Measured width (ft)<input type="number" id="h-known" step="0.5" min="0" placeholder="optional" value="${houseKnownW || ''}"></label>
-      <span class="ro">${houseMsg || (h ? (h.notes || 'Matched from photo. Adjust below if needed.') : 'Upload a photo of the back of the house (or a Google Earth screenshot). Enter the measured width first for true scale.')}</span></span>`;
-    if (h) out += `<label>Stories above walkout<select data-hk="stories">${[1, 2, 3].map(v => `<option value="${v}"${h.stories === v ? ' selected' : ''}>${v}</option>`).join('')}</select></label>`
+      ${houseMsg || h.notes ? `<span class="ro">${houseMsg || h.notes}</span>` : ''}</span>`;
+    out += sel('stories', 'Stories', [[1, '1 story'], [2, '2 story'], [3, '3 story']], h.stories || 1)
+      + sel('split', 'Split level', [['', 'No'], ['left', 'Left half higher'], ['right', 'Right half higher']], h.split || '')
       + `<label>Walkout<select data-hk="walkout"><option value=""${h.walkout ? '' : ' selected'}>No</option><option value="1"${h.walkout ? ' selected' : ''}>Yes</option></select></label>`
       + `<label>Siding<select data-hk="siding">${SIDING.map(([v, t]) => `<option value="${v}"${h.siding === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`
       + col('sidingColor', 'Siding color') + col('roofColor', 'Roof color')
@@ -1758,11 +1766,11 @@
       + sel('roofStyle', 'Roof', [['gable-side', 'Gable, ridge along the back'], ['gable-front', 'Gable facing the yard'], ['hip', 'Hip']], h.roofStyle || 'gable-side')
       + sel('lower', 'Lower wall', [['none', 'Same as siding'], ['brick', 'Brick'], ['stone', 'Stone']], h.lower || 'none')
       + (h.lower && h.lower !== 'none' ? n('lowerHeightFt', 'Lower wall height (ft)', h.lowerHeightFt || 3, 0.5, 1) + col('lowerColor', 'Lower wall color') : '')
-      + sel('chimney', 'Chimney', [['none', 'None'], ['left', 'Left end wall'], ['right', 'Right end wall'], ['back', 'Back wall'], ['roof', 'Through the roof']], h.chimney || 'none')
+      + sel('chimney', 'Chimney / fireplace', [['none', 'None'], ['left', 'Left end wall'], ['right', 'Right end wall'], ['back', 'Back wall'], ['roof', 'Through the roof']], h.chimney || 'none')
       + (h.chimney && h.chimney !== 'none' ? sel('chimneyMaterial', 'Chimney', [['brick', 'Brick'], ['stone', 'Stone'], ['siding', 'Siding']], h.chimneyMaterial || 'brick') + (['back', 'roof'].includes(h.chimney) ? n('chimneyAtFt', 'Chimney from left (ft)', (h.chimneyAt ?? 0.5) * h.wallWidthFt, 0.5, 0) : '') + (h.chimneyMaterial !== 'siding' ? col('chimneyColor', 'Chimney color') : '') : '')
       + sel('shutters', 'Shutters', [['', 'None'], ['1', 'Yes']], h.shutters ? '1' : '')
       + (h.shutters ? col('shutterColor', 'Shutter color') : '');
-    if (h) {
+    {
       const W = h.wallWidthFt || 44, segs = h.segments || [], sum = segs.reduce((a, g) => a + (Number(g.widthFt) || 0), 0);
       const ni = (attr, v, step = 0.5) => `<input type="number" ${attr} step="${step}" min="0" value="${+(+v).toFixed(2)}">`;
       const si = (attr, opts, v) => `<select ${attr}>${opts.map(([a, t]) => `<option value="${a}"${String(a) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
@@ -1770,7 +1778,7 @@
         + `<div class="hgrid sec"><span>Width (ft)</span><span>Bumps out (ft)</span><span>Shape</span><span>Stories</span><span>Roof</span><span></span>`
         + segs.map((g, i) => ni(`data-seg="${i}:widthFt"`, g.widthFt) + ni(`data-seg="${i}:outFt"`, g.outFt) + si(`data-seg="${i}:shape"`, [['box', 'Square'], ['bay', 'Bay (45°)']], g.shape || 'box') + si(`data-seg="${i}:stories"`, [[1, '1'], [2, '2'], [3, '3']], g.stories || 1)
           + si(`data-seg="${i}:roof"`, [['main', 'Main wall'], ['shed', 'Shed'], ['gable', 'Gable'], ['hip', 'Hip']], g.roof || 'main') + `<button type="button" class="ghost-btn" data-segdel="${i}">✕</button>`).join('')
-        + `</div><button type="button" class="ghost-btn" id="seg-add">Add a section</button></div>`;
+        + `</div><span class="hrow"><button type="button" class="ghost-btn" id="bay-add">Add a bay window</button><button type="button" class="ghost-btn" id="seg-add">Add a bump-out</button></span></div>`;
       out += `<div class="htable"><b>Windows on the back</b><span class="ro">Centre measured from the left end of the house</span>`
         + `<div class="hgrid win"><span>Centre (ft)</span><span>Width (ft)</span><span>Height (ft)</span><span>Floor</span><span></span>`
         + (h.windows || []).map((w, i) => ni(`data-win="${i}:at"`, w.center * W) + ni(`data-win="${i}:widthFt"`, w.widthFt) + ni(`data-win="${i}:heightFt"`, w.heightFt)
@@ -1837,7 +1845,8 @@
     houseBusy = false; renderProps();
   }
   function bindHouse(p) {
-    const h0 = S.house;
+    const h0 = { get segments() { return ownHouse().segments; }, set segments(v) { ownHouse().segments = v; }, get windows() { return ownHouse().windows; }, set windows(v) { ownHouse().windows = v; },
+      get crossGables() { return ownHouse().crossGables; }, set crossGables(v) { ownHouse().crossGables = v; }, get wallWidthFt() { return ownHouse().wallWidthFt; }, get stories() { return ownHouse().stories; } };
     p.querySelectorAll('[data-seg]').forEach(inp => inp.addEventListener('change', () => {
       const [i, k] = inp.dataset.seg.split(':'), g = h0.segments[+i]; if (!g) return;
       if (k === 'roof' || k === 'shape') g[k] = inp.value; else { const v = parseFloat(inp.value); if (!Number.isFinite(v)) return; g[k] = k === 'stories' ? v | 0 : Math.max(0, Math.min(k === 'outFt' ? 30 : 120, v)); }
@@ -1845,10 +1854,31 @@
       commit(); changed();
     }));
     p.querySelectorAll('[data-segdel]').forEach(b => b.addEventListener('click', () => { h0.segments.splice(+b.dataset.segdel, 1); commit(); changed(); }));
-    $('seg-add')?.addEventListener('click', () => {
-      const segs = h0.segments = h0.segments || [], W = h0.wallWidthFt || 44, used = segs.reduce((a, g) => a + (Number(g.widthFt) || 0), 0);
-      if (!segs.length) segs.push({ widthFt: Math.max(2, W - 10), outFt: 0, stories: h0.stories || 1, roof: 'main' });
-      segs.push({ widthFt: Math.max(4, Math.min(10, W - segs.reduce((a, g) => a + g.widthFt, 0))) || 8, outFt: 4, stories: 1, roof: 'shed' });
+    // A bump-out or bay goes in the middle of the widest flat stretch of the back wall
+    // (drag it along the wall on the plan afterwards).
+    const addSeg = (seg) => {
+      const h = ownHouse(), W = h.wallWidthFt || 44, segs = h.segments = h.segments || [];
+      if (!segs.length) segs.push({ widthFt: W, outFt: 0, stories: h.stories || 1, roof: 'main', shape: 'box' });
+      // the widest stretch of flat wall with no deck, porch or patio against it
+      const taken = S.els.filter(e => e.type !== 'stairs').map(e => { const q = polyOf(e).filter(v => v[1] < 0.6).map(v => v[0] + W / 2); return q.length ? [Math.min(...q) - 1, Math.max(...q) + 1] : null; }).filter(Boolean).sort((a, b) => a[0] - b[0]);
+      const w = seg.widthFt; let best = null, x = 0;
+      segs.forEach((g, j) => {
+        const g0 = x, g1 = x + (Number(g.widthFt) || 0); x = g1; if (Number(g.outFt) > 0.5) return;
+        let a = g0; [...taken, [g1, g1]].forEach(([t0, t1]) => { const b = Math.min(g1, t0); if (b - a >= w + 2 && (!best || b - a > best.b - best.a)) best = { j, a, b, g0, g1 }; a = Math.max(a, Math.min(g1, t1)); });
+      });
+      if (!best) { let i = -1; segs.forEach((g, j) => { if (!(Number(g.outFt) > 0.5) && (i < 0 || Number(g.widthFt) > Number(segs[i].widthFt))) i = j; }); if (i >= 0 && segs[i].widthFt >= w + 2) { let g0 = 0; for (let j = 0; j < i; j++) g0 += Number(segs[j].widthFt) || 0; best = { j: i, a: g0, b: g0 + segs[i].widthFt, g0, g1: g0 + segs[i].widthFt }; } }
+      if (best) { const g = segs[best.j], at = Math.max(best.g0, Math.min(best.g1 - w, snapV((best.a + best.b - w) / 2))); segs.splice(best.j, 1, ...[{ ...g, widthFt: at - best.g0 }, seg, { ...g, widthFt: best.g1 - at - w }].filter(q => q === seg || q.widthFt > 0.05)); }
+      else segs.push(seg);
+      let x0 = 0; for (const q of segs) { if (q === seg) break; x0 += Number(q.widthFt) || 0; }
+      return [x0, x0 + w];                                         // where it landed, from the left end of the wall
+    };
+    $('seg-add')?.addEventListener('click', () => { addSeg({ widthFt: 10, outFt: 4, stories: 1, roof: 'shed', shape: 'box' }); commit(); changed(); });
+    $('bay-add')?.addEventListener('click', () => {
+      const h = ownHouse(), W = h.wallWidthFt || 44, [a, b] = addSeg({ widthFt: 8, outFt: 2, stories: 1, roof: 'hip', shape: 'bay' });
+      // its three windows (one on each face), in place of any first-floor window it covers
+      if (!(h.windows || []).length) h.windows = stockWindows(h);
+      h.windows = h.windows.filter(w => !((w.story ?? 1) === 1 && w.center * W > a - 1.5 && w.center * W < b + 1.5));
+      [[a + 1, 2], [(a + b) / 2, 3], [b - 1, 2]].forEach(([x, wd]) => h.windows.push({ center: x / W, story: 1, widthFt: wd, heightFt: 4.6 }));
       commit(); changed();
     });
     p.querySelectorAll('[data-win]').forEach(inp => inp.addEventListener('change', () => {
@@ -1871,8 +1901,10 @@
     $('h-file')?.addEventListener('change', (ev) => { const f = ev.target.files?.[0]; if (f) matchHouse(f); });
     $('h-clear')?.addEventListener('click', () => { S.house = null; houseMsg = ''; commit(); changed(); });
     p.querySelectorAll('[data-hk]').forEach(inp => inp.addEventListener('change', () => {
-      const k = inp.dataset.hk, h = S.house; if (!h) return;
-      if (k === 'stories') h.stories = +inp.value; else if (k === 'walkout') h.walkout = !!inp.value;
+      const k = inp.dataset.hk, h = ownHouse();
+      if (k === 'split') { h.split = inp.value; if (h.split) h.roofStyle = 'gable-side'; }      // a split level has side-gable roofs
+      else if (k === 'roofStyle') { h.roofStyle = inp.value; if (h.roofStyle !== 'gable-side') h.split = ''; }
+      else if (k === 'stories') h.stories = +inp.value; else if (k === 'walkout') h.walkout = !!inp.value;
       else if (k === 'shutters') h.shutters = !!inp.value;
       else if (inp.type === 'number') {
         const v = parseFloat(inp.value); if (!Number.isFinite(v)) return;
@@ -1942,8 +1974,7 @@
         + grp('Skirting', pick('b:skirt', 'Skirting', [['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']], b.skirt), 'decks and landings, unless one has its own');
       else if (propTab === 'porch') h += grp('Porch finishes', pick('b:trim', 'Trim color', OPTS.trims.map(x => [x.key, x.name]), b.trim), 'all porches')
         + `<span class="ro phint">Select a porch on the plan for its size, roof, walls, door, steps and skirting</span>`;
-      else h += (S.house ? '' : grp('Stock house', pick('b:house', 'Siding', OPTS.houses.map(x => [x.key, x.name]), b.house), 'used until a photo is matched'))
-        + houseProps();
+      else h += houseProps();
     } else if (e.type === 'porch') {
       const free = e.tie === 'free', gab = e.roof === 'gable' || e.roof === 'semivault';
       h = `<b class="ptitle">${PORCH_NAMES[e.ptype]}</b>`
