@@ -3,6 +3,7 @@
  * Public round-robin booking API (used by /book and the website embed).
  *   GET  /api/booking            → whose turn it is + their open slots
  *   GET  /api/booking?report=1   → email the lead report that's due (cron; see _lead-report.js)
+ *   GET/POST /api/booking?marketing=…  → the marketing partner's weekly report (office; see _marketing-report.js)
  *   POST /api/booking            → book { repId, start, firstName, lastName, street, city, state, zip, phone, email, notes? }
  *
  * The visitor only ever sees the turn-holder's times. rr_book() re-checks the
@@ -14,6 +15,7 @@ import dotenv from 'dotenv'
 import { db, loadTurn, repBusy, computeSlots, repRules, createGoogleEvent, buildIcs, sendAsRep, googleBusyStrict, calendarMode, googleCalendarLink } from './_round-robin.js'
 import { sendMail } from './_mailer.js'
 import { sendDueReport } from './_lead-report.js'
+import { sendDueMarketingReport, marketingApi } from './_marketing-report.js'
 import { dailyTimeClock } from './_timeclock.js'
 import { dailyHealth } from './_health.js'
 import { verifyStaff, staffRole } from './_auth.js'
@@ -436,6 +438,7 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(origin && allowed(origin) ? 200 : 403).end()
   if (origin && !allowed(origin)) return res.status(403).json({ error: 'Not allowed' })
   try {
+    if (req.query?.marketing) return await marketingApi(req, res)
     if (req.method === 'POST' && (req.query?.step || req.query?.track)) return await trackEvent(req, res)
     if (req.method === 'GET' && (req.query?.check || req.query?.report) && !(await trusted(req))) {
       return res.status(401).json({ error: 'Unauthorized' })
@@ -454,6 +457,10 @@ export default async function handler(req, res) {
       // (and every Monday) (api/_health.js).
       const health = await dailyHealth()
       if (health.sent.length) console.log('health email:', JSON.stringify(health))
+      // On Monday, last week's numbers and customer match back to the marketing
+      // partner (api/_marketing-report.js). It never throws either.
+      const marketing = await sendDueMarketingReport()
+      if (marketing.sent || marketing.error) console.log('marketing report:', JSON.stringify(marketing))
       return await sendDueReport(res)
     }
     if (req.method === 'GET' && req.query?.check === 'alert') {
