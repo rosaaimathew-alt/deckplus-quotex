@@ -111,6 +111,13 @@
   .photo .row b { font: 600 16px var(--font-body); margin-right: auto; }
   .photo img { display: block; width: 100%; border-radius: 10px; background: #e5e7eb; }
   .photo .msg { padding: 60px 16px; text-align: center; color: var(--muted); }
+  .photo .card.cat { width: min(560px, 100%); }
+  .photo .cat input { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font: 500 14px var(--font-body); background: var(--panel); color: var(--fg); box-sizing: border-box; }
+  .photo .cat-list { max-height: min(60vh, 520px); overflow: auto; margin-top: 10px; }
+  .photo .cat-list h5 { margin: 12px 0 4px; font: 600 11px var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .photo .cat-list .msg { padding: 30px 12px; }
+  .photo button.cat-row { display: flex; width: 100%; height: auto; min-height: 34px; padding: 6px 10px; border-radius: 8px; background: transparent; color: var(--fg); font: 500 14px var(--font-body); text-align: left; }
+  .photo button.cat-row:hover { background: var(--bg); }
   .photo .err { color: #b03a2e; }
   .photo a.act-btn, .photo button { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: 8px; font: 600 13px var(--font-body); text-decoration: none; cursor: pointer; }
   .photo button.plain { background: transparent; color: var(--fg); border: 1px solid var(--line); }
@@ -237,7 +244,8 @@
       <button type="button" data-add="landing" title="Add a landing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/><path d="M12 18v3M9 21h6"/></svg><span>Landing</span></button>
       <button type="button" data-add="porch" title="Add a porch or sunroom"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-6 9 6"/><path d="M5 10v10M19 10v10M9 20v-6h6v6M3 20h18"/></svg><span>Porch</span></button>
       <button type="button" data-add="patio" title="Add a patio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="12" rx="1"/><path d="M3 11h18M3 15h18M9 7v4M15 11v4M9 15v4"/></svg><span>Patio</span></button>
-      <select id="yard-add" class="yard-add" aria-label="Add a yard piece" title="Fire pit, fireplace, kitchen, retaining wall, planting, lights, furniture"><option value="">+ Yard</option><option value="firepit">Fire pit</option><option value="fireplace">Outdoor fireplace</option><option value="kitchen">Outdoor kitchen</option><option value="wall">Retaining wall</option><option value="tree">Tree</option><option value="shrub">Shrub</option><option value="bed">Planting bed</option><option value="light">Path light</option><option value="sofa">Sofa</option><option value="chair">Lounge chair</option><option value="coffee">Coffee table</option><option value="dining">Dining table</option><option value="grill">Grill</option></select>
+      <select id="yard-add" class="yard-add" aria-label="Add a yard piece" title="Fire pit, fireplace, kitchen, retaining wall, planting, lights, furniture"><option value="">+ Yard</option><option value="firepit">Fire pit</option><option value="fireplace">Outdoor fireplace</option><option value="kitchen">Outdoor kitchen</option><option value="wall">Retaining wall</option><option value="tree">Tree</option><option value="shrub">Shrub</option><option value="bed">Planting bed</option><option value="light">Path light</option><option value="sofa">Sofa</option><option value="chair">Lounge chair</option><option value="coffee">Coffee table</option><option value="dining">Dining table</option><option value="grill">Grill</option><option value="pergola">Pergola</option></select>
+      <button type="button" id="b-catalog" title="Add anything from your catalog to the drawing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/><path d="M18 16v6M15 19h6"/></svg><span>Catalog</span></button>
     </div>
     <div class="tgrp">
       <button type="button" class="icon" id="b-rotl" title="Turn −45° (Shift+R)" aria-label="Turn −45°"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 3v4h4"/></svg></button>
@@ -330,10 +338,15 @@
     coffee: { name: 'Coffee table', w: 4, d: 2.5 },
     dining: { name: 'Dining table', w: 8, d: 7 },
     grill: { name: 'Grill', w: 5, d: 2.2 },
+    pergola: { name: 'Pergola', w: 12, d: 10 },
+    item: { name: 'Catalog item', w: 4, d: 4 },      // anything from the office's catalog: a labeled spot on the plan
   };
+  // A catalog item that is one of the things this editor can draw gets that drawing; anything else is a labeled spot.
+  const CATALOG_KINDS = [[/fire ?pit/i, 'firepit'], [/fire ?place/i, 'fireplace'], [/kitchen/i, 'kitchen'], [/grill/i, 'grill'], [/pergola/i, 'pergola'], [/retaining|seat(ing)? wall/i, 'wall'],
+    [/path ?light|landscape light/i, 'light'], [/tree/i, 'tree'], [/shrub|plant|landscap/i, 'bed'], [/sofa|sectional/i, 'sofa'], [/dining/i, 'dining']];
   const PLANTS = [['boxwood', 'Boxwood'], ['hydrangea-blue', 'Hydrangea, blue'], ['hydrangea-white', 'Hydrangea, white'], ['hydrangea-pink', 'Hydrangea, pink'], ['hosta', 'Hosta'], ['grass', 'Ornamental grass'], ['arborvitae', 'Arborvitae']];
   // Furniture and the fire features stand on the deck, porch or patio they are put on; planting and walls on the ground.
-  const ON_FLOOR = ['firepit', 'fireplace', 'kitchen', 'light', 'sofa', 'chair', 'coffee', 'dining', 'grill'];
+  const ON_FLOOR = ['firepit', 'fireplace', 'kitchen', 'light', 'sofa', 'chair', 'coffee', 'dining', 'grill', 'pergola'];
   const RISE_MAX = 7.75 / 12, RUN = 11 / 12, LANDING_DEF = 4, RAIL_H = 3, RAIL_SECTION = 8;
   const COLORS = [['Toasted Sand', '#a07c58'], ['Foggy Wharf', '#a3a4a2'], ['Saddle', '#8a5f42'], ['Spiced Rum', '#6c4632'], ['Island Mist', '#8f9087'], ['PT', '#b09363']];
   let nextId = 1;
@@ -1132,13 +1145,13 @@
         if (e.style === 'square') { box(-hw, -hd, hw, hd, stone); box(-hw + 0.7, -hd + 0.7, hw - 0.7, hd - 0.7, { fill: '#3b3632', stroke: ink, 'stroke-width': P }); }
         else { ring(hw, stone); ring(Math.max(0.3, hw - 0.7), { fill: '#3b3632', stroke: ink, 'stroke-width': P }); }
         ring(Math.max(0.2, hw - 1.3), { fill: '#e8862e' }); ring(Math.max(0.1, hw - 1.75), { fill: '#f6c85a' });
-        label('Fire pit', null, hd + P * 12 / 1);
+        label(e.label || 'Fire pit', null, hd + P * 12);
       } else if (e.kind === 'fireplace') {
         box(-hw - 0.5, hd, hw + 0.5, hd + 1.5, { fill: '#ebe7de', stroke: ink, 'stroke-width': P });       // hearth out front
         box(-hw, -hd, hw, hd, stone);
         box(-hw * 0.45, hd - 1.6, hw * 0.45, hd, { fill: '#3b3632', stroke: ink, 'stroke-width': P });      // firebox
         box(-hw * 0.2, -hd + 0.4, hw * 0.2, hd - 1.9, { fill: 'none', stroke: ink, 'stroke-width': P, 'stroke-dasharray': `${P * 3} ${P * 3}` });   // flue
-        label('Fireplace', null, -hd - P * 10);
+        label(e.label || 'Fireplace', null, -hd - P * 10);
       } else if (e.kind === 'kitchen') {
         box(-hw, -hd, hw, hd, { fill: '#cfd3d6', stroke: ink, 'stroke-width': P * 2, 'stroke-linejoin': 'round' });
         if (e.style === 'bar') box(-hw, -hd - 1.2, hw, -hd, { fill: '#e3e5e7', stroke: ink, 'stroke-width': P });
@@ -1146,12 +1159,12 @@
         box(gx - 1.3, -hd + 0.35, gx + 1.3, hd - 0.35, { fill: '#8d949a', stroke: ink, 'stroke-width': P });
         for (let k = -2; k <= 2; k++) { const a = W(gx + k * 0.45, -hd + 0.55), b = W(gx + k * 0.45, hd - 0.55); el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#3b3f44', 'stroke-width': P }, g); }
         if (e.style === 'grill-sink') { box(hw - 3, -hd + 0.5, hw - 1.2, hd - 0.5, { fill: '#f1f3f4', stroke: ink, 'stroke-width': P, rx: 0.2 }); const q = W(hw - 2.1, 0); el('circle', { cx: q[0], cy: q[1], r: 0.12, fill: ink }, g); }
-        label('Outdoor kitchen', null, hd + P * 12);
+        label(e.label || 'Outdoor kitchen', null, hd + P * 12);
       } else if (e.kind === 'wall') {
         box(-hw, -hd, hw, hd, { fill: '#bdb7ab', stroke: ink, 'stroke-width': P * 2, 'stroke-linejoin': 'round' });
         for (let u = -hw + 1.33; u < hw - 0.2; u += 1.33) { const a = W(u, -hd), b = W(u, hd); el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#6f6a60', 'stroke-width': P * 0.8 }, g); }
         if (e.style !== 'none') box(-hw, -hd - 3, hw, -hd, { fill: 'rgba(122,92,62,.18)', stroke: '#8a6a4a', 'stroke-width': P, 'stroke-dasharray': `${P * 4} ${P * 3}` });   // planting behind
-        label('Retaining wall', `${fmt(Number(e.h) || 2)} high`, hd + P * 14);
+        label(e.label || 'Retaining wall', `${fmt(Number(e.h) || 2)} high`, hd + P * 14);
       } else if (e.kind === 'tree') {
         leafy(hw, 14, { fill: e.style === 'ornamental' ? 'rgba(214,150,170,.30)' : e.style === 'evergreen' ? 'rgba(38,88,52,.30)' : 'rgba(72,128,62,.26)', stroke: e.style === 'ornamental' ? '#a8607a' : '#2f6b3a', 'stroke-width': P * 1.6 });
         ring(Math.max(0.25, hw * 0.07), { fill: '#6b4a2f', stroke: ink, 'stroke-width': P });
@@ -1168,6 +1181,14 @@
         const tw = Math.max(2, e.w - 1), td = Math.max(1.5, e.d - 3.6);
         const n = Math.max(1, Math.round(tw / 2.3)); for (let k = 0; k < n; k++) [-1, 1].forEach(q => { const u = -tw / 2 + (k + 0.5) * tw / n; box(u - 0.8, q * (td / 2 + 0.25), u + 0.8, q * (td / 2 + 1.7), { fill: '#b9bcc2', stroke: ink, 'stroke-width': P * 0.8 }); });
         box(-tw / 2, -td / 2, tw / 2, td / 2, { fill: '#c9a878', stroke: ink, 'stroke-width': P * 1.6, 'stroke-linejoin': 'round' });
+      } else if (e.kind === 'pergola') {
+        box(-hw, -hd, hw, hd, { fill: 'rgba(255,255,255,.35)', stroke: ink, 'stroke-width': P * 1.4, 'stroke-dasharray': `${P * 6} ${P * 3}` });
+        for (let u = -hw; u <= hw + 0.01; u += Math.max(1.2, e.w / Math.max(4, Math.round(e.w / 1.5)))) { const a = W(u, -hd - 0.9), b = W(u, hd + 0.9); el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#6b7280', 'stroke-width': P }, g); }
+        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => box(a * (hw - 0.5) - 0.3, b * (hd - 0.5) - 0.3, a * (hw - 0.5) + 0.3, b * (hd - 0.5) + 0.3, { fill: ink }));
+        label(e.label || 'Pergola', null, hd + 0.9 + P * 12);
+      } else if (e.kind === 'item') {
+        box(-hw, -hd, hw, hd, { fill: 'rgba(29,117,139,.10)', stroke: '#1d758b', 'stroke-width': P * 1.8, 'stroke-dasharray': `${P * 5} ${P * 3}`, 'stroke-linejoin': 'round' });
+        label(e.label || 'Catalog item', null, 0);
       } else if (e.kind === 'grill') {
         box(-hw, -hd * 0.6, hw, hd * 0.6, { fill: '#d5d8db', stroke: ink, 'stroke-width': P });
         box(-1.3, -hd, 1.3, hd, { fill: '#8d949a', stroke: ink, 'stroke-width': P * 1.6, 'stroke-linejoin': 'round' });
@@ -1176,7 +1197,7 @@
         box(-hw, -hd, hw, hd, { fill: 'rgba(122,92,62,.22)', stroke: '#8a6a4a', 'stroke-width': P * 1.6, 'stroke-linejoin': 'round' });
         const n = Math.max(1, Math.round(e.w / 3)), bs = e.style || 'mixed', tint = (k) => { const st = bs === 'mixed' ? ['boxwood', 'hydrangea-blue', 'hosta', 'hydrangea-white'][k % 4] : bs; return st === 'hydrangea-blue' ? 'rgba(93,143,240,.5)' : st === 'hydrangea-white' ? 'rgba(244,243,236,.9)' : st === 'hydrangea-pink' ? 'rgba(240,154,192,.5)' : 'rgba(72,128,62,.45)'; };
         for (let k = 0; k < n; k++) { const q = W(-hw + (k + 0.5) * e.w / n, (k % 2 ? 0.22 : -0.22) * e.d); el('circle', { cx: q[0], cy: q[1], r: Math.min(1.1, e.d * 0.3), fill: tint(k), stroke: '#2f6b3a', 'stroke-width': P }, g); }
-        label('Planting bed', null, hd + P * 12);
+        label(e.label || 'Planting bed', null, hd + P * 12);
       } else {                                                    // path light
         ring(Math.max(hw, 0.35), { fill: '#fff4c2', stroke: '#b98a12', 'stroke-width': P * 1.4 });
         for (let k = 0; k < 8; k++) { const t = k * Math.PI / 4, r0 = Math.max(hw, 0.35) + P * 3, r1 = r0 + P * 5; el('line', { x1: e.x + Math.cos(t) * r0, y1: e.z + Math.sin(t) * r0, x2: e.x + Math.cos(t) * r1, y2: e.z + Math.sin(t) * r1, stroke: '#b98a12', 'stroke-width': P * 1.2 }, g); }
@@ -1783,6 +1804,38 @@
   }
   document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => addPiece(b.dataset.add)));
   $('yard-add').addEventListener('change', (ev) => { const k = ev.target.value; ev.target.value = ''; if (k) addPiece('yard:' + k); });
+  // ── + Catalog: anything in the office's catalog goes on the drawing ──────────────────────
+  // Items this editor can draw (a fire pit, a pergola…) are drawn; anything else is a labeled
+  // spot on the plan. They carry the catalog item's name and id. Not priced from here.
+  let catBox = null, catItems = null;
+  function catalogPick() {
+    if (!catBox) { catBox = document.createElement('div'); catBox.className = 'photo'; catBox.addEventListener('click', (ev) => { if (ev.target === catBox) catBox.remove(); }); }
+    const draw = (q = '') => {
+      const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      const list = (catItems || []).filter(it => words.every(w => (it.name + ' ' + it.category).toLowerCase().includes(w))).slice(0, 200);
+      let last = null;
+      const rows = catItems == null ? '<p class="msg">Loading your catalog…</p>' : catItems.error ? `<p class="msg err">${esc(catItems.error)}</p>` : !list.length ? '<p class="msg">Nothing in the catalog matches.</p>'
+        : list.map(it => (it.category !== last ? `<h5>${esc((last = it.category) || 'Other')}</h5>` : '') + `<button type="button" class="cat-row" data-cat="${esc(it.id)}">${esc(it.name)}</button>`).join('');
+      const had = catBox.querySelector('#cat-q'), at = had ? had.selectionStart : null;
+      catBox.innerHTML = `<div class="card cat" role="dialog" aria-label="Add from the catalog"><div class="row"><b>Add from the catalog</b><button type="button" class="plain" id="cat-close">Close</button></div>
+        <input type="search" id="cat-q" placeholder="Search your catalog" value="${esc(q)}" aria-label="Search your catalog"><div class="cat-list">${rows}</div></div>`;
+      if (!catBox.isConnected) document.body.appendChild(catBox);
+      const inp = catBox.querySelector('#cat-q'); inp.focus(); if (at != null) inp.setSelectionRange(at, at);
+      inp.addEventListener('input', () => draw(inp.value));
+      catBox.querySelector('#cat-close').addEventListener('click', () => catBox.remove());
+      catBox.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => {
+        const it = catItems.find(x => String(x.id) === b.dataset.cat); if (!it) return;
+        const kind = (CATALOG_KINDS.find(([re]) => re.test(it.name)) || [])[1] || 'item';
+        catBox.remove(); addPiece('yard:' + kind);
+        const e = byId(sel); if (e) { e.label = it.name.slice(0, 80); e.catalogId = it.id; if (kind === 'item') { e.w = Math.max(4, Math.min(14, Math.round(it.name.length * 0.33))); e.d = 3; } commit(); changed(); }
+      }));
+    };
+    draw();
+    if (Array.isArray(catItems)) return;
+    const st = window.qxDesignStore;
+    (st?.catalog ? st.catalog() : Promise.reject(new Error('Sign in to QuoteX in this browser to see your catalog.'))).then(v => { catItems = v; }, (e) => { catItems = { error: e.message || String(e) }; }).then(() => { if (catBox.isConnected) draw(catBox.querySelector('#cat-q')?.value || ''); if (catItems.error) catItems = null; });
+  }
+  $('b-catalog').addEventListener('click', catalogPick);
   function copySel() { const e = byId(sel); if (!e) return; const c = JSON.parse(JSON.stringify(e)); c.id = nextId++; if (c.pts) c.pts = c.pts.map(p => [p[0] + 2, p[1] + 2]); else { c.x += 2; c.z += 2; } S.els.push(c); sel = c.id; commit(); changed(); }
   function delSel() {
     if (!sel) return; const e = byId(sel);
@@ -2153,7 +2206,9 @@
         + grp('Walls & door', (free ? '' : pick('enclose', 'Enclosed walls', [['front2', 'Front + 2 sides'], ['front1', 'Front + 1 side (corner)'], ['front0', 'Front only (inset)']], e.enclose))
         + (!free && e.enclose === 'front1' ? pick('cornerSide', 'House wall on', [['left', 'Left'], ['right', 'Right']], e.cornerSide) : '')
         + (e.ptype !== 'open' ? pick('doorWall', 'Door on', [['front', 'Front'], ['left', 'Left side', !free && (e.enclose === 'front0' || (e.enclose === 'front1' && (e.cornerSide || 'right') === 'left'))], ['right', 'Right side', !free && (e.enclose === 'front0' || (e.enclose === 'front1' && (e.cornerSide || 'right') === 'right'))]], e.doorWall || 'front') : '')
-        , `drag the red dot on the plan to slide the ${e.ptype === 'open' ? 'steps' : 'door'}`)
+          + num('doorPos', (PDOOR[e.id]?.wall || e.doorWall || 'front') === 'front' ? `${e.ptype === 'open' ? 'Steps' : 'Door'} from centre (ft)` : 'Door from the house (ft)', e.doorPos ?? PDOOR[e.id]?.pos ?? 0, 0.5, -60)
+          + (e.tie !== 'free' ? num('hdoor', 'House door from centre (ft)', e.hdoor || 0, 0.5, -60) : '')
+        , `or drag the red dot on the plan`)
         + (e.floor === 'deck' ? grp('Steps & skirting', pick('steps', 'Steps at the door', [['1', 'Yes'], ['', 'None']], e.steps === false ? '' : '1')
           + (e.steps !== false ? num('stairW', 'Step width', e.stairW || 4, 0.5, 3) + pick('landing', 'Step landing', [['none', 'None'], ['straight', 'Straight'], ['left', 'Turn left'], ['right', 'Turn right']], e.landing || 'none') : '')
           + pick('skirt', 'Skirting', [['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']], e.skirt || 'none'), 'this porch only') : '')
@@ -2168,6 +2223,7 @@
       const pts = e.pts, area = Math.abs(pts.reduce((a, q, i) => { const r = pts[(i + 1) % pts.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0) / 2);
       const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]);
       h = `<b class="ptitle">Deck</b>` + grp('Size', `${num('h', 'Height (ft)', e.h, 0.25)}${num('dw', 'Width', Math.max(...xs) - Math.min(...xs), 0.5, 3)}${num('dd', 'Depth', Math.max(...zs) - Math.min(...zs), 0.5, 3)}<label>Size<span class="ro">${Math.round(area)} SF · ${pts.length} corners</span></label>`, 'drag a side or corner on the plan to reshape')
+        + (pts.some(q => Math.abs(q[1]) < 0.05) ? grp('House door', num('hdoor', 'From the middle of the deck (ft)', e.hdoor || 0, 0.5, -60), 'slides the door on the house behind this deck') : '')
         + grp('Shape', `<button type="button" class="ghost-btn" data-shape="bump">+ Add bump-out</button>`, 'Add point (A) in the toolbar · double-click a point to remove it')
         + grp('Decking', pick('border', 'Picture-frame border', [['none', 'None'], ['1', '1 board'], ['2', '2 boards']], e.border || 'none')
           + pick('trans', 'Transition boards', [['auto', `Auto (runs over ${BOARD_MAX}′)`], ['none', 'None'], ['center', 'One, centered'], ['two', 'Two']], e.trans || 'auto')
@@ -2175,7 +2231,7 @@
         + grp('Skirting', pick('skirt', 'Skirting', [['', 'Same as all decks'], ...[['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']]], e.skirt || ''));
     } else if (e.type === 'yard') {
       const Y = YARD[e.kind] || YARD.shrub, stoneKinds = ['firepit', 'fireplace', 'kitchen', 'wall'];
-      h = `<b class="ptitle">${Y.name}</b>`
+      h = `<b class="ptitle">${e.label ? String(e.label).replace(/</g, '&lt;') : Y.name}</b>`
         + (Y.round ? num('w', e.kind === 'tree' ? 'Canopy width' : 'Width', e.w, 0.5, 1) : num('w', e.kind === 'wall' ? 'Length' : 'Width', e.w, 0.5, 1) + num('d', e.kind === 'wall' ? 'Thickness' : 'Depth', e.d, 0.5, 1) + num('rot', 'Angle°', e.rot || 0, 15, -180))
         + (e.kind === 'wall' ? num('h', 'Height (ft)', e.h || 2, 0.5, 0.5) + pick('style', 'Behind it', [['bed', 'Planting'], ['none', 'Nothing']], e.style || 'bed') : '')
         + (e.kind === 'tree' ? pick('style', 'Kind', [['shade', 'Shade tree'], ['evergreen', 'Evergreen'], ['ornamental', 'Flowering']], e.style || 'shade') : '')
@@ -2296,7 +2352,7 @@
       });
       // a deck stands on its drop beams' posts, as drawn in the framing; a landing on posts around its edge
       const fr = e.type === 'deck' ? beamPlan(e, pts).runs.filter(r => !r.hang) : [], beams = fr.map(r => [...r.A, ...r.B]);
-      plats.push({ pts, h, edges: eds, posts: fr.length ? fr.flatMap(r => r.posts) : posts, beams, houseSpan, skirt: e.skirt || null, ...topBoards(e) });
+      plats.push({ hdoor: Number(e.hdoor) || 0, pts, h, edges: eds, posts: fr.length ? fr.flatMap(r => r.posts) : posts, beams, houseSpan, skirt: e.skirt || null, ...topBoards(e) });
     });
     S.els.filter(e => e.type === 'stairs' && e.of == null).forEach(e => { const i = stairInfo(e);
       if (i.run) { const r = i.run; if (i.n > 1) wraps.push({ top: i.top, bottom: 0, n: i.n, rise: i.rise, len: Math.round(r.len * 2) / 2, corners: r.corners.length,
@@ -2305,7 +2361,7 @@
       stairs.push({ x: e.x, z: e.z, rot: e.rot, w: e.w, top: i.top, bottom: i.bottom, n: i.n, rise: i.rise, foot: !!i.foot, boxed: !!e.boxed }); });
     const sections = [];
     S.els.forEach(e => {
-      if (e.type === 'porch') sections.push({ id: e.id, kind: 'porch', fireplace: e.fireplace || '', fireWall: e.fireWall || 'front', fireStone: e.fireStone || 'gray', x: e.x, z: e.tie === 'free' ? e.z : 0, w: e.w, d: e.d, type: e.ptype, tie: e.tie, roof: e.roof, floor: e.floor, wallH: e.wallH, enclose: e.enclose, cornerSide: e.cornerSide, sideGable: e.sideGable, gableEnd: e.gableEnd, pitch: Number(e.pitch) > 0 ? Number(e.pitch) : null, skirt: e.skirt || 'none', doorWall: e.doorWall || 'front', doorPos: e.doorPos ?? null, stairW: e.stairW || 4, landing: e.landing || 'none', steps: e.steps !== false, stairBox: S.els.find(x => x.of === e.id)?.boxed ? 'boxed' : 'open' });
+      if (e.type === 'porch') sections.push({ id: e.id, kind: 'porch', hdoor: Number(e.hdoor) || 0, fireplace: e.fireplace || '', fireWall: e.fireWall || 'front', fireStone: e.fireStone || 'gray', x: e.x, z: e.tie === 'free' ? e.z : 0, w: e.w, d: e.d, type: e.ptype, tie: e.tie, roof: e.roof, floor: e.floor, wallH: e.wallH, enclose: e.enclose, cornerSide: e.cornerSide, sideGable: e.sideGable, gableEnd: e.gableEnd, pitch: Number(e.pitch) > 0 ? Number(e.pitch) : null, skirt: e.skirt || 'none', doorWall: e.doorWall || 'front', doorPos: e.doorPos ?? null, stairW: e.stairW || 4, landing: e.landing || 'none', steps: e.steps !== false, stairBox: S.els.find(x => x.of === e.id)?.boxed ? 'boxed' : 'open' });
       if (e.type === 'patio') sections.push({ id: e.id, kind: 'patio', x: e.x, z: e.z, w: e.w, d: e.d, pts: e.pts || null, paver: e.paver || null, pattern: e.pattern || null, pcolor: e.pcolor || null, mat: e.mat, wallH: Number(e.wallH) || 0, wallLen: Number(e.wallLen) || 0, steps: e.steps !== false });
     });
     const porchOnDeck = S.els.find(e => e.type === 'porch' && e.floor === 'deck');
@@ -2422,12 +2478,29 @@
       photoBox.innerHTML = `<div class="card" role="dialog" aria-label="Photo render">${inner}</div>`; if (!photoBox.isConnected) document.body.appendChild(photoBox);
       photoBox.querySelector('#ph-close')?.addEventListener('click', () => photoBox.remove());
       photoBox.querySelector('#ph-again')?.addEventListener('click', photoRender);
+      photoBox.querySelector('#ph-back')?.addEventListener('click', photoAsk);
     };
     const photoHead = (extra = '') => `<div class="row"><b>Photo render</b>${extra}<button type="button" class="plain" id="ph-close">Close</button></div>`;
+    // A photo of the customer's real house (optional): the picture is then built onto that house,
+    // which is far closer than the stand-in house in the 3D view.
+    let photoHouse = null;
+    function photoAsk() {
+      if (photoBusy) return;
+      photoShow(photoHead() + `<div class="row" style="justify-content:center;gap:10px;padding:26px 8px">
+        <input type="file" id="ph-file" accept="image/jpeg,image/png,image/webp" hidden>
+        <button type="button" class="plain" id="ph-pick">${photoHouse ? 'Change the house photo' : 'Add a photo of the house'}</button>
+        ${photoHouse ? '<button type="button" class="plain" id="ph-nohouse">Remove it</button>' : ''}
+        <button type="button" class="act-btn" id="ph-go">Make the picture</button></div>
+        ${photoHouse ? `<img src="${photoHouse}" alt="The house photo" style="max-height:38vh;object-fit:contain">` : '<p class="msg" style="padding:0 16px 20px">With a photo of the back of the house, the new work is drawn onto the real house.</p>'}`);
+      photoBox.querySelector('#ph-pick').addEventListener('click', () => photoBox.querySelector('#ph-file').click());
+      photoBox.querySelector('#ph-file').addEventListener('change', async (ev) => { const f = ev.target.files?.[0]; if (!f) return; try { photoHouse = 'data:image/jpeg;base64,' + await photoToJpeg(f); } catch (e) { photoHouse = null; } photoAsk(); });
+      photoBox.querySelector('#ph-nohouse')?.addEventListener('click', () => { photoHouse = null; photoAsk(); });
+      photoBox.querySelector('#ph-go').addEventListener('click', photoRender);
+    }
     function photoRender() {
       if (photoBusy || !frame?.contentWindow || !OPTS) return;
       photoBusy = true; photoShow(photoHead() + '<p class="msg">Making the picture… about 20 seconds</p>');
-      const start = () => { clearTimeout(sendT); frame.contentWindow.postMessage(renderModel(), '*'); setTimeout(() => frame.contentWindow.postMessage({ type: 'qx-render-request' }, '*'), 700); };
+      const start = () => { clearTimeout(sendT); frame.contentWindow.postMessage(renderModel(), '*'); setTimeout(() => frame.contentWindow.postMessage({ type: 'qx-render-request', house: photoHouse }, '*'), 700); };
       // the 3D view has to be on screen to be photographed
       if (document.body.dataset.view === '2d') { setView('3d'); setTimeout(start, 1800); } else start();
     }
@@ -2439,13 +2512,13 @@
         const d = await r.json().catch(() => ({}));
         if (!r.ok || !d.image) throw new Error(d.error || `The render failed (${r.status}).`);
         const src = `data:${d.mime || 'image/png'};base64,${d.image}`;
-        photoShow(photoHead(`<a class="act-btn" href="${src}" download="deck-plus-render.png">Download</a><button type="button" class="plain" id="ph-again">Again</button>`) + `<img src="${src}" alt="Photo render of the design">`);
+        photoShow(photoHead(`<a class="act-btn" href="${src}" download="deck-plus-render.png">Download</a><button type="button" class="plain" id="ph-again">Again</button><button type="button" class="plain" id="ph-back">House photo</button>`) + `<img src="${src}" alt="Photo render of the design">`);
       } catch (e) {
         photoShow(photoHead('<button type="button" class="plain" id="ph-again">Try again</button>') + `<p class="msg err">${String(e.message || e).replace(/</g, '&lt;')}</p>`);
       }
       photoBusy = false;
     });
-    $('b-photo').addEventListener('click', photoRender);
+    $('b-photo').addEventListener('click', photoAsk);
     // Whether the design goes on the customer's proposal link (saved with the design).
     // It lets go of focus right away: Space is the pan key, and Space on a focused checkbox would
     // silently flip it.
