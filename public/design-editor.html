@@ -239,6 +239,7 @@
       <button type="button" data-tool="addpt" aria-pressed="false" title="Add a point: click a deck's edge where it goes, then drag it (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19L10 5l11 14z"/><circle cx="15.5" cy="12" r="2.6" fill="currentColor" stroke="none"/></svg><span>Add point</span></button>
     </div>
     <div class="tgrp">
+      <button type="button" id="b-house" aria-pressed="false" title="The house: stories, split level, size, roof, siding, bay windows, bump-outs, windows, chimney"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg><span>House</span></button>
       <button type="button" data-add="deck" title="Add a deck"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 9h16M4 13h16M4 17h16"/></svg><span>Deck</span></button>
       <button type="button" data-add="stairs" title="Add stairs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4v-4h4v-4h4V8h4"/><path d="M4 20V4"/></svg><span>Stairs</span></button>
       <button type="button" data-add="landing" title="Add a landing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/><path d="M12 18v3M9 21h6"/></svg><span>Landing</span></button>
@@ -1867,6 +1868,13 @@
   $('b-frame').setAttribute('aria-pressed', String(FRAMING));
   $('b-frame').addEventListener('click', () => { FRAMING = !FRAMING; $('b-frame').setAttribute('aria-pressed', String(FRAMING)); try { localStorage.setItem('qx-editor-framing', FRAMING ? 'on' : 'off'); } catch { /* not kept */ } drawPlan(); });
   $('b-finish').addEventListener('click', () => { finishesOpen = !finishesOpen; if (finishesOpen) sel = null; $('b-finish').setAttribute('aria-pressed', String(finishesOpen)); changed(false); });
+  // The house has its own button: its settings are the House tab of the same panel.
+  $('b-house').addEventListener('click', () => {
+    const on = !(finishesOpen && propTab === 'house' && sel == null);
+    if (on && PLAN === 'plot') document.querySelector('[data-plan="deck"]')?.click();
+    if (on) { propTab = 'house'; sel = null; }
+    finishesOpen = on; $('b-finish').setAttribute('aria-pressed', String(on)); changed(false);
+  });
   // 2D, 2D + 3D or 3D (remembered on this device); the plan and 3D refit to their new size.
   function setView(v) {
     document.body.dataset.view = v;
@@ -1956,34 +1964,37 @@
       ${own ? '<button type="button" class="ghost-btn" id="h-clear">Start over</button>' : ''}
       <label class="mw">Measured width (ft)<input type="number" id="h-known" step="0.5" min="0" placeholder="optional" value="${houseKnownW || ''}"></label>
       ${houseMsg || h.notes ? `<span class="ro">${houseMsg || h.notes}</span>` : ''}</span>`;
-    out += sel('stories', 'Stories', [[1, '1 story'], [2, '2 story'], [3, '3 story']], h.stories || 1)
-      + sel('split', 'Split level', [['', 'No'], ['left', 'Left half higher'], ['right', 'Right half higher']], h.split || '')
-      + `<label>Walkout<select data-hk="walkout"><option value=""${h.walkout ? '' : ' selected'}>No</option><option value="1"${h.walkout ? ' selected' : ''}>Yes</option></select></label>`
-      + `<label>Siding<select data-hk="siding">${SIDING.map(([v, t]) => `<option value="${v}"${h.siding === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`
-      + col('sidingColor', 'Siding color') + col('roofColor', 'Roof color')
-      + n('roofPitch', 'Roof pitch (/12)', h.roofPitch, 0.5, 3) + n('wallWidthFt', 'House width (ft)', h.wallWidthFt, 0.5, 16) + n('depthFt', 'House depth (ft)', h.depthFt || 28, 0.5, 16)
-      + sel('roofStyle', 'Roof', [['gable-side', 'Gable, ridge along the back'], ['gable-front', 'Gable facing the yard'], ['hip', 'Hip']], h.roofStyle || 'gable-side')
-      + sel('lower', 'Lower wall', [['none', 'Same as siding'], ['brick', 'Brick'], ['stone', 'Stone']], h.lower || 'none')
-      + (h.lower && h.lower !== 'none' ? n('lowerHeightFt', 'Lower wall height (ft)', h.lowerHeightFt || 3, 0.5, 1) + col('lowerColor', 'Lower wall color') : '')
-      + sel('chimney', 'Chimney / fireplace', [['none', 'None'], ['left', 'Left end wall'], ['right', 'Right end wall'], ['back', 'Back wall'], ['roof', 'Through the roof']], h.chimney || 'none')
-      + (h.chimney && h.chimney !== 'none' ? sel('chimneyMaterial', 'Chimney', [['brick', 'Brick'], ['stone', 'Stone'], ['siding', 'Siding']], h.chimneyMaterial || 'brick') + (['back', 'roof'].includes(h.chimney) ? n('chimneyAtFt', 'Chimney from left (ft)', (h.chimneyAt ?? 0.5) * h.wallWidthFt, 0.5, 0) : '') + (h.chimneyMaterial !== 'siding' ? col('chimneyColor', 'Chimney color') : '') : '')
-      + sel('shutters', 'Shutters', [['', 'None'], ['1', 'Yes']], h.shutters ? '1' : '')
-      + (h.shutters ? col('shutterColor', 'Shutter color') : '');
+    // One group per part of the house, in the order you'd describe it
+    const grp = (title, inner) => `<div class="pgrp"><h4>${title}</h4>${inner}</div>`;
+    out += grp('Shape', sel('stories', 'Stories', [[1, '1 story'], [2, '2 story'], [3, '3 story']], h.stories || 1)
+        + sel('split', 'Split level', [['', 'No'], ['left', 'Left half higher'], ['right', 'Right half higher']], h.split || '')
+        + sel('walkout', 'Walkout basement', [['', 'No'], ['1', 'Yes']], h.walkout ? '1' : '')
+        + n('wallWidthFt', 'Width (ft)', h.wallWidthFt, 0.5, 16) + n('depthFt', 'Depth (ft)', h.depthFt || 28, 0.5, 16))
+      + grp('Roof', sel('roofStyle', 'Style', [['gable-side', 'Gable, ridge along the back'], ['gable-front', 'Gable facing the yard'], ['hip', 'Hip']], h.roofStyle || 'gable-side')
+        + n('roofPitch', 'Pitch (/12)', h.roofPitch, 0.5, 3) + col('roofColor', 'Color'))
+      + grp('Walls', `<label>Siding<select data-hk="siding">${SIDING.map(([v, t]) => `<option value="${v}"${h.siding === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`
+        + col('sidingColor', 'Siding color')
+        + sel('lower', 'Lower wall', [['none', 'Same as siding'], ['brick', 'Brick'], ['stone', 'Stone']], h.lower || 'none')
+        + (h.lower && h.lower !== 'none' ? n('lowerHeightFt', 'Lower wall height (ft)', h.lowerHeightFt || 3, 0.5, 1) + col('lowerColor', 'Lower wall color') : '')
+        + sel('shutters', 'Shutters', [['', 'None'], ['1', 'Yes']], h.shutters ? '1' : '')
+        + (h.shutters ? col('shutterColor', 'Shutter color') : ''))
+      + grp('Chimney', sel('chimney', 'Where', [['none', 'None'], ['left', 'Left end wall'], ['right', 'Right end wall'], ['back', 'Back wall'], ['roof', 'Through the roof']], h.chimney || 'none')
+        + (h.chimney && h.chimney !== 'none' ? sel('chimneyMaterial', 'Material', [['brick', 'Brick'], ['stone', 'Stone'], ['siding', 'Siding']], h.chimneyMaterial || 'brick') + (['back', 'roof'].includes(h.chimney) ? n('chimneyAtFt', 'From the left (ft)', (h.chimneyAt ?? 0.5) * h.wallWidthFt, 0.5, 0) : '') + (h.chimneyMaterial !== 'siding' ? col('chimneyColor', 'Color') : '') : ''));
     {
       const W = h.wallWidthFt || 44, segs = h.segments || [], sum = segs.reduce((a, g) => a + (Number(g.widthFt) || 0), 0);
       const ni = (attr, v, step = 0.5) => `<input type="number" ${attr} step="${step}" min="0" value="${+(+v).toFixed(2)}">`;
       const si = (attr, opts, v) => `<select ${attr}>${opts.map(([a, t]) => `<option value="${a}"${String(a) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
-      out += `<div class="htable"><b>Back wall, left to right</b><span class="ro">${sum ? `${fmt(sum)} of ${fmt(W)}` : 'One flat wall'}</span>`
+      out += `<div class="htable"><b>Bay windows and bump-outs</b><span class="ro">${sum ? `Back wall, left to right · ${fmt(sum)} of ${fmt(W)}` : 'The back wall is flat'}</span>`
         + `<div class="hgrid sec"><span>Width (ft)</span><span>Bumps out (ft)</span><span>Shape</span><span>Stories</span><span>Roof</span><span></span>`
         + segs.map((g, i) => ni(`data-seg="${i}:widthFt"`, g.widthFt) + ni(`data-seg="${i}:outFt"`, g.outFt) + si(`data-seg="${i}:shape"`, [['box', 'Square'], ['bay', 'Bay (45°)']], g.shape || 'box') + si(`data-seg="${i}:stories"`, [[1, '1'], [2, '2'], [3, '3']], g.stories || 1)
           + si(`data-seg="${i}:roof"`, [['main', 'Main wall'], ['shed', 'Shed'], ['gable', 'Gable'], ['hip', 'Hip']], g.roof || 'main') + `<button type="button" class="ghost-btn" data-segdel="${i}">✕</button>`).join('')
         + `</div><span class="hrow"><button type="button" class="ghost-btn" id="bay-add">Add a bay window</button><button type="button" class="ghost-btn" id="seg-add">Add a bump-out</button></span></div>`;
-      out += `<div class="htable"><b>Windows on the back</b><span class="ro">Centre measured from the left end of the house</span>`
+      out += `<div class="htable"><b>Windows</b><span class="ro">Centre measured from the left end of the house</span>`
         + `<div class="hgrid win"><span>Centre (ft)</span><span>Width (ft)</span><span>Height (ft)</span><span>Floor</span><span></span>`
         + (h.windows || []).map((w, i) => ni(`data-win="${i}:at"`, w.center * W) + ni(`data-win="${i}:widthFt"`, w.widthFt) + ni(`data-win="${i}:heightFt"`, w.heightFt)
           + si(`data-win="${i}:story"`, [[0, 'Walkout'], [1, '1st'], [2, '2nd'], [3, '3rd']], w.story ?? 1) + `<button type="button" class="ghost-btn" data-windel="${i}">✕</button>`).join('')
         + `</div><button type="button" class="ghost-btn" id="win-add">Add a window</button></div>`;
-      out += `<div class="htable"><b>Gables rising from the back wall</b><span class="ro">A gable over part of the wall, with its own roof running back into the main roof</span>`
+      out += `<div class="htable"><b>Gables on the back wall</b><span class="ro">A gable over part of the wall, with its own roof running back into the main roof</span>`
         + `<div class="hgrid cg"><span>Centre (ft)</span><span>Width (ft)</span><span></span>`
         + (h.crossGables || []).map((c, i) => ni(`data-cg="${i}:at"`, c.center * W) + ni(`data-cg="${i}:widthFt"`, c.widthFt) + `<button type="button" class="ghost-btn" data-cgdel="${i}">✕</button>`).join('')
         + `</div><button type="button" class="ghost-btn" id="cg-add">Add a gable</button></div>`;
@@ -2152,6 +2163,7 @@
     commit(); changed();
   }
   function renderProps() {
+    $('b-house')?.setAttribute('aria-pressed', String(finishesOpen && propTab === 'house' && sel == null));
     const p = $('props'), e = byId(sel);
     const num = (k, label, v, step = 0.5, min = 0) => `<label>${label}<input type="number" data-k="${k}" step="${step}" min="${min}" value="${+(+v).toFixed(2)}"></label>`;
     const pick = (k, label, opts, v) => `<label>${label}<select data-k="${k}">${opts.map(([val, txt, off]) => `<option value="${val}"${String(val) === String(v) ? ' selected' : ''}${off ? ' disabled' : ''}>${txt}</option>`).join('')}</select></label>`;
