@@ -22,7 +22,7 @@ async function api(method, action, body) {
   return data
 }
 
-const RANGES = { week: 'Last week', all: 'All weeks so far' }
+const RANGES = { week: 'Last week', all: 'All weeks so far', ever: 'Since the app started' }
 const when = (iso) => new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 const day = (ymd) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
@@ -96,7 +96,7 @@ export default function MarketingReportCard() {
         {!asking && <button type="button" onClick={() => { setAsking(true); setNote(''); setError('') }} disabled={!list.length || changed || !!busy} className={btn}>{busy === 'partner' ? 'Sending…' : 'Send to partner now'}</button>}
         {asking && (
           <span className="flex flex-wrap items-center gap-2 text-xs text-gray-700">
-            Send {RANGES[range].toLowerCase()} to {list.join(', ')}?
+            Send "{RANGES[range]}" to {list.join(', ')}?
             <button type="button" onClick={() => send('partner')} className="px-3 py-1.5 rounded-lg bg-[var(--brand-600)] text-white font-medium hover:bg-[var(--brand-700)]">Send</button>
             <button type="button" onClick={() => setAsking(false)} className="px-2 py-1.5 text-gray-500 hover:text-gray-700">Cancel</button>
           </span>

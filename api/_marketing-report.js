@@ -14,13 +14,14 @@
  *
  *   GET  /api/booking?marketing=settings          → who it goes to, last send
  *   POST /api/booking?marketing=settings { to }   → save the addresses
- *   POST /api/booking?marketing=send { range: 'week' | 'all', target: 'me' | 'partner' }
+ *   POST /api/booking?marketing=send { range: 'week' | 'all' | 'ever', target: 'me' | 'partner' }
+ *        (last week · every week the website calendar has tracked · since the app's first lead)
  * Office and admin logins only.
  */
 import { db } from './_round-robin.js'
 import { sendMail } from './_mailer.js'
 import { verifyStaff, staffMembership } from './_auth.js'
-import { marketingStats, matchBack, marketingEmail, weekPeriod, allPeriod, weeklyDue, etStart } from '../src/lib/marketingReport.js'
+import { marketingStats, matchBack, marketingEmail, weekPeriod, allPeriod, everPeriod, firstLeadAt, weeklyDue, etStart } from '../src/lib/marketingReport.js'
 import { todayET, weekStartOf, addDaysStr } from '../src/lib/timeClock.js'
 
 const KEY = 'marketing-report'
@@ -88,7 +89,7 @@ const trackingSince = (bookings) => (bookings.length ? etStart(todayET(new Date(
 export async function buildMarketingReport(range, { sb = db(), orgId, now = new Date() } = {}) {
   const data = await loadData(sb, orgId)
   const tracked = trackingSince(data.bookings)
-  const period = range === 'all' ? allPeriod(now, tracked) : weekPeriod(now)
+  const period = range === 'ever' ? everPeriod(now, firstLeadAt(data)) : range === 'all' ? allPeriod(now, tracked) : weekPeriod(now)
   const since = Math.min(tracked || period.from, period.from)
   const stats = marketingStats({ ...data, from: period.from, to: period.to, since })
   const rows = matchBack({ ...data, from: period.from, to: period.to })
@@ -192,7 +193,7 @@ export async function marketingApi(req, res, deps = {}) {
   }
 
   if (req.method === 'POST' && action === 'send') {
-    const range = req.body?.range === 'all' ? 'all' : 'week'
+    const range = ['all', 'ever'].includes(req.body?.range) ? req.body.range : 'week'
     const partner = req.body?.target === 'partner'
     const to = partner ? (s.to || []) : [staff.email]
     if (!to.length) return res.status(400).json({ error: 'Add the partner\'s email address first.' })

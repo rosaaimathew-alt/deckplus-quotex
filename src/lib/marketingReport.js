@@ -39,7 +39,7 @@ export function etStart(day) {
 }
 const dayOf = (t) => todayET(new Date(t))
 const short = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })
-const rangeTitle = (firstDay, lastDay) => `${short(firstDay)}–${short(lastDay)}, ${lastDay.slice(0, 4)}`
+const rangeTitle = (firstDay, lastDay) => `${short(firstDay)}${firstDay.slice(0, 4) === lastDay.slice(0, 4) ? '' : `, ${firstDay.slice(0, 4)}`}–${short(lastDay)}, ${lastDay.slice(0, 4)}`
 
 // Last week, Monday through Sunday.
 export function weekPeriod(now = new Date()) {
@@ -55,6 +55,24 @@ export function allPeriod(now = new Date(), since = 0) {
   const from = Math.min(since || to - 7 * DAY_MS, to - 7 * DAY_MS)
   const first = dayOf(from)
   return { kind: 'all', key: `${first}_${thisMonday}`, from: etStart(first), to, title: rangeTitle(first, addDaysStr(thisMonday, -1)) }
+}
+
+// Everything since the app's first booking or estimate, through today.
+export function everPeriod(now = new Date(), started = 0) {
+  const today = todayET(now)
+  const to = etStart(addDaysStr(today, 1))
+  const first = started && started < to ? dayOf(started) : today
+  return { kind: 'ever', key: `${first}_${today}`, from: etStart(first), to, title: rangeTitle(first, today) }
+}
+
+// When the app saw its first lead: the earliest website booking or estimate
+// (not the Knowify imports or the 2024–2025 history, which carry older dates).
+export function firstLeadAt({ proposals = [], bookings = [] }) {
+  const times = [
+    ...bookings.map(b => ms(b.created_at)),
+    ...proposals.filter(p => p && !p.deletedAt && p.status !== 'Imported' && !p.isHistorical).map(p => ms(p.createdAt || p.sentAt)),
+  ].filter(t => t > 0)
+  return times.length ? Math.min(...times) : 0
 }
 
 // The report goes out Monday and stays due through Wednesday, so a send that
