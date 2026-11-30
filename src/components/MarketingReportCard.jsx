@@ -85,7 +85,7 @@ export default function MarketingReportCard() {
         </div>
       </label>
       {list.length > 0 && <p className="text-xs text-gray-500 mt-2">Every Monday morning, from {saved.fromEmail}.{saved.nextSend ? ` Next: ${day(saved.nextSend)}.` : ''}{saved.lastSentAt ? ` Last sent ${when(saved.lastSentAt)}.` : ''}</p>}
-      {noMailbox && <p className="text-xs text-amber-700 mt-2">Connect your email above first. The report goes out from your own address.</p>}
+      {noMailbox && <p className="text-xs text-amber-700 mt-2">Connect your email on the Email account tab first. The report goes out from your own address.</p>}
 
       <div className="flex flex-wrap items-center gap-2 mt-4">
         <select aria-label="Which weeks" value={range} onChange={e => setRange(e.target.value)} disabled={!!busy}

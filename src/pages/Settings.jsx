@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Upload, Trash2, CheckCircle, RefreshCw, Palette, Building2, Download, FolderOpen, AlertTriangle, CloudUpload, HardDrive, Wifi, WifiOff, Lock, Sparkles, Mail, Sun, Moon } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import { useStore } from '../store'
+import Hub from '../components/Hub'
 import { extractDominantColor, applyBrandStyles, applyTheme, DEFAULT_BRAND_COLOR, FREE_PRIMARY_COLOR, FREE_SIDEBAR_COLOR, BRAND_PRESETS, DP_ORANGE, DEFAULT_BACKGROUND, DEFAULT_BACKGROUND_DARK } from '../brand'
 import { canCustomizeBranding, PLAN_ORDER, PLAN_META } from '../plans'
 import { ROLE_ORDER, ROLE_META } from '../roles'
@@ -549,8 +551,14 @@ export default function Settings() {
   const role    = useStore(s => s.role || 'manager')
   const setRole = useStore(s => s.setRole)
 
-  return (
-    <div className="p-6 max-w-5xl">
+  // One section per tab, the same way Projects is laid out (components/Hub).
+  // A link that asks for a section (?email=1, back from Google) opens on it.
+  const [params] = useSearchParams()
+  const office = me?.role === 'admin' || me?.role === 'office'
+  const asked = params.get('email') || params.get('mailbox') ? 'email' : params.get('google') ? 'data' : undefined
+  const page = (children) => (
+    <div className="px-4 sm:px-6 py-6">
+      <div className="max-w-3xl space-y-5">
       {oauthBanner === 'connected' && (
         <div className="mb-4 flex items-center gap-2 bg-green-50 border border-green-200 text-green-700 rounded-xl px-4 py-3 text-sm">
           <CheckCircle size={15} /> Google Drive connected — your first backup will run automatically.
@@ -561,31 +569,14 @@ export default function Settings() {
           <AlertTriangle size={15} /> Google Drive connection failed. Try again or check your credentials.
         </div>
       )}
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold text-gray-900">Settings</h2>
+        {children}
       </div>
+    </div>
+  )
 
-      <div className="flex gap-6 flex-wrap lg:flex-nowrap items-start">
-
-        {/* Side menu: jump to a section (desktop); the sections stay one page */}
-        <nav aria-label="Settings sections" className="hidden lg:block w-48 shrink-0 sticky top-4 bg-white rounded-xl border border-gray-200 p-2">
-          {[
-            ['set-branding', 'Branding', true],
-            ['set-team', 'Team & account', !DEMO],
-            ['set-contracts', 'Contracts', !DEMO && (me?.role === 'admin' || me?.role === 'office')],
-            ['set-data', 'Connections & data', true],
-          ].filter(x => x[2]).map(([id, label]) => (
-            <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-              className="block w-full text-left px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-[var(--brand-50)] hover:text-[var(--brand-800)]">{label}</button>
-          ))}
-        </nav>
-
-        {/* Left: form */}
-        <div className="flex-1 min-w-0 sm:min-w-80 space-y-5">
-
-          {/* ── Branding ───────────────────────────────────────────── */}
-          <h3 id="set-branding" className="scroll-mt-4 text-xs font-semibold uppercase tracking-wider text-gray-400">Branding</h3>
-
+  const tabs = [
+    { key: 'branding', label: 'Branding', render: () => page(
+        <>
           {!canManage && (
             <div className="bg-gray-50 rounded-xl border border-dashed border-gray-300 p-5 text-center">
               <Lock size={18} className="text-gray-400 mx-auto mb-2" />
@@ -816,10 +807,11 @@ export default function Settings() {
             </button>
           </div>
           )}
-
-          {/* ── Workspace (demo only: the role switcher and plan picker mean
-              nothing to a company running its own copy) ─────────────── */}
-          {DEMO && <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 pt-4 border-t border-gray-100">Workspace</h3>}
+        </>
+    ) },
+    // Demo only: the role switcher and plan picker mean nothing to a company
+    // running its own copy
+    { key: 'workspace', label: 'Workspace', hidden: !DEMO, render: () => page(
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 empty:hidden">
             {/* Role switcher: demo only — real roles come from the org membership */}
             {/* Role / view */}
@@ -875,40 +867,21 @@ export default function Settings() {
             </div>
             )}
           </div>
-
-          {/* ── Team & account ───────────────────────────────────── */}
-          {!DEMO && (
-            <>
-              <h3 id="set-team" className="scroll-mt-4 text-xs font-semibold uppercase tracking-wider text-gray-400 pt-4 border-t border-gray-100">Team &amp; Account</h3>
-              {(me?.role === 'admin' || me?.role === 'office') && <TeamCard />}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><PasswordCard /></div>
-            </>
-          )}
-
-          {/* ── Contracts: company signature + welcome email (office / admin) ── */}
-          {!DEMO && (me?.role === 'admin' || me?.role === 'office') && (
-            <>
-              <h3 id="set-contracts" className="scroll-mt-4 text-xs font-semibold uppercase tracking-wider text-gray-400 pt-4 border-t border-gray-100">Contracts</h3>
-              <CompanySignatureCard />
-              <WelcomeEmailCard />
-            </>
-          )}
-
-          {/* ── Connections & Data ─────────────────────────────────── */}
-          <h3 id="set-data" className="scroll-mt-4 text-xs font-semibold uppercase tracking-wider text-gray-400 pt-4 border-t border-gray-100">Connections &amp; Data</h3>
-
-          {/* Email connection — available to all tiers (needed to send proposals) */}
-          <EmailConnectCard />
-
-          {/* Weekly report to the marketing partner (office / admin) */}
-          {!DEMO && (me?.role === 'admin' || me?.role === 'office') && <MarketingReportCard />}
-
-          {/* Data backup / restore */}
-          <DataManagement />
-        </div>
-
-
-      </div>
-    </div>
-  )
+    ) },
+    { key: 'team', label: 'Team & account', hidden: DEMO, render: () => page(
+      <>
+        {office && <TeamCard />}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><PasswordCard /></div>
+      </>
+    ) },
+    // Company signature + welcome email (office / admin)
+    { key: 'contracts', label: 'Contracts', hidden: DEMO || !office, render: () => page(<><CompanySignatureCard /><WelcomeEmailCard /></>) },
+    // Everyone: it's what their quotes and contracts are sent from
+    { key: 'email', label: 'Email account', render: () => page(<EmailConnectCard />) },
+    // Weekly report to the marketing partner (office / admin)
+    { key: 'marketing', label: 'Marketing report', hidden: DEMO || !office, render: () => page(<MarketingReportCard />) },
+    // Backup / restore
+    { key: 'data', label: 'Data', render: () => page(<DataManagement />) },
+  ]
+  return <Hub title="Settings" tabs={tabs} defaultTab={asked} />
 }
