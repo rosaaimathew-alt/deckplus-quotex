@@ -18,8 +18,8 @@
 // value and date) count toward won revenue, jobs sold and average job, so the
 // organization's totals are everything actually sold. They were never
 // estimated here, so they stay out of win rate and pipeline.
-import { clientGroups, latestIterations } from './proposalGroups'
-import { wonRevenueOf, approvedChangeOrderTotal } from '../contractTotal'
+import { clientGroups, latestIterations } from './proposalGroups.js'
+import { wonRevenueOf, approvedChangeOrderTotal } from '../contractTotal.js'
 
 export const OPEN_STATUSES = ['Sent', 'Followed Up', 'Negotiating']
 // A deal counts as won once the client commits: tagged Won or contract signed

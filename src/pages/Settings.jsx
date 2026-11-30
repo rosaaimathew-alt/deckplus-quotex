@@ -8,6 +8,7 @@ import { DEMO } from '../demo'
 import { refreshMailbox, fetchRetry } from '../lib/mailbox'
 import { TeamCard, PasswordCard } from '../components/TeamCard'
 import { CompanySignatureCard, WelcomeEmailCard } from '../components/ContractAutomationCards'
+import MarketingReportCard from '../components/MarketingReportCard'
 
 const PRESET_COLORS = [
   { label: 'Sky Blue',    hex: '#0369a1' },
@@ -898,6 +899,9 @@ export default function Settings() {
 
           {/* Email connection — available to all tiers (needed to send proposals) */}
           <EmailConnectCard />
+
+          {/* Weekly report to the marketing partner (office / admin) */}
+          {!DEMO && (me?.role === 'admin' || me?.role === 'office') && <MarketingReportCard />}
 
           {/* Data backup / restore */}
           <DataManagement />
