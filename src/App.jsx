@@ -1,5 +1,6 @@
 import { Routes, Route, NavLink, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import DesignEditorOverlay from './components/DesignEditorOverlay'
+import { homeChoice } from './lib/homePage'
 import { Search, X, Settings as SettingsIcon, Sun, Moon, LogOut, Menu, Plus, ListChecks, Wallet, ClipboardList, Wrench } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import Dashboard from './pages/Dashboard'
@@ -40,21 +41,15 @@ function RoleHome() {
   const me = useStore(s => s.me)
   const homePages = useStore(s => s.homePages)
   const location = useLocation()
-  // The owner's view: the company owner's login (ownerUserId), and an admin
-  // the owner gave it to (Settings › Team › Today page: Owner). Nobody else
-  // gets it, flips to it or previews it, whatever page they were given.
+  // Who gets the owner's view, and who can flip to it: lib/homePage.js
   const ownerUserId = useStore(s => s.ownerUserId)
-  const isOwner = !!me?.id && (String(me.id) === String(ownerUserId || '') || (me.role === 'admin' && homePages?.[me.id] === 'owner'))
-  const given = role === 'manager' ? (homePages?.[me?.id] || (me?.role === 'office' ? 'office' : '')) : ''
-  const own = given === 'owner' && !isOwner ? (me?.role === 'office' ? 'office' : '') : given
-  const asked = role === 'manager' ? new URLSearchParams(location.search).get('home') : null
-  const preview = asked === 'owner' && !isOwner ? null : asked
-  // The owner flips their Today page between their own and the owner's view
-  // (the pill beside the greeting); remembered on this device.
+  const asked = new URLSearchParams(location.search).get('home')
+  // The flip between their own page and the owner's view (the pill beside the
+  // greeting) is remembered on this device.
   const [ownerView, setOwnerView] = useState(() => { try { return localStorage.getItem('qx_today_owner') === '1' } catch { return false } })
   const flip = (on) => { setOwnerView(on); try { localStorage.setItem('qx_today_owner', on ? '1' : '0') } catch { /* private mode */ } }
-  const picked = preview || (isOwner && ownerView && own !== 'owner' ? 'owner' : own)
-  const pill = isOwner && own !== 'owner' && !preview ? (
+  const { picked, canFlip } = homeChoice({ me, appRole: role, homePages, ownerUserId, asked, ownerView })
+  const pill = canFlip ? (
     <span className="inline-flex rounded-full border border-gray-300 bg-white p-0.5 text-xs font-semibold" role="group" aria-label="Which Today page">
       {[[false, 'My view'], [true, 'Owner view']].map(([on, label]) => (
         <button key={label} type="button" onClick={() => flip(on)} aria-pressed={ownerView === on}
