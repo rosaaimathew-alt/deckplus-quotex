@@ -41,7 +41,7 @@
     --accent: #4fb3c9; --accent-fg: #071318; --accent-soft: #15313a; --accent-ink: #8fd3e2; --danger: #f08b7c; color-scheme: dark; }
   html, body { height: 100%; }
   body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 14px; -webkit-font-smoothing: antialiased; }
-  .app { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); height: 100%; }
+  .app { display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr); height: 100%; }
   button, .btn { font: 500 13px/1 var(--font-body); padding: 8px 10px; border-radius: 8px; border: 0; background: transparent; color: var(--fg); cursor: pointer; }
   button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   button:disabled { opacity: .38; cursor: default; }
@@ -86,6 +86,15 @@
   .rail svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .rail .danger { color: var(--danger); }
   .rail .spacer { flex: 1 1 auto; }
+  /* the steps: one flat line of names, the one you are on underlined; its tools sit on the line below */
+  .steps { display: flex; align-items: stretch; gap: 22px; margin-right: 8px; }
+  .rail .steps button { height: 36px; padding: 0 1px; border-radius: 0; border-bottom: 2px solid transparent; color: var(--muted); font: 600 14px/1 var(--font-body); }
+  .rail .steps button:hover:not(:disabled) { background: none; color: var(--fg); }
+  .rail .steps button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+  .rail.tools { min-height: 34px; }
+  .rail.tools .tgrp { border-right: 0; padding-right: 0; flex-wrap: wrap; gap: 4px; }
+  .rail [hidden] { display: none !important; }
+  .rail .sheetg { margin-left: 6px; flex-wrap: wrap; }
   .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; }
   .seg button { height: 28px !important; padding: 0 12px !important; border-radius: 6px !important; color: var(--muted) !important; font-weight: 500; }
   .seg button[aria-pressed="true"] { background: var(--panel) !important; color: var(--fg) !important; font-weight: 600; box-shadow: 0 1px 2px rgba(15,23,42,.12); }
@@ -171,6 +180,9 @@
   .props .hgrid.sec { grid-template-columns: repeat(5, minmax(56px, 1fr)) 34px; }
   .props .hgrid > span { font: 500 11.5px var(--font-body); color: var(--muted); }
   .props .hgrid input, .props .hgrid select { width: 100%; }
+  .props .hmore { flex-basis: 100%; padding-top: 10px; border-top: 1px solid var(--line); }
+  .props .hmore > summary { cursor: pointer; font: 500 13px var(--font-body); color: var(--muted); }
+  .props .hmore[open] > summary { margin-bottom: 8px; }
   .props .hrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; }
   .props input[type=color] { width: 56px; height: 34px; padding: 3px; }
   .props input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
@@ -202,6 +214,9 @@
     .rail { flex-wrap: nowrap; overflow-x: auto; }
     .rail button span { display: none; }
     .rail button { width: 36px; padding: 0; justify-content: center; }
+    .rail .steps { gap: 14px; }
+    .rail .steps button, .rail button[data-ftab] { width: auto; padding: 0 2px; }
+    .rail button[data-ftab] { padding: 0 10px; }
     .seg button { width: auto; }
     .main, body[data-view] .main { grid-template-columns: 1fr; }
     body[data-view] .plan-wrap, body[data-view] .view-wrap { display: block; }
@@ -226,29 +241,23 @@
     </div>
     <div class="barR">
       <label class="share-tg" title="On by default: the design (3D and floor plan) goes with the customer's proposal. Untick to send the proposal without it."><input type="checkbox" id="b-share" checked> Show on proposal</label>
-      <div class="sheetg"><select id="sheet" aria-label="Design sheet"><option value="auto">Sheet</option><option value="s11">11×17</option><option value="s24">18×24</option></select><select id="sheet-frame" aria-label="Sheets to print or export"><option value="both">Plan + framing</option><option value="plan">Plan only</option></select>
-        <button type="button" class="act-btn" id="b-photo" title="A photo-quality picture of the 3D view">Photo render</button><button type="button" class="act-btn" id="b-print">Print plan</button><button type="button" class="act-btn" id="b-svg">Export SVG</button></div>
+      
       <button type="button" class="ghost-btn" id="b-reset" hidden title="Rebuild the drawing from the proposal (undo brings it back)">Reset</button>
       <div class="saveg"><button type="button" class="save-btn" id="b-save" disabled>Save to proposal</button></div>
     </div>
   </header>
-  <nav class="rail" role="toolbar" aria-label="Tools">
-    <div class="tgrp">
-      <button type="button" data-tool="select" aria-pressed="true" title="Select (V)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6.5 1.5L9 19z"/></svg><span>Select</span></button>
-      <button type="button" data-tool="poly" aria-pressed="false" title="Draw a deck corner by corner (P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l3-1 11-11-2-2L5 17z"/><path d="M14 6l2 2"/></svg><span>Draw deck</span></button>
-      <button type="button" data-tool="addpt" aria-pressed="false" title="Add a point: click a deck's edge where it goes, then drag it (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19L10 5l11 14z"/><circle cx="15.5" cy="12" r="2.6" fill="currentColor" stroke="none"/></svg><span>Add point</span></button>
+  <nav class="rail" aria-label="Steps">
+    <div class="steps" role="tablist" aria-label="Steps">
+      <button type="button" role="tab" data-step="house" aria-selected="false">House</button>
+      <button type="button" role="tab" data-step="build" aria-selected="true">Build</button>
+      <button type="button" role="tab" data-step="finish" aria-selected="false">Finishes</button>
+      <button type="button" role="tab" data-step="extras" aria-selected="false">Extras</button>
+      <button type="button" role="tab" data-step="plans" aria-selected="false">Plans</button>
     </div>
+    <div class="spacer"></div>
     <div class="tgrp">
-      <button type="button" id="b-house" aria-pressed="false" title="The house: stories, split level, size, roof, siding, bay windows, bump-outs, windows, chimney"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg><span>House</span></button>
-      <button type="button" data-add="deck" title="Add a deck"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 9h16M4 13h16M4 17h16"/></svg><span>Deck</span></button>
-      <button type="button" data-add="stairs" title="Add stairs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4v-4h4v-4h4V8h4"/><path d="M4 20V4"/></svg><span>Stairs</span></button>
-      <button type="button" data-add="landing" title="Add a landing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/><path d="M12 18v3M9 21h6"/></svg><span>Landing</span></button>
-      <button type="button" data-add="porch" title="Add a porch or sunroom"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-6 9 6"/><path d="M5 10v10M19 10v10M9 20v-6h6v6M3 20h18"/></svg><span>Porch</span></button>
-      <button type="button" data-add="patio" title="Add a patio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="12" rx="1"/><path d="M3 11h18M3 15h18M9 7v4M15 11v4M9 15v4"/></svg><span>Patio</span></button>
-      <select id="yard-add" class="yard-add" aria-label="Add a yard piece" title="Fire pit, fireplace, kitchen, retaining wall, planting, lights, furniture"><option value="">+ Yard</option><option value="firepit">Fire pit</option><option value="fireplace">Outdoor fireplace</option><option value="kitchen">Outdoor kitchen</option><option value="wall">Retaining wall</option><option value="tree">Tree</option><option value="shrub">Shrub</option><option value="bed">Planting bed</option><option value="light">Path light</option><option value="sofa">Sofa</option><option value="chair">Lounge chair</option><option value="coffee">Coffee table</option><option value="dining">Dining table</option><option value="grill">Grill</option><option value="pergola">Pergola</option></select>
-      <button type="button" id="b-catalog" title="Add anything from your catalog to the drawing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/><path d="M18 16v6M15 19h6"/></svg><span>Catalog</span></button>
-      <button type="button" id="b-furnish" aria-pressed="false" title="Furnish every deck, porch and patio in one click (click again to clear)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M3 12h18v5H3z"/><path d="M5 17v2M19 17v2"/></svg><span>Furnish</span></button>
-      <button type="button" id="b-lights" aria-pressed="false" title="Light the whole project in one click: post caps, stair risers, coach lights on the porch, wall cap lights and patio lights, shown at dusk (click again for none)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.800 1-2.500A6 6 0 0 0 12 3z"/></svg><span>Lights</span></button>
+      <button type="button" class="icon" id="b-undo" title="Undo (Ctrl/⌘+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+      <button type="button" class="icon" id="b-redo" title="Redo (Shift+Ctrl/⌘+Z)" aria-label="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
     </div>
     <div class="tgrp">
       <button type="button" class="icon" id="b-rotl" title="Turn −45° (Shift+R)" aria-label="Turn −45°"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 3v4h4"/></svg></button>
@@ -256,19 +265,47 @@
       <button type="button" class="icon" id="b-copy" title="Duplicate (Ctrl/⌘+D)" aria-label="Duplicate"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
       <button type="button" class="icon danger" id="b-del" title="Delete (Del)" aria-label="Delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
     </div>
-    <div class="tgrp">
-      <button type="button" class="icon" id="b-undo" title="Undo (Ctrl/⌘+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
-      <button type="button" class="icon" id="b-redo" title="Redo (Shift+Ctrl/⌘+Z)" aria-label="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
-    </div>
-    <div class="tgrp">
-      <button type="button" id="b-frame" aria-pressed="true" title="Show the framing: joists, beams, posts and footings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 4v16M12 4v16M16 4v16M4 15h16"/></svg><span>Framing</span></button>
-      <div class="seg" role="group" aria-label="Plan"><button type="button" data-plan="deck" aria-pressed="true">Deck plan</button><button type="button" data-plan="roof" aria-pressed="false">Roof plan</button><button type="button" data-plan="plot" aria-pressed="false">Plot plan</button></div>
-      <button type="button" id="b-finish" aria-pressed="false" title="Decking, railing, skirting, porch trim and the house"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="9" cy="10" r="1.2"/><circle cx="14" cy="9" r="1.2"/><circle cx="15.5" cy="13.5" r="1.2"/><path d="M11 20c-1.5-2 0-4 2-4"/></svg><span>Finishes</span></button>
-    </div>
-    <div class="spacer"></div>
     <div class="seg" role="group" aria-label="View"><button type="button" data-view="2d" aria-pressed="false">2D</button><button type="button" data-view="split" aria-pressed="false">2D + 3D</button><button type="button" data-view="3d" aria-pressed="false">3D</button></div>
     <button type="button" class="icon" id="b-fit" title="Fit in window (Ctrl/⌘+0)" aria-label="Fit in window"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
     <button type="button" class="icon" id="b-keys" aria-expanded="false" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+  </nav>
+  <nav class="rail tools" role="toolbar" aria-label="Tools">
+    <div class="tgrp" data-for="house" hidden>
+      <button type="button" data-hadd="window" title="Add a window to the back of the house, then drag it along the wall"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="1"/><path d="M12 4v16M5 12h14"/></svg><span>Window</span></button>
+      <button type="button" data-hadd="slider" title="Add a sliding glass door, then drag it along the wall"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16M8 12h1M15 12h1"/></svg><span>Sliding door</span></button>
+      <button type="button" data-hadd="entry" title="Add a single door, then drag it along the wall"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="1"/><circle cx="14" cy="12" r=".9"/></svg><span>Entry door</span></button>
+      <button type="button" data-hadd="bay" title="Add a bay window, then drag it along the wall"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l3 6h4l3-6h4"/><path d="M3 8v-3h18v3"/></svg><span>Bay window</span></button>
+      <button type="button" data-hadd="bump" title="Add a part of the house that sticks out, then drag it and pull its front edge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5v8h8V8h5"/><path d="M3 8V5h18v3"/></svg><span>Bump-out</span></button>
+      <button type="button" data-hadd="gable" title="Add a gable rising from the back wall, then drag it along the wall"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18l8-11 8 11"/><path d="M4 18h16"/></svg><span>Gable</span></button>
+      <button type="button" data-hadd="photo" title="Read the house from a photo of its back"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.500-2h5l1.500 2"/></svg><span>Match a photo</span></button>
+    </div>
+    <div class="tgrp" data-for="build">
+      <button type="button" data-tool="select" aria-pressed="true" title="Select (V)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6.5 1.5L9 19z"/></svg><span>Select</span></button>
+      <button type="button" data-add="deck" title="Add a deck"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 9h16M4 13h16M4 17h16"/></svg><span>Deck</span></button>
+      <button type="button" data-add="porch" title="Add a porch or sunroom"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-6 9 6"/><path d="M5 10v10M19 10v10M9 20v-6h6v6M3 20h18"/></svg><span>Porch</span></button>
+      <button type="button" data-add="patio" title="Add a patio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="12" rx="1"/><path d="M3 11h18M3 15h18M9 7v4M15 11v4M9 15v4"/></svg><span>Patio</span></button>
+      <button type="button" data-add="stairs" title="Add stairs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4v-4h4v-4h4V8h4"/><path d="M4 20V4"/></svg><span>Stairs</span></button>
+      <button type="button" data-add="landing" title="Add a landing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/><path d="M12 18v3M9 21h6"/></svg><span>Landing</span></button>
+      <button type="button" data-tool="poly" aria-pressed="false" title="Draw a deck corner by corner (P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l3-1 11-11-2-2L5 17z"/><path d="M14 6l2 2"/></svg><span>Draw deck</span></button>
+      <button type="button" data-tool="addpt" aria-pressed="false" title="Add a point: click a deck's edge where it goes, then drag it (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19L10 5l11 14z"/><circle cx="15.5" cy="12" r="2.6" fill="currentColor" stroke="none"/></svg><span>Add point</span></button>
+    </div>
+    <div class="tgrp" data-for="finish" hidden>
+      <button type="button" data-ftab="deck" aria-pressed="true">Decking, railing, skirting</button>
+      <button type="button" data-ftab="porch" aria-pressed="false">Porch trim</button>
+    </div>
+    <div class="tgrp" data-for="extras" hidden>
+      <button type="button" id="b-furnish" aria-pressed="false" title="Furnish every deck, porch and patio in one click (click again to clear)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M3 12h18v5H3z"/><path d="M5 17v2M19 17v2"/></svg><span>Furnish</span></button>
+      <button type="button" id="b-lights" aria-pressed="false" title="Light the whole project in one click: post caps, stair risers, coach lights on the porch, wall cap lights and patio lights, shown at dusk (click again for none)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.800 1-2.500A6 6 0 0 0 12 3z"/></svg><span>Lights</span></button>
+      <select id="yard-add" class="yard-add" aria-label="Add a yard piece" title="Fire pit, fireplace, kitchen, retaining wall, planting, lights, furniture"><option value="">+ Yard</option><option value="firepit">Fire pit</option><option value="fireplace">Outdoor fireplace</option><option value="kitchen">Outdoor kitchen</option><option value="wall">Retaining wall</option><option value="tree">Tree</option><option value="shrub">Shrub</option><option value="bed">Planting bed</option><option value="light">Path light</option><option value="sofa">Sofa</option><option value="chair">Lounge chair</option><option value="coffee">Coffee table</option><option value="dining">Dining table</option><option value="grill">Grill</option><option value="pergola">Pergola</option></select>
+      <button type="button" id="b-catalog" title="Add anything from your catalog to the drawing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/><path d="M18 16v6M15 19h6"/></svg><span>Catalog</span></button>
+    </div>
+    <div class="tgrp" data-for="plans" hidden>
+      <div class="seg" role="group" aria-label="Plan"><button type="button" data-plan="deck" aria-pressed="true">Deck plan</button><button type="button" data-plan="roof" aria-pressed="false">Roof plan</button><button type="button" data-plan="plot" aria-pressed="false">Plot plan</button></div>
+      <button type="button" id="b-frame" aria-pressed="true" title="Show the framing: joists, beams, posts and footings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 4v16M12 4v16M16 4v16M4 15h16"/></svg><span>Framing</span></button>
+      <div class="sheetg"><select id="sheet" aria-label="Design sheet"><option value="auto">Sheet</option><option value="s11">11×17</option><option value="s24">18×24</option></select><select id="sheet-frame" aria-label="Sheets to print or export"><option value="both">Plan + framing</option><option value="plan">Plan only</option></select>
+        <button type="button" class="act-btn" id="b-photo" title="A photo-quality picture of the 3D view">Photo render</button><button type="button" class="act-btn" id="b-print">Print plan</button><button type="button" class="act-btn" id="b-svg">Export SVG</button></div>
+    </div>
+    <span hidden><button type="button" id="b-house" aria-pressed="false" title="The house: stories, split level, size, roof, siding, bay windows, bump-outs, windows, chimney"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg><span>House</span></button><button type="button" id="b-finish" aria-pressed="false" title="Decking, railing, skirting, porch trim and the house"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="9" cy="10" r="1.2"/><circle cx="14" cy="9" r="1.2"/><circle cx="15.5" cy="13.5" r="1.2"/><path d="M11 20c-1.5-2 0-4 2-4"/></svg><span>Finishes</span></button></span>
   </nav>
   <div class="hint"><span id="tip">Drag to move · drag a side to stretch · scroll or pinch to zoom · ? for shortcuts</span></div>
   <div class="main">
@@ -384,6 +421,7 @@
     ],
   };
   let sel = null;                 // selected element id
+  let STEP = 'build', hsel = null; // the toolbar's step; the window, door, bump-out or gable picked on the plan { what, ref }
   const byId = (id) => S.els.find(e => e.id === id);
 
   // ═══ From a proposal ═════════════════════════════════════════════════════
@@ -961,10 +999,19 @@
         const cx = (w.center - 0.5) * W, sg = segs.find(g => g.out > 0.5 && cx > g.x0 && cx < g.x1 && w.story <= g.st);
         const o = sg?.bay ? Math.max(0.5, Math.min(sg.out, (sg.x1 - sg.x0) / 2 - 1)) : 0;
         const z = !sg ? 0 : sg.bay && cx < sg.x0 + o ? (cx - sg.x0) / o * sg.out : sg.bay && cx > sg.x1 - o ? (sg.x1 - cx) / o * sg.out : sg.out;
-        el('line', { x1: cx - w.widthFt / 2, y1: z, x2: cx + w.widthFt / 2, y2: z, stroke: '#4a90c2', 'stroke-width': P * (w.story > 1 ? 3 : 6), 'stroke-dasharray': w.story > 1 ? `${P * 4} ${P * 3}` : 'none', 'pointer-events': 'none' });
+        const on = hsel?.ref === w;
+        el('line', { x1: cx - w.widthFt / 2, y1: z, x2: cx + w.widthFt / 2, y2: z, stroke: on ? '#e07a1f' : '#4a90c2', 'stroke-width': P * (w.story > 1 ? 3 : 6) * (on ? 1.5 : 1), 'stroke-dasharray': w.story > 1 ? `${P * 4} ${P * 3}` : 'none', 'pointer-events': 'none' });
         if (grab) el('line', { x1: cx - w.widthFt / 2, y1: z - (w.story > 1 ? P * 9 : 0), x2: cx + w.widthFt / 2, y2: z - (w.story > 1 ? P * 9 : 0), stroke: 'transparent', 'stroke-width': P * 12, 'data-hd': `win:${wi}`, style: 'cursor:ew-resize' });
       });
     }
+    if (S.house) (S.house.doors || []).forEach((d, di) => {
+      // a door on the wall: a slider as two panes, a single door with its swing
+      const W = S.house.wallWidthFt || 44, cx = (d.center - 0.5) * W, hw = d.kind === 'slider' ? 3 : 1.5, on = hsel?.ref === d, ink = on ? '#e07a1f' : '#7a4a21';
+      el('rect', { x: cx - hw, y: -0.12, width: hw * 2, height: 0.24, fill: '#ffffff', stroke: ink, 'stroke-width': P * (on ? 2.6 : 1.8), 'pointer-events': 'none' });
+      if (d.kind === 'slider') el('line', { x1: cx, y1: -0.12, x2: cx, y2: 0.12, stroke: ink, 'stroke-width': P * 1.5, 'pointer-events': 'none' });
+      else el('path', { d: `M${cx - hw} 0.12 L${cx - hw} ${0.12 + hw * 2} A${hw * 2} ${hw * 2} 0 0 0 ${cx + hw} 0.12`, fill: 'none', stroke: ink, 'stroke-width': P, 'stroke-dasharray': `${P * 3} ${P * 3}`, 'pointer-events': 'none' });
+      if (!CUSTOMER && !EXPORT) el('rect', { x: cx - hw, y: -P * 18, width: hw * 2, height: P * 22, fill: 'transparent', 'data-hd': `door:${di}`, style: 'cursor:ew-resize' });
+    });
     const ht = el('text', { x: vb.x + P * 12, y: -0.75 - P * 8, 'font-size': P * 12, fill: '#8e8c86', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'letter-spacing': P * 2 }); ht.textContent = 'EXISTING HOUSE';
     if (!CUSTOMER && PLAN === 'plot') el('rect', { x: vb.x, y: vb.z, width: vb.w, height: h, fill: '#ffffff' });   // a clean sheet for the plot plan: no grid, no wall band
     // elements, lowest first
@@ -1731,10 +1778,16 @@
       if (i === segs.length - 1 || (Number(segs[i + 1].outFt) || 0) > 0.5) segs.splice(i + 1, 0, main(Math.max(0, W - segs.reduce((a, g) => a + (Number(g.widthFt) || 0), 0))));
     }
     drag = { kind: 'house', what, i, x0: x, z0: z, snap0: JSON.stringify(H) };
+    // what was grabbed is now the picked piece of the house: its settings show on the right
+    const ref = what === 'win' ? H.windows[i] : what === 'door' ? H.doors[i] : what === 'cg' ? H.crossGables[i] : H.segments[i];
+    hsel = ref ? { what: what === 'segout' ? 'seg' : what, ref } : null; sel = null;
+    if (STEP !== 'house') { STEP = 'house'; propTab = 'house'; finishesOpen = true; $('b-finish').setAttribute('aria-pressed', 'true'); showStep(); }
+    document.body.classList.add('panel-open'); renderProps(); refreshButtons();
   }
   function moveHouse(x, z) {
     const H = S.house, o = JSON.parse(drag.snap0), W = H.wallWidthFt || 44, dx = snapV(x - drag.x0, 0.25), i = drag.i, c01 = (v) => Math.max(0, Math.min(1, v));
     if (drag.what === 'win') H.windows[i].center = c01((o.windows[i].center * W + dx) / W);
+    else if (drag.what === 'door') H.doors[i].center = c01((o.doors[i].center * W + dx) / W);
     else if (drag.what === 'cg') H.crossGables[i].center = c01((o.crossGables[i].center * W + dx) / W);
     else if (drag.what === 'segout') H.segments[i].outFt = Math.max(0.75, Math.min(20, snapV(z, 0.25)));
     else if (drag.what === 'seg') {
@@ -1933,7 +1986,7 @@
 
   function copySel() { const e = byId(sel); if (!e) return; const c = JSON.parse(JSON.stringify(e)); c.id = nextId++; if (c.pts) c.pts = c.pts.map(p => [p[0] + 2, p[1] + 2]); else { c.x += 2; c.z += 2; } S.els.push(c); sel = c.id; commit(); changed(); }
   function delSel() {
-    if (!sel) return; const e = byId(sel);
+    if (!sel) { if (hsel) delHouseSel(); return; } const e = byId(sel);
     if (e?.of != null && byId(e.of)) byId(e.of).steps = false;          // deleting a porch's steps: the porch keeps none
     S.els = S.els.filter(x => x.id !== sel && x.of !== sel); sel = null; commit(); changed();
   }
@@ -1962,6 +2015,60 @@
   $('b-frame').setAttribute('aria-pressed', String(FRAMING));
   $('b-frame').addEventListener('click', () => { FRAMING = !FRAMING; $('b-frame').setAttribute('aria-pressed', String(FRAMING)); try { localStorage.setItem('qx-editor-framing', FRAMING ? 'on' : 'off'); } catch { /* not kept */ } drawPlan(); });
   $('b-finish').addEventListener('click', () => { finishesOpen = !finishesOpen; if (finishesOpen) sel = null; $('b-finish').setAttribute('aria-pressed', String(finishesOpen)); changed(false); });
+  // ═══ Steps ══════════════════════════════════════════════════════════════
+  // House, Build, Finishes, Extras, Plans: the toolbar shows one step's tools, and the panel on
+  // the right shows what that step is about (the house; the finishes; or the piece picked).
+  function showStep() {
+    document.querySelectorAll('[data-step]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.step === STEP)));
+    document.querySelectorAll('[data-for]').forEach(g => { g.hidden = g.dataset.for !== STEP; });
+    document.querySelectorAll('[data-ftab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ftab === propTab)));
+  }
+  function setStep(st) {
+    STEP = st;
+    if (PLAN === 'plot' && st !== 'plans') document.querySelector('[data-plan="deck"]')?.click();
+    if (st !== 'house') hsel = null;
+    if (st === 'house') { propTab = 'house'; finishesOpen = true; sel = null; }
+    else if (st === 'finish') { if (propTab === 'house') propTab = 'deck'; finishesOpen = true; sel = null; }
+    else finishesOpen = false;
+    if (st !== 'build') setTool('select');
+    $('b-finish').setAttribute('aria-pressed', String(finishesOpen)); showStep(); changed(false);
+  }
+  document.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => setStep(b.dataset.step)));
+  document.querySelectorAll('[data-ftab]').forEach(b => b.addEventListener('click', () => { propTab = b.dataset.ftab; showStep(); renderProps(); }));
+  // picking a piece on the plan goes to the step that piece belongs to
+  function stepFollowsPick() { const e = byId(sel); if (!e || STEP === 'plans') return; const want = e.type === 'yard' ? 'extras' : 'build';
+    if (STEP !== want) { STEP = want; hsel = null; finishesOpen = false; $('b-finish').setAttribute('aria-pressed', 'false'); showStep(); } }
+
+  // ── House tools: one click puts it on the back wall where there is room; drag it from there ──
+  // What is on the first floor of the wall already (windows and doors), as [centre ft from the left, half width].
+  const wallSpot = (h, half, used) => { const W = h.wallWidthFt || 44, want = Math.max(half + 1, Math.min(W - half - 1, viewCentre()[0] + W / 2));
+    for (let k = 0; k < W * 4; k++) { const x = want + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.5; if (x < half + 1 || x > W - half - 1) continue; if (used.every(([c, r]) => Math.abs(c - x) >= r + half + 0.75)) return x / W; }
+    return want / W; };
+  const doorsUsed = (h) => (h.doors || []).map(d => [d.center * (h.wallWidthFt || 44), d.kind === 'slider' ? 3 : 1.5]);
+  const windowsUsed = (h) => (h.windows || []).filter(w => (w.story ?? 1) === 1).map(w => [w.center * (h.wallWidthFt || 44), (Number(w.widthFt) || 3) / 2]);
+  // The doors the drawing shows until the rep places one: a slider on each deck, a door into each porch.
+  const seedDoors = (h) => { const W = h.wallWidthFt || 44, c01 = (v) => Math.max(0.04, Math.min(0.96, v));
+    return S.els.filter(e => (e.type === 'deck' && e.pts.some(q => Math.abs(q[1]) < 0.05)) || (e.type === 'porch' && e.tie !== 'free')).map(e => {
+      const xs = polyOf(e).filter(q => Math.abs(q[1]) < 0.3).map(q => q[0]); if (!xs.length) return null;
+      return { center: c01(((Math.min(...xs) + Math.max(...xs)) / 2 + (Number(e.hdoor) || 0) + W / 2) / W), kind: e.type === 'deck' ? 'slider' : 'entry' }; }).filter(Boolean); };
+  function houseAdd(kind) {
+    if (kind === 'photo') { if (STEP !== 'house') setStep('house'); $('h-photo')?.click(); return; }
+    const h = ownHouse();
+    if (kind === 'window') { if (!(h.windows || []).length) h.windows = stockWindows(h); const w = { center: wallSpot(h, 1.5, [...doorsUsed(h), ...windowsUsed(h)]), story: 1, widthFt: 3, heightFt: 4.6 }; h.windows.push(w); hsel = { what: 'win', ref: w }; setStatus('Window added: drag it along the wall'); }
+    // a door takes the place of any first-floor window it lands on
+    else if (kind === 'slider' || kind === 'entry') { if (!(h.doors || []).length) h.doors = seedDoors(h); const W = h.wallWidthFt || 44, half = kind === 'slider' ? 3 : 1.5, d = { center: wallSpot(h, half, doorsUsed(h)), kind }; h.doors.push(d);
+      if (!(h.windows || []).length) h.windows = stockWindows(h);
+      h.windows = h.windows.filter(w => !((w.story ?? 1) === 1 && Math.abs(w.center * W - d.center * W) < half + (Number(w.widthFt) || 3) / 2 + 0.5)); hsel = { what: 'door', ref: d }; setStatus('Door added: drag it along the wall'); }
+    else if (kind === 'bay') { const g = addBay(); hsel = g ? { what: 'seg', ref: g } : null; setStatus('Bay window added: drag it along the wall'); }
+    else if (kind === 'bump') { const g = { widthFt: 10, outFt: 4, stories: 1, roof: 'shed', shape: 'box' }; addSeg(g); hsel = { what: 'seg', ref: g }; setStatus('Bump-out added: drag it, and pull its front edge'); }
+    else if (kind === 'gable') { const c = { center: Math.max(0.15, Math.min(0.85, (viewCentre()[0] + (h.wallWidthFt || 44) / 2) / (h.wallWidthFt || 44))), widthFt: 12 }; (h.crossGables = h.crossGables || []).push(c); hsel = { what: 'cg', ref: c }; setStatus('Gable added: drag it along the wall'); }
+    commit(); changed(); send3D(true);
+  }
+  document.querySelectorAll('[data-hadd]').forEach(b => b.addEventListener('click', () => houseAdd(b.dataset.hadd)));
+  function hselList(h) { return !hsel || !h ? null : hsel.what === 'win' ? h.windows : hsel.what === 'door' ? h.doors : hsel.what === 'seg' ? h.segments : h.crossGables; }
+  function hselIndex() { const l = hselList(S.house); return l ? l.indexOf(hsel.ref) : -1; }
+  function delHouseSel() { const l = hselList(S.house), i = l ? l.indexOf(hsel.ref) : -1; if (i < 0) return false; l.splice(i, 1); hsel = null; commit(); changed(); send3D(true); return true; }
+
   // The house has its own button: its settings are the House tab of the same panel.
   $('b-house').addEventListener('click', () => {
     const on = !(finishesOpen && propTab === 'house' && sel == null);
@@ -2034,7 +2141,7 @@
     if (mv && e) { ev.preventDefault(); if (e.pts) e.pts = e.pts.map(p => [p[0] + mv[0], Math.max(0, p[1] + mv[1])]); else { e.x += mv[0]; e.z += mv[1]; if (e.type === 'stairs') snapStairs(e); if (e.type === 'porch' && e.tie !== 'free') e.z = 0; if (e.z < 0) e.z = 0; } if (e.type === 'porch' && mv[0]) fitPorch(e, Math.sign(mv[0])); /* arrow keys jump past a window */ commit(); changed(); }
   });
   function refreshButtons() { $('b-furnish')?.setAttribute('aria-pressed', String(S.els.some(e => e.auto === 'furnish'))); $('b-lights')?.setAttribute('aria-pressed', String(S.build.lit === true));
-    $('b-undo').disabled = !hist.length; $('b-redo').disabled = !fut.length; ['b-copy', 'b-del', 'b-rotl', 'b-rotr'].forEach(i => { $(i).disabled = !sel; }); }
+    $('b-undo').disabled = !hist.length; $('b-redo').disabled = !fut.length; ['b-copy', 'b-rotl', 'b-rotr'].forEach(i => { $(i).disabled = !sel; }); $('b-del').disabled = !sel && !hsel; }
 
   // ── Properties of the selected element (exact numbers) ───────────────────
   // ── The customer's house, matched from a photo ───────────────────────────────
@@ -2061,6 +2168,16 @@
       ${houseMsg || h.notes ? `<span class="ro">${houseMsg || h.notes}</span>` : ''}</span>`;
     // One group per part of the house, in the order you'd describe it
     const grp = (title, inner) => `<div class="pgrp"><h4>${title}</h4>${inner}</div>`;
+    // the window, door, bump-out or gable picked on the plan: its own few settings, first
+    { const i = hselIndex(), W0 = h.wallWidthFt || 44;
+      const nf = (attr, label, v, step = 0.5) => `<label>${label}<input type="number" ${attr} step="${step}" min="0" value="${+(+v).toFixed(2)}"></label>`;
+      const sf = (attr, label, opts, v) => `<label>${label}<select ${attr}>${opts.map(([a, t]) => `<option value="${a}"${String(a) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
+      const del = `<button type="button" class="ghost-btn" id="hsel-del">Delete</button>`;
+      if (i >= 0 && hsel.what === 'win') { const w = hsel.ref; out += grp('Window', nf(`data-win="${i}:widthFt"`, 'Width (ft)', w.widthFt) + nf(`data-win="${i}:heightFt"`, 'Height (ft)', w.heightFt) + sf(`data-win="${i}:story"`, 'Floor', [[0, 'Walkout'], [1, '1st'], [2, '2nd'], [3, '3rd']], w.story ?? 1) + nf(`data-win="${i}:at"`, 'From the left (ft)', w.center * W0) + del); }
+      else if (i >= 0 && hsel.what === 'door') { const d = hsel.ref; out += grp('Door', sf(`data-door="${i}:kind"`, 'Kind', [['slider', 'Sliding glass door'], ['entry', 'Single door']], d.kind) + nf(`data-door="${i}:at"`, 'From the left (ft)', d.center * W0) + del); }
+      else if (i >= 0 && hsel.what === 'seg') { const g = hsel.ref; out += grp(g.shape === 'bay' ? 'Bay window' : 'Bump-out', nf(`data-seg="${i}:widthFt"`, 'Width (ft)', g.widthFt) + nf(`data-seg="${i}:outFt"`, 'Sticks out (ft)', g.outFt) + sf(`data-seg="${i}:shape"`, 'Shape', [['box', 'Square'], ['bay', 'Bay (45°)']], g.shape || 'box') + sf(`data-seg="${i}:stories"`, 'Stories', [[1, '1'], [2, '2'], [3, '3']], g.stories || 1) + sf(`data-seg="${i}:roof"`, 'Roof', [['main', 'Main wall'], ['shed', 'Shed'], ['gable', 'Gable'], ['hip', 'Hip']], g.roof || 'main') + del); }
+      else if (i >= 0 && hsel.what === 'cg') { const c = hsel.ref; out += grp('Gable', nf(`data-cg="${i}:widthFt"`, 'Width (ft)', c.widthFt) + nf(`data-cg="${i}:at"`, 'Centre from the left (ft)', c.center * W0) + del); }
+    }
     out += grp('Shape', sel('stories', 'Stories', [[1, '1 story'], [2, '2 story'], [3, '3 story']], h.stories || 1)
         + sel('split', 'Split level', [['', 'No'], ['left', 'Left half higher'], ['right', 'Right half higher']], h.split || '')
         + sel('walkout', 'Walkout basement', [['', 'No'], ['1', 'Yes']], h.walkout ? '1' : '')
@@ -2079,6 +2196,7 @@
       const W = h.wallWidthFt || 44, segs = h.segments || [], sum = segs.reduce((a, g) => a + (Number(g.widthFt) || 0), 0);
       const ni = (attr, v, step = 0.5) => `<input type="number" ${attr} step="${step}" min="0" value="${+(+v).toFixed(2)}">`;
       const si = (attr, opts, v) => `<select ${attr}>${opts.map(([a, t]) => `<option value="${a}"${String(a) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+      out += `<details class="hmore"><summary>Every window, bump-out and gable as a list</summary>`;
       out += `<div class="htable"><b>Bay windows and bump-outs</b><span class="ro">${sum ? `Back wall, left to right · ${fmt(sum)} of ${fmt(W)}` : 'The back wall is flat'}</span>`
         + `<div class="hgrid sec"><span>Width (ft)</span><span>Bumps out (ft)</span><span>Shape</span><span>Stories</span><span>Roof</span><span></span>`
         + segs.map((g, i) => ni(`data-seg="${i}:widthFt"`, g.widthFt) + ni(`data-seg="${i}:outFt"`, g.outFt) + si(`data-seg="${i}:shape"`, [['box', 'Square'], ['bay', 'Bay (45°)']], g.shape || 'box') + si(`data-seg="${i}:stories"`, [[1, '1'], [2, '2'], [3, '3']], g.stories || 1)
@@ -2093,6 +2211,7 @@
         + `<div class="hgrid cg"><span>Centre (ft)</span><span>Width (ft)</span><span></span>`
         + (h.crossGables || []).map((c, i) => ni(`data-cg="${i}:at"`, c.center * W) + ni(`data-cg="${i}:widthFt"`, c.widthFt) + `<button type="button" class="ghost-btn" data-cgdel="${i}">✕</button>`).join('')
         + `</div><button type="button" class="ghost-btn" id="cg-add">Add a gable</button></div>`;
+      out += `</details>`;
     }
     return out;
   }
@@ -2149,16 +2268,6 @@
     } catch (e) { houseMsg = e.message; }
     houseBusy = false; renderProps();
   }
-  function bindHouse(p) {
-    const h0 = { get segments() { return ownHouse().segments; }, set segments(v) { ownHouse().segments = v; }, get windows() { return ownHouse().windows; }, set windows(v) { ownHouse().windows = v; },
-      get crossGables() { return ownHouse().crossGables; }, set crossGables(v) { ownHouse().crossGables = v; }, get wallWidthFt() { return ownHouse().wallWidthFt; }, get stories() { return ownHouse().stories; } };
-    p.querySelectorAll('[data-seg]').forEach(inp => inp.addEventListener('change', () => {
-      const [i, k] = inp.dataset.seg.split(':'), g = h0.segments[+i]; if (!g) return;
-      if (k === 'roof' || k === 'shape') g[k] = inp.value; else { const v = parseFloat(inp.value); if (!Number.isFinite(v)) return; g[k] = k === 'stories' ? v | 0 : Math.max(0, Math.min(k === 'outFt' ? 30 : 120, v)); }
-      if (k === 'outFt' && g.outFt > 0.5 && g.roof === 'main') g.roof = 'shed';
-      commit(); changed();
-    }));
-    p.querySelectorAll('[data-segdel]').forEach(b => b.addEventListener('click', () => { h0.segments.splice(+b.dataset.segdel, 1); commit(); changed(); }));
     // A bump-out or bay goes in the middle of the widest flat stretch of the back wall
     // (drag it along the wall on the plan afterwards).
     const addSeg = (seg) => {
@@ -2177,15 +2286,27 @@
       let x0 = 0; for (const q of segs) { if (q === seg) break; x0 += Number(q.widthFt) || 0; }
       return [x0, x0 + w];                                         // where it landed, from the left end of the wall
     };
-    $('seg-add')?.addEventListener('click', () => { addSeg({ widthFt: 10, outFt: 4, stories: 1, roof: 'shed', shape: 'box' }); commit(); changed(); });
-    $('bay-add')?.addEventListener('click', () => {
-      const h = ownHouse(), W = h.wallWidthFt || 44, [a, b] = addSeg({ widthFt: 8, outFt: 2, stories: 1, roof: 'hip', shape: 'bay' });
-      // its three windows (one on each face), in place of any first-floor window it covers
+    // A bay window: the bay, and its three windows (one on each face) in place of any first-floor
+    // window it covers. → the bay's segment
+    const addBay = () => {
+      const h = ownHouse(), W = h.wallWidthFt || 44, g = { widthFt: 8, outFt: 2, stories: 1, roof: 'hip', shape: 'bay' }, [a, b] = addSeg(g);
       if (!(h.windows || []).length) h.windows = stockWindows(h);
       h.windows = h.windows.filter(w => !((w.story ?? 1) === 1 && w.center * W > a - 1.5 && w.center * W < b + 1.5));
       [[a + 1, 2], [(a + b) / 2, 3], [b - 1, 2]].forEach(([x, wd]) => h.windows.push({ center: x / W, story: 1, widthFt: wd, heightFt: 4.6 }));
+      return g;
+    };
+  function bindHouse(p) {
+    const h0 = { get segments() { return ownHouse().segments; }, set segments(v) { ownHouse().segments = v; }, get windows() { return ownHouse().windows; }, set windows(v) { ownHouse().windows = v; },
+      get crossGables() { return ownHouse().crossGables; }, set crossGables(v) { ownHouse().crossGables = v; }, get wallWidthFt() { return ownHouse().wallWidthFt; }, get stories() { return ownHouse().stories; } };
+    p.querySelectorAll('[data-seg]').forEach(inp => inp.addEventListener('change', () => {
+      const [i, k] = inp.dataset.seg.split(':'), g = h0.segments[+i]; if (!g) return;
+      if (k === 'roof' || k === 'shape') g[k] = inp.value; else { const v = parseFloat(inp.value); if (!Number.isFinite(v)) return; g[k] = k === 'stories' ? v | 0 : Math.max(0, Math.min(k === 'outFt' ? 30 : 120, v)); }
+      if (k === 'outFt' && g.outFt > 0.5 && g.roof === 'main') g.roof = 'shed';
       commit(); changed();
-    });
+    }));
+    p.querySelectorAll('[data-segdel]').forEach(b => b.addEventListener('click', () => { h0.segments.splice(+b.dataset.segdel, 1); commit(); changed(); }));
+    $('seg-add')?.addEventListener('click', () => { addSeg({ widthFt: 10, outFt: 4, stories: 1, roof: 'shed', shape: 'box' }); commit(); changed(); });
+    $('bay-add')?.addEventListener('click', () => { addBay(); commit(); changed(); });
     p.querySelectorAll('[data-win]').forEach(inp => inp.addEventListener('change', () => {
       const [i, k] = inp.dataset.win.split(':'), w = h0.windows[+i], v = parseFloat(inp.value); if (!w || !Number.isFinite(v)) return;
       if (k === 'at') w.center = Math.max(0, Math.min(1, v / (h0.wallWidthFt || 44)));
@@ -2201,6 +2322,13 @@
     $('cg-add')?.addEventListener('click', () => { (h0.crossGables = h0.crossGables || []).push({ center: 0.5, widthFt: 12 }); commit(); changed(); });
     p.querySelectorAll('[data-windel]').forEach(b => b.addEventListener('click', () => { h0.windows.splice(+b.dataset.windel, 1); commit(); changed(); }));
     $('win-add')?.addEventListener('click', () => { (h0.windows = h0.windows || []).push({ center: 0.5, story: 1, widthFt: 3, heightFt: 5 }); commit(); changed(); });
+    $('hsel-del')?.addEventListener('click', () => delHouseSel());
+    p.querySelectorAll('[data-door]').forEach(inp => inp.addEventListener('change', () => {
+      const [i, k] = inp.dataset.door.split(':'), d = ownHouse().doors?.[+i]; if (!d) return;
+      if (k === 'kind') d.kind = inp.value === 'slider' ? 'slider' : 'entry';
+      else { const v = parseFloat(inp.value); if (!Number.isFinite(v)) return; d.center = Math.max(0, Math.min(1, v / (ownHouse().wallWidthFt || 44))); }
+      commit(); changed();
+    }));
     $('h-photo')?.addEventListener('click', () => $('h-file').click());
     $('h-known')?.addEventListener('change', (ev) => { const v = parseFloat(ev.target.value); houseKnownW = v > 0 ? v : 0; if (houseKnownW && S.house) { S.house.wallWidthFt = houseKnownW; commit(); changed(); } });
     $('h-file')?.addEventListener('change', (ev) => { const f = ev.target.files?.[0]; if (f) matchHouse(f); });
@@ -2282,9 +2410,8 @@
     if (!e) {
       // Nothing selected: the finishes for everything of a kind, one tab each
       const b = S.build, line = OPTS?.lines.find(l => l.key === b.decking);
-      const tabs = [['deck', 'Deck'], ['porch', 'Porch'], ['house', 'House']];
-      h = `<div class="ptabs" role="tablist">${tabs.map(([k, t]) => `<button type="button" role="tab" aria-selected="${propTab === k}" data-ptab="${k}">${t}</button>`).join('')}</div>`
-        + `<span class="ro phint">Click a piece on the plan to edit just that piece</span>`;
+      // the step's own tools pick between these; the panel just shows the one picked
+      h = propTab === 'house' ? '' : `<span class="ro phint">For every deck and porch. Click a piece on the plan to change just that one.</span>`;
       if (!OPTS) h += '<span class="ro" style="align-self:center">Loading options…</span>';
       else if (propTab === 'deck') h += grp('Decking & railing', pick('b:decking', 'Decking', OPTS.lines.map(l => [l.key, l.label]), b.decking)
           + (line && line.colors.length > 1 ? pick('b:color', 'Color', line.colors.map(c => [c.key, c.name]), b.color) : '')
@@ -2654,6 +2781,8 @@
 
   // ═══ Glue ════════════════════════════════════════════════════════════════
   function changed(full = true) {
+    if (sel != null) hsel = null;
+    stepFollowsPick();
     S.els.forEach(syncBox); syncAttached(); drawPlan(); renderProps(); refreshButtons(); send3D();
     // Settings open beside the plan when a piece is picked (or Finishes is on). Not while
     // something is being dragged: the plan would narrow under the pointer and the drag jump.
