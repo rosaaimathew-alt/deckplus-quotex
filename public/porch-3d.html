@@ -2909,8 +2909,9 @@
   // Day, dusk and night: sky, sun (or moon), fill light, reflections and how bright the lamps are.
   const TOD = {
     day: { top: '#3f74b5', hor: '#d9e5ee', bot: '#8d9a7a', fog: '#d9e5ee', sun: 2.1, sunC: '#fff0d8', at: [-40, 70, 55], hemi: 0.35, exp: 0.92, env: 1, glow: 0, win: 0, cloud: 1, stars: 0 },
-    dusk: { top: '#28386a', hor: '#f0a878', bot: '#4d4843', fog: '#b9917c', sun: 0.75, sunC: '#ff9d66', at: [-75, 17, 30], hemi: 0.2, exp: 0.9, env: 0.32, glow: 0.8, win: 0.7, cloud: 0.75, stars: 0 },
-    night: { top: '#03060f', hor: '#101a2e', bot: '#07090c', fog: '#0b1222', sun: 0.14, sunC: '#93a9ee', at: [-30, 62, 42], hemi: 0.06, exp: 0.95, env: 0.07, glow: 1, win: 1, cloud: 0.12, stars: 1 },
+    dusk: { top: '#2c3d72', hor: '#f2ad80', bot: '#55504a', fog: '#bf9783', sun: 0.9, sunC: '#ffa672', at: [-75, 17, 30], hemi: 0.3, exp: 1.05, env: 0.4, glow: 0.8, win: 0.7, cloud: 0.8, stars: 0 },
+    // night is a bright moonlit night: the yard still reads, the lamps do the rest
+    night: { top: '#0a1430', hor: '#1c2c4e', bot: '#0d1118', fog: '#152038', sun: 0.42, sunC: '#a9bcf5', at: [-30, 62, 42], hemi: 0.2, exp: 1.3, env: 0.16, glow: 1, win: 1, cloud: 0.2, stars: 1 },
   };
   let tod = 'day', lightsOn = true, glowG = null;
   const glowLights = [], envCache = {};
@@ -2942,7 +2943,7 @@
     u.top.value.set(t.top); u.hor.value.set(t.hor); u.bot.value.set(t.bot); u.cloudK.value = t.cloud; u.stars.value = t.stars;
     scene.fog.color.set(t.fog); sun.intensity = t.sun; sun.color.set(t.sunC); hemi.intensity = t.hemi; renderer.toneMappingExposure = t.exp; scene.environment = envFor(tod);
     sun.position.set(bbox.cx + t.at[0], t.at[1], bbox.cz + t.at[2]);
-    if (glowG) { glowG.visible = on > 0; glowLights.forEach(L => { L.intensity = L.userData.power * on * 2.2; }); }
+    if (glowG) { glowG.visible = on > 0; glowLights.forEach(L => { L.intensity = L.userData.power * on * 3; }); }
     const gl = M.glass(); gl.emissive.set('#ffc98a'); gl.emissiveIntensity = t.win * 0.55;          // lit windows after dark
     M.bulb().emissiveIntensity = 0.6 + on * 2.4;
     for (let i = 0; i < 3; i++) yFlame(i).opacity = [0.9, 0.85, 0.8][i] * (tod === 'day' ? 0.85 : 1);
