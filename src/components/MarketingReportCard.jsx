@@ -24,6 +24,7 @@ async function api(method, action, body) {
 
 const RANGES = { week: 'Last week', all: 'All weeks so far' }
 const when = (iso) => new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+const day = (ymd) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 export default function MarketingReportCard() {
@@ -52,11 +53,11 @@ export default function MarketingReportCard() {
   const save = () => run('save', async () => {
     const s = await api('POST', 'settings', { to })
     setSaved(s); setTo(s.to.join(', '))
-    setNote(s.to.length ? `Saved. It goes out every Monday morning from ${s.fromEmail}.` : 'Saved. The report is off until an address is added.')
+    setNote(s.to.length ? 'Saved.' : 'Saved. The report is off until an address is added.')
   })
   const send = (target) => run(target, async () => {
     const r = await api('POST', 'send', { range, target })
-    setSaved(s => ({ ...s, to: r.to, fromEmail: r.fromEmail, lastSentAt: r.lastSentAt, lastError: r.lastError }))
+    setSaved(s => ({ ...s, to: r.to, fromEmail: r.fromEmail, nextSend: r.nextSend, lastSentAt: r.lastSentAt, lastError: r.lastError }))
     setNote(`Sent "${r.title}" to ${r.sentTo.join(', ')}: ${plural(r.stats.leads, 'lead')}, ${plural(r.stats.appointments, 'appointment')}, ${plural(r.stats.proposalsSent, 'proposal')} sent, ${plural(r.stats.sales, 'sale')}.`)
   })
 
@@ -83,7 +84,7 @@ export default function MarketingReportCard() {
           </button>
         </div>
       </label>
-      {list.length > 0 && <p className="text-xs text-gray-500 mt-2">Every Monday morning, from {saved.fromEmail}.{saved.lastSentAt ? ` Last sent ${when(saved.lastSentAt)}.` : ''}</p>}
+      {list.length > 0 && <p className="text-xs text-gray-500 mt-2">Every Monday morning, from {saved.fromEmail}.{saved.nextSend ? ` Next: ${day(saved.nextSend)}.` : ''}{saved.lastSentAt ? ` Last sent ${when(saved.lastSentAt)}.` : ''}</p>}
       {noMailbox && <p className="text-xs text-amber-700 mt-2">Connect your email above first. The report goes out from your own address.</p>}
 
       <div className="flex flex-wrap items-center gap-2 mt-4">

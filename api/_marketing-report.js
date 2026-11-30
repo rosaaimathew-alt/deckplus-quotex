@@ -21,7 +21,7 @@ import { db } from './_round-robin.js'
 import { sendMail } from './_mailer.js'
 import { verifyStaff, staffMembership } from './_auth.js'
 import { marketingStats, matchBack, marketingEmail, weekPeriod, allPeriod, weeklyDue, etStart } from '../src/lib/marketingReport.js'
-import { todayET } from '../src/lib/timeClock.js'
+import { todayET, weekStartOf, addDaysStr } from '../src/lib/timeClock.js'
 
 const KEY = 'marketing-report'
 const PAGE = 1000
@@ -143,8 +143,18 @@ export async function marketingReportProblem(sb, orgId) {
 }
 
 // ── Settings › Marketing report ──────────────────────────────────────────────
-const view = (s) => ({
-  to: s.to || [], fromEmail: s.fromEmail || '', sentFor: s.sentFor || null,
+// The day the next automatic report goes out (YYYY-MM-DD, Eastern), or null when it's off.
+function nextSend(s, now) {
+  if (!s.to?.length) return null
+  const today = todayET(now)
+  const monday = weekStartOf(today)
+  // Last week's is still owed (Monday to Wednesday): the next morning's run sends it
+  if (weeklyDue(now) && s.sentFor !== addDaysStr(monday, -7)) return addDaysStr(today, 1)
+  return addDaysStr(monday, 7)
+}
+
+const view = (s, now = new Date()) => ({
+  to: s.to || [], fromEmail: s.fromEmail || '', sentFor: s.sentFor || null, nextSend: nextSend(s, now),
   lastSentAt: s.lastSentAt || null, lastTitle: s.lastTitle || '', lastError: s.lastError || null,
 })
 
@@ -161,10 +171,11 @@ export async function marketingApi(req, res, deps = {}) {
   if (!staff || !member || !['admin', 'office'].includes(member.role)) return res.status(401).json({ error: 'Only the office can set up the marketing report.' })
 
   const sb = deps.sb || db()
+  const now = deps.now || new Date()
   const action = String(req.query.marketing)
   const s = await readSettings(sb)
 
-  if (req.method === 'GET' && action === 'settings') return res.status(200).json(view(s))
+  if (req.method === 'GET' && action === 'settings') return res.status(200).json(view(s, now))
 
   if (req.method === 'POST' && action === 'settings') {
     const raw = Array.isArray(req.body?.to) ? req.body.to : String(req.body?.to || '').split(/[\s,;]+/)
@@ -172,9 +183,12 @@ export async function marketingApi(req, res, deps = {}) {
     const bad = to.find(x => !EMAIL_RE.test(x))
     if (bad) return res.status(400).json({ error: `"${bad}" doesn't look like an email address.` })
     if (to.length > 10) return res.status(400).json({ error: 'Ten addresses at most.' })
-    // Whoever saves the addresses is who it's sent from
-    const next = await writeSettings(sb, { ...s, to, fromUserId: staff.sub, fromEmail: staff.email, orgId: member.org_id, lastError: null })
-    return res.status(200).json(view(next))
+    // Whoever saves the addresses is who it's sent from. Turning the report on
+    // never sends one by itself: the automatic ones start the following Monday
+    // (anything earlier is sent with "Send to partner now").
+    const starting = to.length && !s.to?.length ? { sentFor: weekPeriod(now).key } : {}
+    const next = await writeSettings(sb, { ...s, to, fromUserId: staff.sub, fromEmail: staff.email, orgId: member.org_id, lastError: null, ...starting })
+    return res.status(200).json(view(next, now))
   }
 
   if (req.method === 'POST' && action === 'send') {
@@ -183,14 +197,13 @@ export async function marketingApi(req, res, deps = {}) {
     const to = partner ? (s.to || []) : [staff.email]
     if (!to.length) return res.status(400).json({ error: 'Add the partner\'s email address first.' })
     try {
-      const now = deps.now || new Date()
       const report = await deliver(sb, { to, sender: { userId: staff.sub, email: staff.email }, orgId: member.org_id, range, now, mail: deps.mail })
       let saved = s
       if (partner) {
         saved = await writeSettings(sb, { ...s, orgId: s.orgId || member.org_id, lastSentAt: now.toISOString(), lastTitle: report.period.title, lastError: null,
           ...(range === 'week' ? { sentFor: report.period.key } : {}) })   // Monday's send won't repeat this week
       }
-      return res.status(200).json({ ...view(saved), ok: true, sentTo: to, title: report.period.title, sentFrom: report.sentFrom, customers: report.customers,
+      return res.status(200).json({ ...view(saved, now), ok: true, sentTo: to, title: report.period.title, sentFrom: report.sentFrom, customers: report.customers,
         stats: { leads: report.stats.leads, appointments: report.stats.appointments, proposalsSent: report.stats.proposalsSent, sales: report.stats.sales } })
     } catch (err) {
       console.error('Marketing report send:', err)
