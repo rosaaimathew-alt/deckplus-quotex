@@ -1225,6 +1225,15 @@
         t1.textContent = e.type === 'porch' ? PORCH_NAMES[e.ptype].toUpperCase() : (e.mat === 'concrete' ? 'CONCRETE PATIO' : 'PAVER PATIO');
         const t2 = el('text', { x: cx, y: cz + P * 12, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#4a4c5e', 'font-family': 'Inter, system-ui, sans-serif' }, grp);
         t2.textContent = e.type === 'porch' ? `${ROOF_NAMES[e.roof]} roof · ${TIE_NAMES[e.tie].toLowerCase()}` : [e.mat !== 'concrete' && window.QX_PAVERS ? `${QX_PAVERS.spec(e).name.replace(/ \(.*\)$/, '')} · ${QX_PAVERS.spec(e).patternName}` : '', Number(e.wallH) > 0 ? `raised ${fmt(e.wallH)} on retaining wall` : 'at grade'].filter(Boolean).join(' · ');
+        if (e.type === 'porch' && e.fireplace) {                  // the fireplace on its wall, mostly outside it
+          const wl = e.fireWall || 'front', fw = Math.min(5.5, (wl === 'front' ? e.w : e.d) - 2), z0 = e.tie === 'free' ? e.z : 0, across = wl === 'front';
+          const c = across ? [e.x, z0 + e.d + 0.55] : [e.x + (wl === 'left' ? -1 : 1) * (e.w / 2 + 0.55), z0 + e.d / 2], hw = (across ? fw : 2.6) / 2, hd = (across ? 2.6 : fw) / 2;
+          el('rect', { x: c[0] - hw, y: c[1] - hd, width: hw * 2, height: hd * 2, fill: '#d9d4c9', stroke: '#1a1c38', 'stroke-width': P * 2 }, grp);
+          const bw = across ? fw * 0.5 : 0.9, bd = across ? 0.9 : fw * 0.5, bx = across ? c[0] : c[0] + (wl === 'left' ? 1 : -1) * (hw - 0.45), bz = across ? c[1] - hd + 0.45 : c[1];
+          el('rect', { x: bx - bw / 2, y: bz - bd / 2, width: bw, height: bd, fill: '#3b3632' }, grp);
+          const ft = el('text', { x: across ? c[0] : c[0] + (wl === 'left' ? -1 : 1) * (hw + P * 4), y: across ? c[1] + hd + P * 13 : c[1] + P * 4, 'font-size': P * 11, 'text-anchor': across ? 'middle' : wl === 'left' ? 'end' : 'start', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp);
+          ft.textContent = e.fireplace === 'wood' ? 'Fireplace · wood' : 'Fireplace · gas';
+        }
         edgeLabels(pts, e);
       } else if (e.type === 'deck' || e.type === 'landing') {
         const pts = polyOf(e);
@@ -2097,7 +2106,11 @@
         , `drag the red dot on the plan to slide the ${e.ptype === 'open' ? 'steps' : 'door'}`)
         + (e.floor === 'deck' ? grp('Steps & skirting', pick('steps', 'Steps at the door', [['1', 'Yes'], ['', 'None']], e.steps === false ? '' : '1')
           + (e.steps !== false ? num('stairW', 'Step width', e.stairW || 4, 0.5, 3) + pick('landing', 'Step landing', [['none', 'None'], ['straight', 'Straight'], ['left', 'Turn left'], ['right', 'Turn right']], e.landing || 'none') : '')
-          + pick('skirt', 'Skirting', [['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']], e.skirt || 'none'), 'this porch only') : '');
+          + pick('skirt', 'Skirting', [['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']], e.skirt || 'none'), 'this porch only') : '')
+        // Wood burning is masonry built up from the ground; gas sits on the porch floor (the deck, or the slab).
+        + grp('Fireplace', pick('fireplace', 'Fireplace', [['', 'None'], ['wood', 'Wood burning'], ['gas', 'Gas']], e.fireplace || '')
+          + (e.fireplace ? pick('fireWall', 'On the', [['front', 'Front wall'], ['left', 'Left wall'], ['right', 'Right wall']], e.fireWall || 'front') + pick('fireStone', 'Stone', [['gray', 'Gray block'], ['tan', 'Tan block'], ['brick', 'Brick']], e.fireStone || 'gray') : ''),
+          e.fireplace === 'wood' ? 'masonry from the ground up, chimney above the roof' : e.fireplace === 'gas' ? (e.floor === 'deck' ? 'sits on the deck floor' : 'sits on the slab') : '');
     } else if (e.type === 'patio') {
       h = `<b>Patio</b>${pick('mat', 'Surface', [['pavers', 'Pavers'], ['concrete', 'Concrete 4″']], e.mat)}${e.mat !== 'concrete' && window.QX_PAVERS ? (() => { const sp = QX_PAVERS.spec(e), c = QX_PAVERS.collection(sp.paver);
         return pick('paver', 'Pavers', QX_PAVERS.COLLECTIONS.map(x => [x.key, x.name]), sp.paver) + pick('pattern', 'Pattern', c.patterns, sp.pattern) + pick('pcolor', 'Color', c.colors.map(k => [k, k]), sp.color); })() : ''}${e.pts ? num('dw', 'Width', e.w, 0.5, 3) + num('dd', 'Depth', e.d, 0.5, 3) + `<label>Size<span class="ro">${Math.round(Math.abs(e.pts.reduce((a, q, i) => { const r = e.pts[(i + 1) % e.pts.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0) / 2))} SF · ${e.pts.length} corners</span></label>` : num('w', 'Width', e.w, 1, 4) + num('d', 'Depth', e.d, 1, 4)}${num('wallH', 'Retaining wall height', e.wallH, 0.5, 0)}${Number(e.wallH) > 0 ? num('wallLen', 'Wall length (0 = all edges)', e.wallLen, 1, 0) + pick('steps', 'Block steps', [['1', 'Yes'], ['', 'None']], e.steps === false ? '' : '1') : ''}`;
@@ -2151,6 +2164,11 @@
           if (k === 'tie') { if (v === 'free') { if (e.roof === 'shed' || e.roof === 'hip') e.roof = 'gable'; e.z = Math.max(e.z || 0, 6); e.enclose = 'front2'; } else e.z = 0; }
           if (k === 'ptype') e.gableEnd = null;
           if (k === 'doorWall' || k === 'enclose' || k === 'cornerSide' || k === 'ptype') e.doorPos = null;
+          // the fireplace and the door never share a wall: whichever was just set stays, the other moves
+          if (k === 'fireplace' && v && !e.fireWall) e.fireWall = (e.doorWall || 'front') === 'front' ? 'left' : 'front';
+          if (['fireplace', 'fireWall', 'doorWall'].includes(k) && e.fireplace && (e.doorWall || 'front') === (e.fireWall || 'front')) {
+            if (k === 'doorWall') e.fireWall = v === 'front' ? 'left' : 'front'; else { e.doorWall = e.fireWall === 'front' ? 'right' : 'front'; e.doorPos = null; }
+          }
         }
       }
       commit(); changed();
@@ -2237,7 +2255,7 @@
       stairs.push({ x: e.x, z: e.z, rot: e.rot, w: e.w, top: i.top, bottom: i.bottom, n: i.n, rise: i.rise, foot: !!i.foot, boxed: !!e.boxed }); });
     const sections = [];
     S.els.forEach(e => {
-      if (e.type === 'porch') sections.push({ id: e.id, kind: 'porch', x: e.x, z: e.tie === 'free' ? e.z : 0, w: e.w, d: e.d, type: e.ptype, tie: e.tie, roof: e.roof, floor: e.floor, wallH: e.wallH, enclose: e.enclose, cornerSide: e.cornerSide, sideGable: e.sideGable, gableEnd: e.gableEnd, pitch: Number(e.pitch) > 0 ? Number(e.pitch) : null, skirt: e.skirt || 'none', doorWall: e.doorWall || 'front', doorPos: e.doorPos ?? null, stairW: e.stairW || 4, landing: e.landing || 'none', steps: e.steps !== false, stairBox: S.els.find(x => x.of === e.id)?.boxed ? 'boxed' : 'open' });
+      if (e.type === 'porch') sections.push({ id: e.id, kind: 'porch', fireplace: e.fireplace || '', fireWall: e.fireWall || 'front', fireStone: e.fireStone || 'gray', x: e.x, z: e.tie === 'free' ? e.z : 0, w: e.w, d: e.d, type: e.ptype, tie: e.tie, roof: e.roof, floor: e.floor, wallH: e.wallH, enclose: e.enclose, cornerSide: e.cornerSide, sideGable: e.sideGable, gableEnd: e.gableEnd, pitch: Number(e.pitch) > 0 ? Number(e.pitch) : null, skirt: e.skirt || 'none', doorWall: e.doorWall || 'front', doorPos: e.doorPos ?? null, stairW: e.stairW || 4, landing: e.landing || 'none', steps: e.steps !== false, stairBox: S.els.find(x => x.of === e.id)?.boxed ? 'boxed' : 'open' });
       if (e.type === 'patio') sections.push({ id: e.id, kind: 'patio', x: e.x, z: e.z, w: e.w, d: e.d, pts: e.pts || null, paver: e.paver || null, pattern: e.pattern || null, pcolor: e.pcolor || null, mat: e.mat, wallH: Number(e.wallH) || 0, wallLen: Number(e.wallLen) || 0, steps: e.steps !== false });
     });
     const porchOnDeck = S.els.find(e => e.type === 'porch' && e.floor === 'deck');
