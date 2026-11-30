@@ -2899,7 +2899,9 @@
   //    trees, shrubs, planting beds and path lights. For the picture; never priced. ───────────
   // Each is built in its own group at (x, z) turned by rot: +z is its front, x runs across it.
   const GLOW = [];                                   // where light comes from after dark: { x, y, z, color, reach, power, halo, pool, floor }
-  const hasLight = (k) => S.lights === 'both' || S.lights === k;
+  // Deck lights are there unless turned off: post caps and stair lights come on by themselves at
+  // Dusk and Night, so the customer sees what lighting would add without anyone placing it.
+  const hasLight = (k) => S.lights !== 'none' && (!S.lights || S.lights === 'both' || S.lights === k);
   // A light at (x, y, z) of the group being built, recorded where it ends up in the yard.
   function glowAt(x, y, z, o) {
     G.updateWorldMatrix(true, false);
@@ -3519,6 +3521,11 @@ ${CHECK} No split screen and no text.`;
         if (x.kind === 'patio') { const pw = patioWall(x); if (pw?.steps) att.push({ id: x.id, x: x.x, z: patioFrontZ(x), rot: 0, w: STAIR_W + 1, n: pw.steps + 1, run: pw.run }); }
       });
       window.parent.postMessage({ type: 'qx-attached', list: att, doors, windows: HOUSE_WIN.slice() }, '*');
+    });
+    // The editor asks for what a photo render needs: the view as it is now, and the parts list.
+    window.addEventListener('message', (ev) => {
+      if (ev.source !== window.parent || ev.data?.type !== 'qx-render-request') return;
+      window.parent.postMessage({ type: 'qx-render-data', image: snapshot(1400), prompt: promptText() }, '*');
     });
     // The editor asks for the floor plan on the design sheet (to print or export).
     window.addEventListener('message', (ev) => {
