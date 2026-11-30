@@ -2879,14 +2879,15 @@
     // No railing along a side that runs against a porch: an enclosed porch's wall (and its
     // door) is there, and so is an open porch whose floor is level with this one or higher.
     // An open porch lower than the deck is a drop, so that side keeps its railing.
+    // The same along any wall of the house: a wing, a bump-out or a bay beside the deck. A
+    // railing a few inches off a wall guards nothing (within 9″ counts as against it).
+    let houseWalls = null; try { const hh = S.house || stockHouse(); houseWalls = hh.outline?.length >= 3 ? hh.outline : outlineFromSpec(hh); } catch (err) { houseWalls = null; }
     const porchCuts = (a, b, self) => {
       const cuts = [], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, nx = -uz, nz = ux;
-      S.els.forEach(o => {
-        if (o.type !== 'porch' || (o.ptype === 'open' && elH(o) < self.h - 0.05)) return;
-        const P = polyOf(o);
-        for (let t = .25; t < L; t += .5) { const x = a[0] + ux * t, z = a[1] + uz * t;
-          if (inPoly(x + nx * .4, z + nz * .4, P) || inPoly(x - nx * .4, z - nz * .4, P)) cuts.push([t - .25, t + .25]); }
-      });
+      const along = (P) => { for (let t = .25; t < L; t += .5) { const x = a[0] + ux * t, z = a[1] + uz * t;
+        if (inPoly(x + nx * .75, z + nz * .75, P) || inPoly(x - nx * .75, z - nz * .75, P)) cuts.push([t - .25, t + .25]); } };
+      S.els.forEach(o => { if (o.type === 'porch' && !(o.ptype === 'open' && elH(o) < self.h - 0.05)) along(polyOf(o)); });
+      if (houseWalls?.length >= 3) along(houseWalls);
       return cuts;
     };
     S.els.filter(e => e.type === 'deck' || e.type === 'landing').forEach(e => {

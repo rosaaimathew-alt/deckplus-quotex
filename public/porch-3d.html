@@ -548,6 +548,9 @@
     }
     return out.filter(([a, b]) => b - a > 0.5);
   }
+  // The same stretches measured the way a porch's walls and doors are: across from its middle
+  // (front), or out from its back (sides).
+  function coveredOn(s, edge) { const k = edge === 'front' ? s.x : rect(s).z0; return covered(s, edge).map(([a, b]) => [a - k, b - k]); }
   function subtract(a, b, cuts) {
     let parts = [[a, b]];
     cuts.forEach(([c, d]) => { parts = parts.flatMap(([p, q]) => (d <= p || c >= q) ? [[p, q]] : [[p, Math.max(p, c)], [Math.min(q, d), q]]); });
@@ -582,17 +585,18 @@
   // Doors (local coords) and where the stairs land. The editor can remove the steps (s.steps === false).
   function porchDoors(s) { const d = porchDoors0(s); if (s.steps === false && d) d.stairs = null; return d; }
   function porchDoors0(s) {
-    const g = porchGeom(s), cvF = covered(s, 'front'), cvL = covered(s, 'left'), cvR = covered(s, 'right'), mid = ([a, b]) => (a + b) / 2;
+    const g = porchGeom(s), cvF = coveredOn(s, 'front'), cvL = coveredOn(s, 'left'), cvR = coveredOn(s, 'right'), mid = ([a, b]) => (a + b) / 2;
     const dpos = s.doorPos != null && s.doorPos !== '' && Number.isFinite(+s.doorPos) ? +s.doorPos : null;
     const clampD = (wall, v) => wall === 'front' ? Math.min(s.w / 2 - Math.max(2, sw(s) / 2 + 0.6), Math.max(-s.w / 2 + Math.max(2, sw(s) / 2 + 0.6), v)) : Math.min(s.d - 2.2, Math.max(sideStart(s, wall) + 2.2, v));
     if (s.type === 'open') return { front: [], left: [], right: [], stairs: g.onDeck && !cvF.length ? { edge: 'front', c: dpos != null ? clampD('front', dpos) : 0 } : null };
     const dw = ['front', 'left', 'right'].includes(s.doorWall) ? s.doorWall : null;
-    if (dw && (dw !== 'front' || dpos != null) && (dw === 'front' || !isHouseSide(s, dw))) {
+    // One door, on the wall the settings name and nowhere else. (A deck beside the porch used to
+    // get a second door of its own on that side, which nobody had asked for.)
+    if (dw && (dw === 'front' || !isHouseSide(s, dw))) {
       const cv = { front: cvF, left: cvL, right: cvR }[dw];
       const pos = clampD(dw, dpos != null ? dpos : dw === 'front' ? 0 : cv.length ? mid(cv[0]) : s.d - Math.max(3.5, sw(s) / 2 + 1));
       const ontoDeck = cv.some(([a, b]) => pos > a + 0.8 && pos < b - 0.8);   // the door opens onto a joined deck: no steps
-      const others = (k) => isHouseSide(s, k) || k === dw ? [] : (k === 'left' ? cvL : cvR).map(mid);
-      return { front: dw === 'front' ? [pos] : [], left: dw === 'left' ? [pos, ...cvL.map(mid).filter(v => Math.abs(v - pos) > 3)] : others('left'), right: dw === 'right' ? [pos, ...cvR.map(mid).filter(v => Math.abs(v - pos) > 3)] : others('right'),
+      return { front: dw === 'front' ? [pos] : [], left: dw === 'left' ? [pos] : [], right: dw === 'right' ? [pos] : [],
         stairs: g.onDeck && !ontoDeck ? { edge: dw, c: pos } : null };
     }
     if (s.type === 'sunroom') {
@@ -602,7 +606,10 @@
       const z = cv.length ? Math.min(Math.max(mid(cv[0]), 2.2), s.d - 3.6) : 2.2;
       return { front: [], left: side === 'left' ? [z] : [], right: side === 'right' ? [z] : [], stairs: g.onDeck && !cv.length ? { edge: side, c: z } : null };
     }
-    return { front: cvF.length ? [] : [0], left: isHouseSide(s, 'left') ? [] : cvL.map(mid), right: isHouseSide(s, 'right') ? [] : cvR.map(mid), stairs: g.onDeck && !cvF.length ? { edge: 'front', c: 0 } : null };
+    // No wall named: onto the deck beside it when there is one (one door), else the front.
+    const sd = ['left', 'right'].find(k => !isHouseSide(s, k) && (k === 'left' ? cvL : cvR).length);
+    if (sd) { const z = mid((sd === 'left' ? cvL : cvR)[0]); return { front: [], left: sd === 'left' ? [z] : [], right: sd === 'right' ? [z] : [], stairs: null }; }
+    return { front: [0], left: [], right: [], stairs: g.onDeck && !cvF.some(([a, b]) => 0 > a + 0.8 && 0 < b - 0.8) ? { edge: 'front', c: 0 } : null };
   }
   // Columns and openings on one Eze-Breeze / ScreenEze wall from a to b (ft).
   function ezeWall(a, b, doorCenters) {
@@ -2448,6 +2455,8 @@
         const eze = s.type === 'ezebreeze', infill = eze ? M.ezeGlass() : M.screen();
         walls.forEach(([k, axis, fixed, n, topAt]) => {
           const put = putter(axis, fixed, n), P3 = (u, y) => axis === 'x' ? [u, y, fixed] : [fixed, y, u];
+          // where a deck at the same height stands against this wall there is no drop: no railing inside it there
+          const level = ['front', 'left', 'right'].includes(k) ? coveredOn(s, k) : [];
           pl.walls[k].open.forEach(o => {
             const a = Math.max(o.a, axis === 'z' ? (free ? col : 0.02) : -1e9), b = o.b, mid = (a + b) / 2, len = b - a;
             const ta = topAt(a), tb = topAt(b), yTop = Math.min(ta, tb);
@@ -2479,7 +2488,7 @@
               for (let i = 1; i < 4; i++) put(mid, fy + 0.28 + vh * i, len - 0.1, 0.05, 0.05, 0.05, t);
               if (len > 2.2) put(mid, (fy + winTop) / 2, 0.05, winTop - fy - 0.3, 0.05, 0.05, t);
             } else put(mid, fy + 3, len, 0.14, 0, 0.14, t);                    // ScreenEze chair rail
-            if (onDeck) {                                                    // the railing inside the wall: the railing chosen for the job
+            if (onDeck && !level.some(([c0, c1]) => mid > c0 - 0.1 && mid < c1 + 0.1)) {     // the railing inside the wall: the railing chosen for the job
               const off = -0.32;
               axis === 'x' ? railRun(a, fixed + n * off, b, fixed + n * off, fy, fy, { postA: false, postB: false, H: 2.9 })
                            : railRun(fixed + n * off, a, fixed + n * off, b, fy, fy, { postA: false, postB: false, H: 2.9 });
