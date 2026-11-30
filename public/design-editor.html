@@ -242,7 +242,7 @@
     </div>
     <div class="tgrp">
       <button type="button" id="b-frame" aria-pressed="true" title="Show the framing: joists, beams, posts and footings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 4v16M12 4v16M16 4v16M4 15h16"/></svg><span>Framing</span></button>
-      <div class="seg" role="group" aria-label="Plan"><button type="button" data-plan="deck" aria-pressed="true">Deck plan</button><button type="button" data-plan="roof" aria-pressed="false">Roof plan</button></div>
+      <div class="seg" role="group" aria-label="Plan"><button type="button" data-plan="deck" aria-pressed="true">Deck plan</button><button type="button" data-plan="roof" aria-pressed="false">Roof plan</button><button type="button" data-plan="plot" aria-pressed="false">Plot plan</button></div>
       <button type="button" id="b-finish" aria-pressed="false" title="Decking, railing, skirting, porch trim and the house"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="9" cy="10" r="1.2"/><circle cx="14" cy="9" r="1.2"/><circle cx="15.5" cy="13.5" r="1.2"/><path d="M11 20c-1.5-2 0-4 2-4"/></svg><span>Finishes</span></button>
     </div>
     <div class="spacer"></div>
@@ -856,11 +856,11 @@
 
   // ═══ History ═════════════════════════════════════════════════════════════
   const hist = [], fut = [];
-  const snap = () => JSON.stringify({ v: 2, els: S.els, color: S.color, build: S.build, nextId, house: S.house || null, share: S.share !== false });
+  const snap = () => JSON.stringify({ v: 2, els: S.els, color: S.color, build: S.build, nextId, house: S.house || null, lot: S.lot || null, share: S.share !== false });
   let lastSaved = snap();
   let onChange = () => {};        // set once the saved design has loaded (see Save to the proposal)
   function commit() { const now = snap(); if (now === lastSaved) return; hist.push(lastSaved); if (hist.length > 100) hist.shift(); fut.length = 0; lastSaved = now; refreshButtons(); onChange(); publish(); }
-  function restore(json) { const o = JSON.parse(json); S.els = o.els; S.color = o.color; S.house = o.house || null; S.share = o.share !== false; if ($('b-share')) $('b-share').checked = S.share; if (typeof shareNote === 'function') shareNote(); S.build = { ...BUILD_DEF, ...(o.build || legacyBuild(o.color)) }; nextId = o.nextId; lastSaved = json; if (!byId(sel)) sel = null; changed(); }
+  function restore(json) { const o = JSON.parse(json); S.els = o.els; S.color = o.color; S.house = o.house || null; S.lot = o.lot || null; S.share = o.share !== false; if ($('b-share')) $('b-share').checked = S.share; if (typeof shareNote === 'function') shareNote(); S.build = { ...BUILD_DEF, ...(o.build || legacyBuild(o.color)) }; nextId = o.nextId; lastSaved = json; if (!byId(sel)) sel = null; changed(); }
   function undo() { if (!hist.length) return; fut.push(snap()); restore(hist.pop()); refreshButtons(); onChange(); publish(); }
   function redo() { if (!fut.length) return; hist.push(snap()); restore(fut.pop()); refreshButtons(); onChange(); publish(); }
   // To the builder that opened this drawing: its measurements, a moment after each change.
@@ -941,12 +941,13 @@
       });
     }
     const ht = el('text', { x: vb.x + P * 12, y: -0.75 - P * 8, 'font-size': P * 12, fill: '#8e8c86', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'letter-spacing': P * 2 }); ht.textContent = 'EXISTING HOUSE';
+    if (!CUSTOMER && PLAN === 'plot') el('rect', { x: vb.x, y: vb.z, width: vb.w, height: h, fill: '#ffffff' });   // a clean sheet for the plot plan: no grid, no wall band
     // elements, lowest first
     // ── Framing on the plan (a preview by Deck Plus's usual practice until the state code
     // tables are in): joists 16″ o.c. out from the house, the ledger, drop beams with posts
     // no more than 8′ apart on numbered footings, mid-span blocking, and the spans.
-    const ROOF = !CUSTOMER && PLAN === 'roof';
-    const FRAME = !CUSTOMER && FRAMING && !ROOF;
+    const ROOF = !CUSTOMER && PLAN === 'roof', PLOT = !CUSTOMER && PLAN === 'plot';
+    const FRAME = !CUSTOMER && FRAMING && !ROOF && !PLOT;
     document.body.classList.toggle('roof-plan', ROOF);
     // ── Roof plan of a porch: the roof with its overhang, ridge and hips, rafters 16″ o.c.,
     // the pitch, the header on the columns, the columns, and the ledger or roof tie-in.
@@ -1315,6 +1316,31 @@
       $('keyc-t').addEventListener('click', () => setKey(!kc.classList.contains('open')));
     }
     const defs = el('defs', {}); const m = el('marker', { id: 'arrow', viewBox: '0 0 6 6', refX: 5, refY: 3, markerWidth: 6, markerHeight: 6, orient: 'auto' }, defs); el('path', { d: 'M0 0L6 3L0 6Z', fill: '#1a1c38' }, m);
+    // ── Plot plan: the lot, the house, the new work and how far it is from each property line ──
+    if (PLOT) {
+      const L = lotOf(), HW = S.house?.wallWidthFt || 44, HD = Number(S.house?.depthFt) || 28, x0 = -HW / 2 - L.left, x1 = x0 + L.w, z1 = L.rear, z0 = z1 - L.d, g = el('g', { 'pointer-events': 'none' }), ink = '#111827', f = 'Inter, system-ui, sans-serif';
+      const txt = (x, z, t, o = {}) => { const n = el('text', { x, y: z, 'font-size': P * (o.size || 12), 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: o.fill || ink, 'font-family': f, 'font-weight': o.bold ? 700 : 600, stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', 'stroke-linejoin': 'round', ...(o.rot ? { transform: `rotate(${o.rot} ${x} ${z})` } : {}) }, g); n.textContent = t; return n; };
+      el('rect', { x: -HW / 2, y: -HD, width: HW, height: HD, fill: 'rgba(107,114,128,.20)', stroke: ink, 'stroke-width': P * 2 }, g); txt(0, -HD / 2, 'Existing home', { size: 14, bold: true });
+      el('rect', { x: x0, y: z0, width: L.w, height: L.d, fill: 'none', stroke: ink, 'stroke-width': P * 2.6, 'stroke-dasharray': `${P * 12} ${P * 4} ${P * 2} ${P * 4}` }, g);
+      txt((x0 + x1) / 2, z1 + P * 12, fmt(L.w), { size: 13 }); txt((x0 + x1) / 2, z0 - P * 12, fmt(L.w), { size: 13 });
+      txt(x0 - P * 12, (z0 + z1) / 2, fmt(L.d), { size: 13, rot: -90 }); txt(x1 + P * 12, (z0 + z1) / 2, fmt(L.d), { size: 13, rot: 90 });
+      txt((x0 + x1) / 2, z0 - P * 34, (L.street || 'Street').toUpperCase(), { size: 11, fill: '#6b7280' });
+      // the new work (everything but yard pieces), measured to the side and rear lines
+      const pts = S.els.filter(e => e.type !== 'yard').flatMap(polyOf);
+      if (pts.length) {
+        const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]), wx0 = Math.min(...xs), wx1 = Math.max(...xs), wz0 = Math.max(0, Math.min(...zs)), wz1 = Math.max(...zs), zm = (wz0 + wz1) / 2, xm = (wx0 + wx1) / 2;
+        const dim = (ax, az, bx, bz) => { const len = Math.hypot(bx - ax, bz - az); if (len < 0.5) return; const ux = (bx - ax) / len, uz = (bz - az) / len, t = P * 4;
+          el('line', { x1: ax, y1: az, x2: bx, y2: bz, stroke: '#b45309', 'stroke-width': P * 1.4 }, g);
+          [[ax, az], [bx, bz]].forEach(([x, z]) => el('line', { x1: x - uz * t, y1: z + ux * t, x2: x + uz * t, y2: z - ux * t, stroke: '#b45309', 'stroke-width': P * 1.6 }, g));
+          txt((ax + bx) / 2, (az + bz) / 2, fmt(len), { size: 12.5, bold: true, fill: '#92400e', rot: Math.abs(ux) > 0.5 ? 0 : -90 }); };
+        dim(x0, zm, wx0, zm); dim(wx1, zm, x1, zm); dim(xm, wz1, xm, z1);
+      }
+      // north arrow
+      { const cx = x1 - Math.min(9, L.w * 0.12), cz = z0 + Math.min(9, L.w * 0.12), r = Math.min(5, L.w * 0.07), a = rad(L.north || 0), nx = Math.sin(a), nz = -Math.cos(a);
+        el('circle', { cx, cy: cz, r, fill: '#fff', stroke: ink, 'stroke-width': P * 1.6 }, g);
+        el('polygon', { points: ptsAttr([[cx + nx * r * 0.8, cz + nz * r * 0.8], [cx - nz * r * 0.3 - nx * r * 0.45, cz + nx * r * 0.3 - nz * r * 0.45], [cx - nx * r * 0.15, cz - nz * r * 0.15], [cx + nz * r * 0.3 - nx * r * 0.45, cz - nx * r * 0.3 - nz * r * 0.45]]), fill: ink }, g);
+        txt(cx + nx * (r + P * 10), cz + nz * (r + P * 10), 'N', { size: 12, bold: true }); }
+    }
     // selection handles
     const e = EXPORT ? null : byId(sel);
     if (e) {
@@ -1768,10 +1794,12 @@
   let FRAMING = true, finishesOpen = false, PLAN = 'deck';
   // Deck plan (floor framing) or Roof plan (porch roofs over the faded decks)
   document.querySelectorAll('[data-plan]').forEach(b => b.addEventListener('click', () => {
-    PLAN = b.dataset.plan;
+    const was = PLAN; PLAN = b.dataset.plan;
     document.querySelectorAll('[data-plan]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.plan === PLAN)));
     if (PLAN === 'roof') { $('tip').textContent = 'Roof plan: each porch roof with its overhang, ridge and hips, rafters, pitch, header and columns. Pick a porch to change its roof.'; drawPlan(); }
+    else if (PLAN === 'plot') { lotOf(); sel = null; finishesOpen = false; $('b-finish').setAttribute('aria-pressed', 'false'); $('tip').textContent = 'Plot plan: enter the lot on the right. Distances run from the new work to the side and rear property lines.'; changed(false); requestAnimationFrame(fitLot); return; }
     else setTool(tool);
+    if (was === 'plot' && fitted) requestAnimationFrame(fitPlan);          // back from the lot to the drawing
   }));
   try { FRAMING = localStorage.getItem('qx-editor-framing') !== 'off'; } catch { FRAMING = true; }
   $('b-frame').setAttribute('aria-pressed', String(FRAMING));
@@ -2069,6 +2097,19 @@
     // Options are grouped under headings so porch, deck and house settings never mix.
     const grp = (title, inner, note = '') => inner ? `<div class="pgrp"><h4>${title}${note ? `<span>${note}</span>` : ''}</h4>${inner}</div>` : '';
     let h = '';
+    if (!e && PLAN === 'plot') {
+      const L = lotOf(), li = (k, label, v, step = 1) => `<label>${label}<input type="number" data-lot="${k}" step="${step}" value="${+(+v).toFixed(2)}"></label>`;
+      p.innerHTML = `<b class="ptitle">Plot plan</b>` + grp('Lot', li('w', 'Lot width (ft)', L.w) + li('d', 'Lot depth (ft)', L.d))
+        + grp('House on the lot', li('left', 'Left line to house (ft)', L.left, 0.5) + li('rear', 'House back wall to rear line (ft)', L.rear, 0.5))
+        + grp('Sheet', li('north', 'North (° from up)', L.north || 0, 15) + `<label>Street<input type="text" data-lot="street" value="${String(L.street || '').replace(/"/g, '&quot;')}" placeholder="Street name"></label>`
+          + `<button type="button" class="ghost-btn" id="lot-print">Print plot plan</button>`, 'entered by hand, not a survey');
+      p.hidden = false;
+      p.querySelectorAll('[data-lot]').forEach(inp => inp.addEventListener('change', () => { const k = inp.dataset.lot, L2 = lotOf();
+        if (k === 'street') L2.street = inp.value.slice(0, 60); else { const v = parseFloat(inp.value); if (!Number.isFinite(v)) return; L2[k] = k === 'north' ? ((v % 360) + 360) % 360 : Math.max(k === 'w' || k === 'd' ? 20 : 0, Math.min(2000, v)); }
+        commit(); changed(false); fitLot(); }));
+      $('lot-print').addEventListener('click', printPlot);
+      return;
+    }
     if (!e) {
       // Nothing selected: the finishes for everything of a kind, one tab each
       const b = S.build, line = OPTS?.lines.find(l => l.key === b.decking);
@@ -2381,9 +2422,26 @@
     S.els.forEach(syncBox); syncAttached(); drawPlan(); renderProps(); refreshButtons(); send3D();
     // Settings open beside the plan when a piece is picked (or Finishes is on). Not while
     // something is being dragged: the plan would narrow under the pointer and the drag jump.
-    if (!drag) document.body.classList.toggle('panel-open', !CUSTOMER && (sel != null || finishesOpen));
+    if (!drag) document.body.classList.toggle('panel-open', !CUSTOMER && (sel != null || finishesOpen || PLAN === 'plot'));
     const nd = S.els.filter(e => e.type === 'deck').length, np = S.els.filter(e => e.type === 'porch').length, c = $('count');
     if (c) c.textContent = [nd && `${nd} deck${nd > 1 ? 's' : ''}`, np && `${np} porch${np > 1 ? 'es' : ''}`].filter(Boolean).join(' · ');
+  }
+  // The lot for the plot plan, entered by hand: its width and depth, how far the house's left
+  // wall is from the left property line, and its back wall from the rear line. north: degrees
+  // clockwise from straight up the page (toward the street).
+  const lotOf = () => S.lot || (S.lot = { w: 80, d: 140, left: 18, rear: 45, north: 0, street: '' });
+  function fitLot() {
+    const r = svg.getBoundingClientRect(); if (!r.width || !r.height) return;
+    const L = lotOf(), HW = S.house?.wallWidthFt || 44, x0 = -HW / 2 - L.left, z1 = L.rear, asp = r.height / r.width, m = 14, w = Math.max(L.w + 2 * m, (L.d + 2 * m) / asp);
+    fitted = true; planW = r.width; vb = { x: x0 + L.w / 2 - w / 2, z: z1 - L.d / 2 - (w * asp) / 2, w }; drawPlan();
+  }
+  function printPlot() {                                     // the plot plan as drawn, on one landscape letter page
+    const keep = { vb: { ...vb }, sel }; sel = null; fitLot();
+    const w = window.open('', '_blank'); const svgText = svg.outerHTML; Object.assign(vb, keep.vb); sel = keep.sel; drawPlan();
+    if (!w) return;
+    const who = [DESIGN?.client, DESIGN?.address].filter(Boolean).join(' · ');
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Plot plan</title><style>@page{size:11in 8.5in;margin:.4in}html,body{margin:0;font:12px Helvetica,Arial,sans-serif}h1{font-size:16px;margin:0 0 2px}p{margin:0 0 6px;color:#444}svg{display:block;width:100%;height:6.6in}small{color:#666}</style></head><body><h1>Plot plan</h1><p>${who || '&nbsp;'}</p>${svgText}<small>Lot lines and distances as entered by the contractor; not a survey.</small></body></html>`);
+    w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 300);
   }
   let fitted = false, planW = 0;
   // Not fitted yet (the plan had no size when the page opened, e.g. inside the customer's proposal): fit it now it has one.
@@ -2403,6 +2461,7 @@
   }).observe(svg);
   // Zoom the plan to the whole project (plus a strip of the house)
   function fitPlan() {
+    if (PLAN === 'plot' && !CUSTOMER) return fitLot();
     // no size yet (0 tall or wide): wait for the ResizeObserver above, or the zoom would be infinite
     const r = svg.getBoundingClientRect(), all = S.els.flatMap(polyOf); if (!all.length || !r.width || !r.height) return;
     fitted = true; planW = r.width;
@@ -2411,7 +2470,7 @@
     const w = Math.max(x1 - x0, (z1 - z0) / asp, 20); vb = { x: (x0 + x1) / 2 - w / 2, z: z0 - ((w * asp) - (z1 - z0)) / 2 * 0.55, w }; drawPlan();
   }
   $('b-fit').addEventListener('click', fitPlan);
-  if (!CUSTOMER && LINKED) { S.els = LINKED.els; if (LINKED.color) S.color = LINKED.color; S.build = { ...BUILD_DEF, ...(LINKED.build || {}) }; S.house = LINKED.house || null; nextId = LINKED.nextId || S.els.length + 1; lastSaved = snap(); }
+  if (!CUSTOMER && LINKED) { S.els = LINKED.els; if (LINKED.color) S.color = LINKED.color; S.build = { ...BUILD_DEF, ...(LINKED.build || {}) }; S.house = LINKED.house || null; S.lot = LINKED.lot || null; nextId = LINKED.nextId || S.els.length + 1; lastSaved = snap(); }
   if (CUSTOMER && SENT && Array.isArray(SENT.els) && SENT.els.length) { S.els = SENT.els; if (SENT.color) S.color = SENT.color; S.build = { ...BUILD_DEF, ...(SENT.build || {}) }; S.house = SENT.house || null; if (!SENT.build && SENT.color) S.pendingLegacy = SENT.color; nextId = SENT.nextId || SENT.els.length + 1; lastSaved = snap(); }
   init3D(); frame3D(); sel = DESIGN || CUSTOMER ? null : 3; changed(); refreshButtons(); requestAnimationFrame(fitPlan);
   if (EMPTY_NOTE && !CUSTOMER) $('tip').textContent = EMPTY_NOTE;
