@@ -2419,7 +2419,8 @@
           + pick('b:infill', 'Balusters / infill', [['', 'Standard for this railing'], ['black', 'Black balusters'], ['bronze', 'Bronze balusters'], ['cable', 'Cable'], ['rod', 'Iron rod']], b.infill || ''), 'all decks, stairs and landings')
         + grp('Skirting', pick('b:skirt', 'Skirting', [['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']], b.skirt), 'decks and landings, unless one has its own')
         + grp('Lighting', pick('b:lights', 'Deck lights', [['', 'All: post caps, stair risers, coach lights, wall caps'], ['posts', 'Post cap lights only'], ['stairs', 'Stair riser lights only'], ['none', 'None']], b.lights === 'both' ? '' : b.lights || ''), 'they come on at Dusk and Night in the 3D view');
-      else if (propTab === 'porch') h += grp('Porch finishes', pick('b:trim', 'Trim color', OPTS.trims.map(x => [x.key, x.name]), b.trim), 'all porches')
+      else if (propTab === 'porch') h += grp('Porch finishes', pick('b:trim', 'Trim color', OPTS.trims.map(x => [x.key, x.name]), b.trim)
+          + pick('b:coach', 'Coach lights', [['', 'On every other column'], ['none', 'None']], b.coach === 'none' ? 'none' : ''), 'all porches')
         + `<span class="ro phint">Select a porch on the plan for its size, roof, walls, door, steps and skirting</span>`;
       else h += houseProps();
     } else if (e.type === 'porch') {
