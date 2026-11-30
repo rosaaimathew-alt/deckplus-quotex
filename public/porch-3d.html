@@ -3274,10 +3274,12 @@
     if (THREE.EffectComposer && THREE.SSAOPass && THREE.FXAAShader && !matchMedia('(max-width: 820px)').matches) {
       composer = new THREE.EffectComposer(renderer);
       ssao = new THREE.SSAOPass(scene, camera, 16, 16);
-      // The pass ships with 16-bit depth, which from across the yard cannot tell surfaces a few
-      // inches apart: window glass vanished into the wall and the shading banded in stripes
-      // over every flat surface. 24-bit depth, before the targets are first used.
-      [ssao.beautyRenderTarget, ssao.normalRenderTarget].forEach(rt => { if (rt?.depthTexture) { rt.depthTexture.type = THREE.UnsignedIntType; } });
+      // The pass ships with 16-bit depth on both its targets (the picture itself is drawn into
+      // one of them), which from across the yard cannot tell surfaces a few inches apart: window
+      // glass speckled into the wall, pool water striped with the pavers under it. 24-bit depth
+      // on both, set before the targets are first used. The picture's target has no depth
+      // texture of its own, and without one the library gives it a 16-bit buffer.
+      [ssao.beautyRenderTarget, ssao.normalRenderTarget].forEach(rt => { if (!rt.depthTexture) rt.depthTexture = new THREE.DepthTexture(); rt.depthTexture.type = THREE.UnsignedIntType; });
       ssao.kernelRadius = 1.1; ssao.minDistance = 0.00002; ssao.maxDistance = 0.004;
       ssao.output = THREE.SSAOPass.OUTPUT.Default;
       ssao.beautyRenderTarget.texture.encoding = THREE.sRGBEncoding;   // keep colors in sRGB through the chain
