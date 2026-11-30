@@ -11,6 +11,16 @@ import { booksIndex } from './books'
 import { jobFinancials } from './finance'
 
 const EMPTY = []
+
+// Purchase orders arrive after the app opens (there are tens of thousands).
+// Until they are all here a job's cost is short, so a page that totals costs or
+// profit shows this state and no numbers. retry: try the download again.
+export function useCostsReady() {
+  const loading = useStore(s => !!s.purchasesLoading)
+  const failed  = useStore(s => !!s.purchasesFailed)
+  const retry   = useStore(s => s.reloadPurchases)
+  return { ready: !loading && !failed, loading, failed, retry }
+}
 export function useJobCostOf() {
   const expenses  = useStore(s => s.expenses) || EMPTY
   const jobCosts  = useStore(s => s.jobCosts)

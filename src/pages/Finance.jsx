@@ -3,7 +3,7 @@ import { useState, useMemo, useRef } from 'react'
 import StatCard from '../components/StatCard'
 import { loadPdfjs } from '../lib/pdfjs'
 import { useStore } from '../store'
-import { useJobCostOf } from '../lib/jobCost'
+import { useJobCostOf, useCostsReady } from '../lib/jobCost'
 import {
   Upload, Plus, X, Trash2, Pencil, CreditCard, Loader, Check, Wallet, AlertTriangle,
   ChevronDown, ChevronRight, Package, Repeat, Briefcase, LayoutDashboard, Receipt,
@@ -722,6 +722,8 @@ export default function Finance() {
   const period = useMemo(() => periodFor(periodKey), [periodKey])
   const jobs = useMemo(() => (proposals || []).filter(p => p.status === 'Won'), [proposals])
   const costOf = useJobCostOf()
+  // Money out and job profit are short until every purchase order has loaded
+  const costs = useCostsReady()
   const books = useMemo(() => ({ purchases: purchasesRaw || [], bills: billsRaw || [], invoices: invoicesRaw || [] }), [purchasesRaw, billsRaw, invoicesRaw])
   const sum = useMemo(() => companySummary({ expenses, proposals: proposals || [], subscriptions, jobCosts, period, costOf, ...books }), [expenses, proposals, subscriptions, jobCosts, period, costOf, books])
   const rateYear = useMemo(() => companySummary({ expenses, proposals: proposals || [], subscriptions, jobCosts, period: periodFor('year'), costOf, ...books }).unaccountedRate, [expenses, proposals, subscriptions, jobCosts, costOf, books])
@@ -752,7 +754,14 @@ export default function Finance() {
         ))}
       </div>
 
-      {tab === 'overview' && <Overview sum={sum} period={period} onReviewUnaccounted={() => { setBucketFilter('misc'); setTab('expenses') }} />}
+      {tab === 'overview' && (costs.ready
+        ? <Overview sum={sum} period={period} onReviewUnaccounted={() => { setBucketFilter('misc'); setTab('expenses') }} />
+        : (
+          <div className="bg-white rounded-xl border border-gray-200 px-5 py-4 flex items-center gap-3" role="status">
+            <p className={`text-sm font-medium ${costs.failed ? 'text-red-700' : 'text-gray-600'}`}>{costs.failed ? 'Costs didn’t load, so these numbers can’t be shown.' : 'Loading costs…'}</p>
+            {costs.failed && costs.retry && <button onClick={costs.retry} className="px-3 py-1.5 rounded-lg bg-[var(--brand-600)] text-white text-sm font-medium hover:bg-[var(--brand-700)]">Try again</button>}
+          </div>
+        ))}
       {tab === 'expenses' && <ExpensesTab list={cashInPeriod} cards={cards} jobs={jobs} bucketFilter={bucketFilter} setBucketFilter={setBucketFilter} />}
       {tab === 'jobs' && <JobsTab jobs={jobs} costOf={costOf} rate={rateYear} />}
       {tab === 'subscriptions' && <SubscriptionsTab subscriptions={subscriptions} expenses={expenses} cards={cards} period={period}

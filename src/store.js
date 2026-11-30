@@ -1739,10 +1739,25 @@ export function bootstrapOrg() {
       }
     }).catch(() => { /* no rule: PMs are picked by hand */ })
     // Purchase orders load after the app is open (there are tens of thousands)
-    useStore.setState({ purchasesLoading: true })
-    loadDeferred(useStore, orgId)
-      .catch((e) => console.error('[quotex] could not load purchase orders', e))
-      .finally(() => useStore.setState({ purchasesLoading: false }))
+    // Every cost and profit number waits on them (lib/jobCost.js, useCostsReady):
+    // a failed download is tried again, and if it never works the pages say so
+    // rather than showing every job as all profit.
+    const loadPurchases = async () => {
+      useStore.setState({ purchasesLoading: true, purchasesFailed: false })
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await loadDeferred(useStore, orgId)
+          useStore.setState({ purchasesLoading: false })
+          return
+        } catch (e) {
+          console.error('[quotex] could not load purchase orders', e)
+          if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 2000 * (attempt + 1)))
+        }
+      }
+      useStore.setState({ purchasesLoading: false, purchasesFailed: true })
+    }
+    useStore.setState({ reloadPurchases: loadPurchases })
+    loadPurchases()
     // A brand-new org gets the built-in email templates once; the adapter
     // writes them as rows because they arrive after arming. (Not for the paint
     // PM: they can't read templates, so an empty list doesn't mean a new org.)

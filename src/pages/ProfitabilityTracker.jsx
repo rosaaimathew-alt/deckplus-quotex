@@ -10,7 +10,7 @@ import { openProposal as showProposal } from '../lib/openProposal'
 import { useStore } from '../store'
 import { isSale, saleDateOf, saleValueOf } from '../lib/headline'
 import { MenuChip, QuickPicks } from '../components/FilterBar'
-import { useJobCostOf } from '../lib/jobCost'
+import { useJobCostOf, useCostsReady } from '../lib/jobCost'
 import { jobPhaseOf } from '../lib/jobPhase'
 import { shortMoney } from '../lib/shortMoney'
 
@@ -97,6 +97,8 @@ export default function ProfitabilityTracker() {
   // Job cost = Money's POs and bills + job receipts + older hand-entered
   // totals — the same figure as Projects › Jobs (lib/jobCost.js)
   const costOf     = useJobCostOf()
+  // No cost, profit or margin until every purchase order has loaded
+  const costs      = useCostsReady()
 
   const [sortField, setSortField] = useState('closedAt')
   const [sortDir, setSortDir]     = useState('desc')
@@ -229,7 +231,7 @@ export default function ProfitabilityTracker() {
         <QuickPicks value={filterHasCosts} onChange={setFilterHasCosts} options={[
           { value: 'finished', label: 'Finished' },
           { value: 'open', label: 'Still open', count: stats.jobsOpen || null },
-          { value: 'pending', label: 'No costs yet', count: stats.jobsPending || null },
+          { value: 'pending', label: 'No costs yet', count: (costs.ready && stats.jobsPending) || null },
           { value: 'all', label: 'All won jobs' },
         ]} />
         <div className="ml-auto flex items-center gap-x-5">
@@ -241,16 +243,23 @@ export default function ProfitabilityTracker() {
       {/* KPI cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <StatCard label="Won revenue" value={fmtSh(stats.totalRev)} sub={`${stats.jobCount} won job${stats.jobCount !== 1 ? 's' : ''} · ${periodLabel}`} />
+        {!costs.ready ? (
+          <div className="col-span-1 lg:col-span-3 bg-white rounded-xl border border-gray-200 px-5 py-4 flex items-center gap-3" role="status">
+            <p className={`text-sm font-medium ${costs.failed ? 'text-red-700' : 'text-gray-600'}`}>{costs.failed ? 'Costs didn’t load, so profit can’t be shown.' : 'Loading costs…'}</p>
+            {costs.failed && costs.retry && <button onClick={costs.retry} className="px-3 py-1.5 rounded-lg bg-[var(--brand-600)] text-white text-sm font-medium hover:bg-[var(--brand-700)]">Try again</button>}
+          </div>
+        ) : (<>
         <StatCard label="Total costs" value={stats.withCosts > 0 ? fmtSh(stats.totalCost) : '—'} sub={`${stats.withCosts} job${stats.withCosts !== 1 ? 's' : ''} · ${stats.which}`} />
         <StatCard label="Gross profit" value={stats.withCosts > 0 ? fmtSh(stats.totalProfit) : '—'}
           tone={stats.withCosts > 0 ? (stats.totalProfit >= 0 ? 'text-green-600' : 'text-red-600') : 'text-gray-900'}
           sub={stats.withCosts > 0 && stats.costedRev > 0 ? `${pct((stats.totalProfit / stats.costedRev) * 100)} of ${fmtSh(stats.costedRev)} · ${stats.which}` : 'add POs or bills in Money'} />
         <StatCard label="Typical margin" value={stats.avgMargin !== null ? pct(stats.avgMargin) : '—'}
           tone={stats.avgMargin !== null ? MARGIN_COLOR(stats.avgMargin) : 'text-gray-900'} sub={`the middle job · ${stats.which}`} />
+        </>)}
       </div>
 
       {/* Monthly Revenue vs Profit — collapsible */}
-      {jobs.length > 0 && (
+      {jobs.length > 0 && costs.ready && (
         <div className="mb-6">
           <button onClick={() => setShowMonthly(v => !v)}
             className="flex items-center gap-1.5 text-sm font-medium text-gray-700 hover:text-gray-900 mb-2">
@@ -263,7 +272,9 @@ export default function ProfitabilityTracker() {
 
       {/* Table */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-        {jobs.length === 0 ? (
+        {!costs.ready ? (
+          <p className="py-12 text-center text-sm text-gray-400">{costs.failed ? 'Costs didn’t load.' : 'Loading costs…'}</p>
+        ) : jobs.length === 0 ? (
           <div className="py-16 text-center text-gray-400">
             <BarChart2 size={32} className="mx-auto mb-3 opacity-30" />
             <p className="text-sm font-medium">No won jobs yet.</p>
