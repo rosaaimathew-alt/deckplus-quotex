@@ -2126,8 +2126,8 @@
   });
   $('b-lights').addEventListener('click', () => {
     const on = !litOn();
-    if (on) { lightAll(); S.build.lit = true; setStatus('Lit: post caps, stair risers, coach lights, wall caps and patio lights'); }
-    else { S.els = S.els.filter(e => e.auto !== 'lights'); S.build.lit = false; S.build.lights = 'none'; setStatus('Lights off'); }
+    if (on) { lightAll(); S.build.lit = true; S.build.coach = 'on'; setStatus('Lit: post caps, stair risers, coach lights, wall caps and patio lights'); }
+    else { S.els = S.els.filter(e => e.auto !== 'lights'); S.build.lit = false; S.build.lights = 'none'; S.build.coach = ''; setStatus('Lights off'); }
     sel = null; commit(); changed(); send3D(true); showIn3D(on ? 'dusk' : 'day');
   });
 
@@ -2570,7 +2570,7 @@
         + grp('Skirting', pick('b:skirt', 'Skirting', [['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']], b.skirt), 'decks and landings, unless one has its own')
         + grp('Lighting', pick('b:lights', 'Deck lights', [['', 'All: post caps, stair risers, coach lights, wall caps'], ['posts', 'Post cap lights only'], ['stairs', 'Stair riser lights only'], ['none', 'None']], b.lights === 'both' ? '' : b.lights || ''), 'they come on at Dusk and Night in the 3D view');
       else if (propTab === 'porch') h += grp('Porch finishes', pick('b:trim', 'Trim color', OPTS.trims.map(x => [x.key, x.name]), b.trim)
-          + pick('b:coach', 'Coach lights', [['', 'On every other column'], ['none', 'None']], b.coach === 'none' ? 'none' : ''), 'all porches')
+          + pick('b:coach', 'Coach lights', [['', 'None'], ['on', 'On every other column']], b.coach === 'on' ? 'on' : ''), 'all porches')
         + `<span class="ro phint">Select a porch on the plan for its size, roof, walls, door, steps and skirting</span>`;
       else h += houseProps();
     } else if (e.type === 'porch') {
@@ -3013,6 +3013,7 @@
   saveBtn.addEventListener('click', saveNow);
   document.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); saveNow(); } });
   window.addEventListener('beforeunload', (ev) => { if (dirty) { ev.preventDefault(); ev.returnValue = ''; } });
+  window.qxUnsaved = () => !!dirty;        // asked by the app when the editor is closed from inside it
   if (CUSTOMER) setStatus('');
   else if (!PID) setStatus(LINK ? 'Linked to the quote' : 'Open from Sales → Designs to save');
   else if (!store) setStatus('Saving is unavailable here');

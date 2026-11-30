@@ -12,6 +12,7 @@ import { ArrowLeft, Box, CalendarDays, FileText, Hammer, PenTool, Calculator } f
 import { money0 } from '../lib/books'
 import { designSummary, designUrl, editorUrl, hasDesign } from '../lib/designLink'
 import { newLink, drawUrl } from '../lib/drawingLink'
+import { openDesignEditor } from '../lib/designEditor'
 
 const TZ = 'America/New_York'
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' }) : '')
@@ -35,8 +36,8 @@ function ProjectRow({ r, onOpen }) {
         </p>
       </div>
       <div className="flex items-center gap-4">
-        {drawn && <a href={editorUrl(p)} target="_blank" rel="noopener" className={link}><PenTool size={14} /> Drawing</a>}
-        {drawn && <a href={designUrl(p)} target="_blank" rel="noopener" className={link}><Box size={14} /> 3D</a>}
+        {drawn && <button type="button" onClick={() => openDesignEditor(editorUrl(p))} className={link}><PenTool size={14} /> Drawing</button>}
+        {drawn && <button type="button" onClick={() => openDesignEditor(designUrl(p), '3D view')} className={link}><Box size={14} /> 3D</button>}
         <button type="button" onClick={() => onOpen(r)} className={link}>Open</button>
       </div>
     </li>
@@ -53,7 +54,7 @@ export default function CustomerProfile({ lead, onBack, onOpen }) {
     if (withDrawing) {
       // Opened from the click itself, so the browser lets the new tab through.
       f.drawLink = newLink()
-      window.open(drawUrl(f.drawLink, { client: f.client, address: f.address, phone: f.phone, email: f.email }), `qx-draw-${f.drawLink}`)
+      openDesignEditor(drawUrl(f.drawLink, { client: f.client, address: f.address, phone: f.phone, email: f.email }))
     }
     sessionStorage.setItem('quote-for', JSON.stringify(f))
     navigate('/quote')

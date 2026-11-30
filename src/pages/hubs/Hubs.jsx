@@ -3,6 +3,7 @@
 // themselves are unchanged; the destination decides which one is on screen,
 // counts what needs attention in each tab, and offers the one primary action.
 import { useMemo } from 'react'
+import { openDesignEditor } from '../../lib/designEditor'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import Hub from '../../components/Hub'
 import { useNav } from '../../nav'
@@ -59,8 +60,8 @@ export function SalesHub() {
     proposals: { count: dueCount, countTone: 'alert' },
     // Free-form editor: draw decks, stair runs and landings anywhere, with live 3D
     designs: { action: (
-      <a href="/design-editor.html" target="_blank" rel="noopener"
-        className="px-4 py-2 rounded-lg text-sm font-semibold text-gray-800 bg-white border border-gray-300 hover:bg-gray-50 whitespace-nowrap">Design editor</a>
+      <button type="button" onClick={() => openDesignEditor('/design-editor.html')}
+        className="px-4 py-2 rounded-lg text-sm font-semibold text-gray-800 bg-white border border-gray-300 hover:bg-gray-50 whitespace-nowrap">Design editor</button>
     ) },
   })
 
