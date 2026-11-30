@@ -1,4 +1,5 @@
 import { Routes, Route, NavLink, Navigate, useNavigate, useLocation } from 'react-router-dom'
+import DesignEditorOverlay from './components/DesignEditorOverlay'
 import { Search, X, Settings as SettingsIcon, Sun, Moon, LogOut, Menu, Plus, ListChecks, Wallet, ClipboardList, Wrench } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import Dashboard from './pages/Dashboard'
@@ -294,7 +295,8 @@ export default function AppShell() {
       )}
 
       {/* Main column */}
-      <div className={`flex-1 flex flex-col overflow-hidden min-w-0 ${menuHidden ? 'lg:pt-12' : ''}`}>
+      <div className={`relative flex-1 flex flex-col overflow-hidden min-w-0 ${menuHidden ? 'lg:pt-12' : ''}`}>
+        <DesignEditorOverlay />
         {DEMO && (
           <div className="bg-[var(--brand-600)] text-white text-xs px-4 py-1.5 flex items-center justify-center gap-3 no-print shrink-0">
             <span className="font-medium">🎬 Demo — sample data only. Your changes stay in this browser and never affect real accounts.</span>

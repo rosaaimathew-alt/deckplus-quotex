@@ -14,6 +14,7 @@ import { clientGroups } from '../lib/proposalGroups'
 import { useScopedProposals } from '../lib/proposalScope'
 import { QuickPicks, RepToggle, SearchLine } from '../components/FilterBar'
 import { designParts, designSummary, editorUrl, hasDesign } from '../lib/designLink'
+import { openDesignEditor } from '../lib/designEditor'
 
 const STATUS_TONE = {
   Won: 'bg-emerald-50 text-emerald-700', Lost: 'bg-gray-100 text-gray-500',
@@ -141,7 +142,7 @@ export default function Designs() {
 // One drawing: its little plan, the client and what's on it. Opens the design editor.
 function DesignCard({ p, label }) {
   return (
-    <button type="button" onClick={() => window.open(editorUrl(p), '_blank', 'noopener')}
+    <button type="button" onClick={() => openDesignEditor(editorUrl(p))}
       title="Open the design: floor plan and 3D in one place, saved on this proposal"
       className="w-full text-left bg-white border border-gray-200 rounded-xl overflow-hidden hover:border-[var(--brand-300)] hover:shadow-sm transition-all">
       <span className="block h-36 bg-gray-50 border-b border-gray-200 p-2"><PlanThumb p={p} /></span>

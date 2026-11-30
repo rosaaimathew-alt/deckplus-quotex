@@ -2,11 +2,12 @@
 // The Deck Builder and the Porch Builder open the design editor linked to
 // themselves ("Draw it"). Each change in the drawing writes its measurements to
 // this browser's storage (qx-drawing:<link>, see takeoff() in
-// public/design-editor.html); the builder in the other tab picks them up and
+// public/design-editor.html); the builder underneath picks them up and
 // fills its own fields, so nothing is typed twice. The link is kept on the
 // quote line (builder.state.drawLink), so the drawing reopens as it was left.
 import { useEffect, useEffectEvent, useState } from 'react'
 import { designParts } from './designLink'
+import { openDesignEditor } from './designEditor'
 
 export const newLink = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
 const KEY = (link) => `qx-drawing:${link}`
@@ -42,8 +43,9 @@ export function useDrawingLink(savedLink, apply, linkState) {
     const l = link || newLink()
     if (!link) setLink(l)
     setFollow(true)
-    // Named window: a second click brings the same drawing back to the front.
-    window.open(drawUrl(l, parts), `qx-draw-${l}`)
+    // Over the builder, inside the app: the builder stays as it is underneath and takes the
+    // drawing's measurements as they change.
+    openDesignEditor(drawUrl(l, parts))
   }
   // Pick up the drawing again (after following was off): apply what it shows now.
   const resume = () => {
