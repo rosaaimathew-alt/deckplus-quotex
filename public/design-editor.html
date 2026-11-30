@@ -121,6 +121,18 @@
   .photo img { display: block; width: 100%; border-radius: 10px; background: #e5e7eb; }
   .photo .msg { padding: 60px 16px; text-align: center; color: var(--muted); }
   .photo .card.cat { width: min(560px, 100%); }
+  .photo .card.sheets { width: min(1040px, 100%); }
+  .photo .tkwrap { max-height: min(70vh, 720px); overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+  .photo table.tk { width: 100%; border-collapse: collapse; font: 500 13px var(--font-body); }
+  .photo table.tk th { position: sticky; top: 0; background: var(--panel); text-align: left; padding: 8px 10px; font: 600 11px var(--font-body); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .photo table.tk td { padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  .photo table.tk .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .photo table.tk tr.g td { background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; }
+  .photo table.tk input { width: 76px; height: 30px; padding: 0 8px; text-align: right; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); font: 500 13px var(--font-body); }
+  .photo .elev { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px; overflow: auto; }
+  .photo .elev svg { display: block; width: 100%; height: auto; max-height: 72vh; }
+  .photo .elev.four { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .photo .elev.four svg { max-height: 36vh; }
   .photo .cat input { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font: 500 14px var(--font-body); background: var(--panel); color: var(--fg); box-sizing: border-box; }
   .photo .cat-list { max-height: min(60vh, 520px); overflow: auto; margin-top: 10px; }
   .photo .cat-list h5 { margin: 12px 0 4px; font: 600 11px var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
@@ -303,7 +315,7 @@
       <div class="seg" role="group" aria-label="Plan"><button type="button" data-plan="deck" aria-pressed="true">Deck plan</button><button type="button" data-plan="roof" aria-pressed="false">Roof plan</button><button type="button" data-plan="plot" aria-pressed="false">Plot plan</button></div>
       <button type="button" id="b-frame" aria-pressed="true" title="Show the framing: joists, beams, posts and footings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 4v16M12 4v16M16 4v16M4 15h16"/></svg><span>Framing</span></button>
       <div class="sheetg"><select id="sheet" aria-label="Design sheet"><option value="auto">Sheet</option><option value="s11">11×17</option><option value="s24">18×24</option></select><select id="sheet-frame" aria-label="Sheets to print or export"><option value="both">Plan + framing</option><option value="plan">Plan only</option></select>
-        <button type="button" class="act-btn" id="b-photo" title="A photo-quality picture of the 3D view">Photo render</button><button type="button" class="act-btn" id="b-print">Print plan</button><button type="button" class="act-btn" id="b-svg">Export SVG</button></div>
+        <button type="button" class="act-btn" id="b-photo" title="A photo-quality picture of the 3D view">Photo render</button><button type="button" class="act-btn" id="b-print">Print plan</button><button type="button" class="act-btn" id="b-svg">Export SVG</button><button type="button" class="act-btn" id="b-takeoff" title="Everything the drawing takes to build, with a cut list">Takeoff</button><button type="button" class="act-btn" id="b-elev" title="The drawing seen from the front, rear and sides, with heights">Elevations</button></div>
     </div>
     <span hidden><button type="button" id="b-house" aria-pressed="false" title="The house: stories, split level, size, roof, siding, bay windows, bump-outs, windows, chimney"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg><span>House</span></button><button type="button" id="b-finish" aria-pressed="false" title="Decking, railing, skirting, porch trim and the house"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="9" cy="10" r="1.2"/><circle cx="14" cy="9" r="1.2"/><circle cx="15.5" cy="13.5" r="1.2"/><path d="M11 20c-1.5-2 0-4 2-4"/></svg><span>Finishes</span></button></span>
   </nav>
@@ -357,6 +369,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.6/dist/umd/supabase.js"></script>
 <script src="/qx-design-bridge.js"></script>
 <script src="/paver-patterns.js"></script>
+<script src="/design-sheets.js"></script>
 <script>
 (function () {
   // ═══ Model ═══════════════════════════════════════════════════════════════
@@ -944,7 +957,7 @@
   let vb = { x: -22, z: -6, w: 50 };     // view box in feet (height follows the aspect)
   let tool = 'select', draft = null;     // draft: points while drawing a deck
   // EXPORT: the plan being drawn for the design sheet (its own scale and size, no grid or handles)
-  let EXPORT = null;
+  let EXPORT = null, SHEETS = null;   // SHEETS: takeoff, cut list, elevations and framing sizes (design-sheets.js)
   function vbH() { if (EXPORT) return EXPORT.h; const r = svg.getBoundingClientRect(); return vb.w * (r.height / Math.max(1, r.width)); }
   function toFt(ev) { const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const p = pt.matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; }
   const el = (tag, attrs, parent) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); (parent || svg).appendChild(n); return n; };
@@ -1176,6 +1189,18 @@
         }
       });
       pts.forEach(q => el('rect', { x: q[0] - P * 3, y: q[1] - P * 3, width: P * 6, height: P * 6, fill: '#111827' }, frameLayer));
+      // what the framing is: its lumber, where a long beam is spliced, each post's size, the bracing
+      if (SHEETS) {
+        const f = SHEETS.frameOf(e), X = (v) => v.replace('x', '×'), txt = (x, z, t, c = '#111827') => { const q = el('text', { x, y: z, 'font-size': P * 9.5, fill: c, 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, frameLayer); q.textContent = t; };
+        tag((x0 + x1) / 2, z0 + 0.95 + P * 6, `${X(f.joistSize)} joists 12″ o.c. · (${f.beamPly}) ${X(f.beamSize)} beams · ${f.attached ? 'ledger on the house' : 'freestanding'}${f.cross ? ' · knee braces + 2×6 cross bracing' : f.knee ? ` · knee braces${f.kneePerp ? ' both ways' : ''}` : ''}`, '#1d4ed8');
+        f.beams.forEach(b => b.splices.forEach(t => { const r = b.r, q = [r.A[0] + r.ux * t, r.A[1] + r.uz * t], px = -r.uz, pz = r.ux;
+          el('line', { x1: q[0] - px * 0.5, y1: q[1] - pz * 0.5, x2: q[0] + px * 0.5, y2: q[1] + pz * 0.5, stroke: '#b42318', 'stroke-width': P * 2.6 }, frameLayer);
+          const st = el('text', { x: q[0], y: q[1] - 0.62 - P * 16, 'font-size': P * 9.5, fill: '#b42318', 'text-anchor': 'middle', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, frameLayer); st.textContent = 'SPLICE'; }));
+        f.posts.forEach(p2 => txt(p2.x + 0.75, p2.z + 0.5 + P * 21, X(p2.size)));
+        f.braces.forEach(b => { const p2 = f.posts[b.post], r = f.beams[p2.beam].r;
+          el('line', { x1: p2.x, y1: p2.z, x2: p2.x + r.ux * b.dir * b.leg, y2: p2.z + r.uz * b.dir * b.leg, stroke: '#7c3aed', 'stroke-width': P * 3, 'stroke-linecap': 'round' }, frameLayer); });
+        f.crosses.forEach(c => { const a = f.posts[c.a], b = f.posts[c.b]; el('line', { x1: a.x, y1: a.z + 0.28, x2: b.x, y2: b.z + 0.28, stroke: '#7c3aed', 'stroke-width': P * 1.6, 'stroke-dasharray': `${P * 5} ${P * 3}` }, frameLayer); });
+      }
     }
     const lift = (e) => e.type === 'yard' ? (e.kind === 'tree' ? 3 : 2) : e.type === 'stairs' ? 1 : 0;
     const order = [...S.els].sort((a, b) => lift(a) - lift(b) || (a.h || 0) - (b.h || 0));
@@ -2463,6 +2488,8 @@
         + grp('Decking', pick('border', 'Picture-frame border', [['none', 'None'], ['1', '1 board'], ['2', '2 boards']], e.border || 'none')
           + pick('trans', 'Transition boards', [['auto', `Auto (runs over ${BOARD_MAX}′)`], ['none', 'None'], ['center', 'One, centered'], ['two', 'Two']], e.trans || 'auto')
           + `<label>On this deck<span class="ro">${transitionsOf(e).length || 'None'}</span></label>`, '12′, 16′ and 20′ boards; a border doubles the rim joist')
+        + grp('Framing', pick('posts', 'Posts', [['auto', '4×4 to 8′ tall, 6×6 above'], ['6x6', 'Always 6×6']], e.posts || 'auto')
+          + pick('bracing', 'Bracing', [['auto', 'By height'], ['none', 'None'], ['knee', 'Knee braces'], ['cross', 'Knee braces + cross bracing']], e.bracing || 'auto'))
         + grp('Skirting', pick('skirt', 'Skirting', [['', 'Same as all decks'], ...[['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']]], e.skirt || ''));
     } else if (e.type === 'yard') {
       const Y = YARD[e.kind] || YARD.shrub, stoneKinds = ['firepit', 'fireplace', 'kitchen', 'wall'];
@@ -2878,7 +2905,15 @@
       onChange = () => { dirty = true; setStatus('Unsaved changes'); clearTimeout(saveT); saveT = setTimeout(saveNow, 1500); };
     });
   }
-  window.__ed = { S, stairInfo, takeoff, get hwin() { return HWIN; }, load(els) { S.els = els; nextId = Math.max(...els.map(e => e.id)) + 1; sel = null; commit(); changed(); frame3D(); fitPlan(); } };
+  if (window.qxSheets) {
+    SHEETS = window.qxSheets({ S, polyOf, edges, elH, beamPlan, stairInfo, renderModel, fmt, porchColumns, transitionsOf, JOIST_OC, RUN, RAIL_H, RAIL_SECTION, design: DESIGN,
+      names: () => { const l = OPTS?.lines.find(x => x.key === S.build.decking), c = l?.colors.find(x => x.key === S.build.color);
+        return { decking: [l?.label, c?.name].filter(Boolean).join(', ') || 'Deck boards', rail: (RAIL_OPTS.find(([k]) => k === S.build.rail) || [])[1] || 'Railing' }; } });
+    $('b-takeoff')?.addEventListener('click', () => SHEETS.openTakeoff());
+    $('b-elev')?.addEventListener('click', () => SHEETS.openElevations());
+    drawPlan();
+  }
+  window.__ed = { S, stairInfo, takeoff, get sheets() { return SHEETS; }, get hwin() { return HWIN; }, load(els) { S.els = els; nextId = Math.max(...els.map(e => e.id)) + 1; sel = null; commit(); changed(); frame3D(); fitPlan(); } };
 })();
 </script>
 </body>
