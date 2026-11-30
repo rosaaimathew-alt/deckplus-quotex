@@ -2801,6 +2801,106 @@
     });
   }
 
+  // ── Yard pieces from the design editor: fire pit, fireplace, kitchen, retaining wall,
+  //    trees, shrubs, planting beds and path lights. For the picture; never priced. ───────────
+  // Each is built in its own group at (x, z) turned by rot: +z is its front, x runs across it.
+  const GLOW = [];                                   // where light comes from after dark: { x, y, z, color, reach, power }
+  const yStone = (k) => k === 'brick' ? specSiding({ siding: 'brick', sidingColor: '#9c4a36' })
+    : mat('ystone-' + k, () => std({ color: k === 'tan' ? '#b9a88c' : '#a39d93', map: T.wallBlock, bumpMap: T.wallBlock, bumpScale: 0.05, roughness: 0.95 }));
+  const yCap = () => mat('ycap', () => std({ color: '#cfcac0', map: T.concrete, roughness: 0.85 }));
+  const yDark = () => mat('ydark', () => std({ color: '#1f1c1a', roughness: 1 }));
+  const ySteel = () => mat('ysteel', () => std({ color: '#c3c7cb', metalness: 0.85, roughness: 0.32 }));
+  const yGranite = () => mat('ygranite', () => std({ color: '#3b3c3f', roughness: 0.22, metalness: 0.15 }));
+  const yFlame = (i) => mat('yflame' + i, () => noAO(new THREE.MeshBasicMaterial({ color: ['#ff7a1a', '#ffb43a', '#ffe08a'][i], transparent: true, opacity: [0.9, 0.85, 0.8][i], depthWrite: false })));
+  const yAdd = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; G.add(o); return o; };
+  // A ring of stone (inner radius ri, outer ro, h high), its texture laid in feet like the walls.
+  function ringGeo(ri, ro, h, seg = 40) {
+    const g = new THREE.LatheGeometry([[ri, 0], [ro, 0], [ro, h], [ri, h], [ri, 0]].map(([r, y]) => new THREE.Vector2(r, y)), seg), uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.PI * 2 * ro, uv.getY(i) * 2 * (ro - ri + h));
+    return g;
+  }
+  function yFire(x, y, z, k) {                                   // logs and flames
+    [[0.4, 0], [2.5, 0.12], [4.6, 0.24]].forEach(([a, up]) => { const m = yAdd(new THREE.CylinderGeometry(0.11 * k, 0.11 * k, 1.5 * k, 8), M.bark(), x, y + 0.12 * k + up * k, z); m.rotation.set(Math.PI / 2, 0, a); });
+    [[0, 0, 1, 0], [0.24, 0.1, 0.72, 1], [-0.22, -0.12, 0.76, 1], [0.05, -0.22, 0.55, 2], [-0.08, 0.18, 0.5, 2]].forEach(([dx, dz, q, i]) => {
+      const m = yAdd(new THREE.ConeGeometry(0.26 * k * q + 0.05, 1.15 * k * q, 7), yFlame(i), x + dx * k, y + 0.3 * k + 0.57 * k * q, z + dz * k); m.castShadow = m.receiveShadow = false; m.userData.noAO = true;
+    });
+  }
+  const yWorld = (p, u, h, v) => { const c = Math.cos(p.rot * Math.PI / 180), sn = Math.sin(p.rot * Math.PI / 180); return { x: p.x + u * c + v * sn, y: h, z: p.z - u * sn + v * c }; };
+  const YARD3D = {
+    firepit(p) {
+      const r = p.w / 2, st = yStone(p.stone), h = 1.35, t = 0.75;
+      if (p.style === 'square') {
+        [[0, r - t / 2, p.w, t], [0, -r + t / 2, p.w, t], [r - t / 2, 0, t, p.w - 2 * t], [-r + t / 2, 0, t, p.w - 2 * t]].forEach(([x, z, w, d]) => { B(w, h, d, st, x, h / 2, z); B(w + 0.12, 0.16, d + 0.12, yCap(), x, h + 0.08, z); });
+        B(p.w - 2 * t, 0.5, p.w - 2 * t, yDark(), 0, 0.3, 0, { cast: false });
+      } else {
+        yAdd(ringGeo(Math.max(0.4, r - t), r, h), st, 0, 0, 0); yAdd(ringGeo(Math.max(0.3, r - t - 0.08), r + 0.08, 0.16), yCap(), 0, h, 0);
+        yAdd(new THREE.CylinderGeometry(Math.max(0.4, r - t), Math.max(0.4, r - t), 0.5, 28), yDark(), 0, 0.3, 0);
+      }
+      yFire(0, 0.55, 0, Math.min(1.25, Math.max(0.6, r / 1.9)));
+      GLOW.push({ ...yWorld(p, 0, 2.2, 0), color: '#ff9a45', reach: 26, power: 1.6 });
+    },
+    fireplace(p) {
+      const w = p.w, d = p.d, st = yStone(p.stone), hb = 1.3, y0 = hb + 0.18, bh = 4.4, top = y0 + bh;
+      B(w + 1, hb, d + 1.6, st, 0, hb / 2, 0.8); B(w + 1.2, 0.18, d + 1.8, yCap(), 0, hb + 0.09, 0.8);        // raised hearth
+      B(w, bh, d, st, 0, y0 + bh / 2, 0);
+      B(w * 0.5, 2.4, 0.3, yDark(), 0, y0 + 1.45, d / 2 - 0.12);                                              // firebox
+      B(w * 0.5 + 0.5, 0.3, 0.2, yCap(), 0, y0 + 2.8, d / 2 + 0.06);                                          // lintel
+      B(w + 0.7, 0.3, d + 0.6, yCap(), 0, top + 0.15, 0.1);                                                    // mantel
+      B(w * 0.72, 1.3, d * 0.9, st, 0, top + 0.3 + 0.65, 0);
+      const cd = Math.min(d * 0.8, 2.2), ch = 3.8; B(w * 0.44, ch, cd, st, 0, top + 1.6 + ch / 2, 0); B(w * 0.44 + 0.4, 0.25, cd + 0.4, yCap(), 0, top + 1.6 + ch + 0.12, 0);
+      yFire(0, y0 + 0.2, d / 2 + 0.14, 0.75);
+      GLOW.push({ ...yWorld(p, 0, y0 + 1.4, d / 2 + 1.2), color: '#ff9a45', reach: 24, power: 1.5 });
+    },
+    kitchen(p) {
+      const w = p.w, d = p.d, st = yStone(p.stone), ch = 2.95, ct = ch + 0.17;
+      B(w, ch, d, st, 0, ch / 2, 0); B(w + 0.3, 0.17, d + 0.35, yGranite(), 0, ch + 0.085, 0.05);
+      const gx = p.style === 'grill-sink' ? -w / 2 + 2 : 0, gw = Math.min(2.6, w - 1), gd = Math.max(1, Math.min(d - 0.5, 2));
+      B(gw, 0.45, gd, ySteel(), gx, ct + 0.225, 0);                                                            // the grill: firebox, domed lid, handle
+      const lid = yAdd(new THREE.CylinderGeometry(gd / 2, gd / 2, gw, 22, 1, false, Math.PI / 2, Math.PI), ySteel(), gx, ct + 0.45, 0); lid.rotation.set(Math.PI / 2, 0, Math.PI / 2); lid.material.side = THREE.DoubleSide;
+      B(gw * 0.7, 0.07, 0.07, yDark(), gx, ct + 0.45 + gd * 0.3, gd / 2 * 0.86 + 0.1);
+      B(gw, 0.4, 0.08, ySteel(), gx, ch - 0.32, d / 2 + 0.04);                                                 // knobs
+      for (let k = 0; k < 4; k++) { const kn = yAdd(new THREE.CylinderGeometry(0.09, 0.09, 0.08, 12), yDark(), gx + (k - 1.5) * gw / 4.6, ch - 0.32, d / 2 + 0.11); kn.rotation.x = Math.PI / 2; }
+      [-1, 1].forEach(q => { B(gw / 2 - 0.08, 1.7, 0.06, ySteel(), gx + q * gw / 4, 1.3, d / 2 + 0.03); B(0.05, 0.7, 0.05, yDark(), gx + q * 0.16, 1.5, d / 2 + 0.09); });   // doors under it
+      if (p.style === 'grill-sink') {
+        const sx = w / 2 - 2.1; B(1.7, 0.05, Math.min(1.4, d - 0.6), ySteel(), sx, ct + 0.02, 0); B(1.3, 0.03, Math.min(1.0, d - 1), yDark(), sx, ct + 0.05, 0.05);
+        B(0.07, 0.8, 0.07, ySteel(), sx, ct + 0.4, -Math.min(0.6, d / 2 - 0.3)); B(0.07, 0.07, 0.5, ySteel(), sx, ct + 0.8, -Math.min(0.6, d / 2 - 0.3) + 0.22);
+      }
+      if (p.style === 'bar') { B(w, 3.6, 0.6, st, 0, 1.8, -d / 2 - 0.3); B(w + 0.3, 0.17, 1.5, yGranite(), 0, 3.685, -d / 2 - 0.55); }
+    },
+    wall(p) {
+      const h = Math.max(0.5, p.h || 2), st = yStone(p.stone);
+      B(p.w, h, p.d, st, 0, h / 2, 0); B(p.w + 0.15, 0.2, p.d + 0.25, yCap(), 0, h + 0.1, 0);
+      if (p.style !== 'none') {                                                                                // the ground it holds back, planted
+        const fh = Math.max(0.3, h - 0.25); B(p.w, fh, 3, M.mulch(), 0, fh / 2, -p.d / 2 - 1.5, { cast: false });
+        for (let x = -p.w / 2 + 1.6; x < p.w / 2 - 1; x += 3.2) { const sh = shrub(x + (R() - 0.5) * 0.5, -p.d / 2 - 1.5 + (R() - 0.5) * 0.4, 0.9 + R() * 0.4); sh.position.y += fh; }
+      }
+    },
+    tree(p) {
+      if (p.style === 'evergreen') {
+        const r = p.w / 2, ht = p.w * 1.9, m = mat('yfir', () => std({ color: '#234a2c', roughness: 1 }));
+        yAdd(new THREE.CylinderGeometry(r * 0.07, r * 0.11, ht * 0.25, 8), M.bark(), 0, ht * 0.125, 0);
+        for (let i = 0; i < 5; i++) yAdd(new THREE.ConeGeometry(r * (1 - i * 0.17), ht * 0.34, 12), m, 0, ht * (0.3 + i * 0.145), 0);
+      } else if (p.style === 'ornamental') {
+        const k = p.w / 9, bloom = mat('ybloom', () => std({ color: '#e6b1c4', roughness: 1 }));
+        yAdd(new THREE.CylinderGeometry(0.22 * k, 0.34 * k, 5 * k, 8), M.bark(), 0, 2.5 * k, 0);
+        [[0, 7, 0, 3.4], [-2.2, 6.3, 0.9, 2.6], [2.2, 6.5, -0.7, 2.7], [0.4, 8.8, 0.3, 2.3]].forEach(([dx, y, dz, r]) => { const c = shrub(dx * k, dz * k, r * k); c.position.y = y * k; c.material = bloom; });
+      } else tree(0, 0, Math.max(0.25, p.w / 16.5));
+    },
+    shrub(p) { shrub(0, 0, Math.max(0.5, p.w / 2)); },
+    bed(p) {
+      B(p.w, 0.14, p.d, M.mulch(), 0, 0.07, 0, { cast: false });
+      const n = Math.max(1, Math.round(p.w / 3)); for (let k = 0; k < n; k++) shrub(-p.w / 2 + (k + 0.5) * p.w / n + (R() - 0.5) * 0.4, (k % 2 ? 0.2 : -0.2) * p.d, Math.min(1.2, p.d * 0.3) * (0.85 + R() * 0.3));
+      const fl = ['#d9486e', '#f2c230', '#f4f1ea', '#8a5bd1'].map((c, i) => mat('yflower' + i, () => std({ color: c, roughness: 0.8 })));
+      for (let x = -p.w / 2 + 0.5; x < p.w / 2 - 0.3; x += 0.55) yAdd(new THREE.SphereGeometry(0.15 + R() * 0.07, 7, 5), fl[Math.floor(R() * 4)], x + (R() - 0.5) * 0.2, 0.28 + R() * 0.12, p.d / 2 - 0.45 + (R() - 0.5) * 0.3);
+    },
+    light(p) {
+      B(0.1, 1.5, 0.1, M.metal(), 0, 0.75, 0); yAdd(new THREE.ConeGeometry(0.34, 0.22, 14), M.metal(), 0, 1.74, 0);
+      const b = yAdd(new THREE.CylinderGeometry(0.1, 0.1, 0.2, 10), M.bulb(), 0, 1.54, 0); b.castShadow = false;
+      GLOW.push({ ...yWorld(p, 0, 1.5, 0), color: '#ffd9a0', reach: 14, power: 0.9 });
+    },
+  };
+  function buildYard(list) { list.forEach(p => { if (YARD3D[p.kind]) withG(group(p.x, 0, p.z, (p.rot || 0) * Math.PI / 180), () => YARD3D[p.kind](p)); }); }
+
   // ── Build the whole scene ──────────────────────────────────────────────────
   let model = new THREE.Group(); scene.add(model);
   const secGroups = [];
@@ -2822,8 +2922,11 @@
       withG(g, () => { if (s.kind === 'porch') buildPorch(s, E); else if (s.kind === 'deck') buildDeck(s); else buildPatio(s); });
     });
 
+    GLOW.length = 0;
     if (S.free) buildFree(S.free);
+    if (S.free?.yard?.length) buildYard(S.free.yard);
     const rs = S.sections.map(rect);
+    (S.free?.yard || []).filter(p => p.kind !== 'tree').forEach(p => { const r = Math.max(p.w, p.d) / 2; rs.push({ x0: p.x - r, x1: p.x + r, z0: Math.max(0, p.z - r), z1: p.z + r }); });   // kept in the picture
     (S.free?.plats || []).forEach(p => { const xs = p.pts.map(q => q[0]), zs = p.pts.map(q => q[1]); rs.push({ x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }); });
     if (!rs.length) rs.push({ x0: -8, x1: 8, z0: 0, z1: 12 });
     const x0 = Math.min(...rs.map(r => r.x0)), x1 = Math.max(...rs.map(r => r.x1)), z1 = Math.max(...rs.map(r => r.z1));
@@ -3058,6 +3161,13 @@
       const xs = q.pts.map(v => v[0]), zs = q.pts.map(v => v[1]), w = Math.round(Math.max(...xs) - Math.min(...xs)), d = Math.round(Math.max(...zs) - Math.min(...zs)), sk = q.skirt || S.skirt;
       L.push(`NEW ${q.kind === 'landing' ? 'STAIR LANDING' : 'DECK'}: ${w} ft × ${d} ft, ${ftIn(q.h)} above grade, on square wood posts with concrete footings${sk && sk !== 'none' ? `, ${sk === 'lattice' ? 'stained square-grid lattice' : sk === 'pt' ? 'stained wood board' : 'horizontal composite board'} skirting` : ''}.`);
     });
+    { const yd = S.free?.yard || [], n = (k) => yd.filter(p => p.kind === k).length, ft = (v) => Math.round(v);
+      yd.forEach(p => { const t = { firepit: `a ${p.style === 'square' ? 'square' : 'round'} stone fire pit about ${ft(p.w)} ft across with a fire burning`, fireplace: `an outdoor masonry fireplace about ${ft(p.w)} ft wide with a raised hearth and a chimney`,
+        kitchen: `an outdoor kitchen: a ${ft(p.w)} ft stone counter with a dark stone top and a built-in stainless grill${p.style === 'grill-sink' ? ' and sink' : p.style === 'bar' ? ' and a raised bar top behind it' : ''}`,
+        wall: `a ${ft(p.w)} ft long, ${ftIn(p.h || 2)} high block retaining wall${p.style !== 'none' ? ' with planting behind it' : ''}`, bed: `a ${ft(p.w)} ft × ${ft(p.d)} ft mulched planting bed with shrubs and flowers` }[p.kind];
+        if (t) L.push(`YARD: ${t}, exactly where the screenshot shows it.`); });
+      const more = [n('tree') && nWord(n('tree'), 'added tree', 'added trees'), n('shrub') && nWord(n('shrub'), 'added shrub', 'added shrubs'), n('light') && nWord(n('light'), 'low path light', 'low path lights')].filter(Boolean);
+      if (more.length) L.push(`YARD: ${more.join(', ')}, where the screenshot shows them.`); }
     (S.free?.stairs || []).filter(st => st.top - st.bottom > 0.3).forEach(st => L.push(`NEW STAIRS: ${nWord(st.n - 1, 'tread', 'treads')}, ${st.w} ft wide${st.boxed ? ', boxed sides' : ', open stringers'}${st.n >= 4 ? ', railing on both sides' : ''}, landing on ${st.foot ? 'a landing' : 'a small concrete pad'}.`));
     (S.free?.wraps || []).forEach(w => L.push(`NEW STEPS: ${nWord(w.n - 1, 'tread', 'treads')} of box steps, ${w.len} ft along the deck, wrapping around ${w.corners === 1 ? 'a corner' : w.corners + ' corners'} of the deck, down to grade.`));
     S.sections.filter(x => x.kind === 'patio').forEach(x => { const pw = patioWall(x); L.push(`NEW PATIO: ${x.w} × ${x.d} ft ${x.mat === 'concrete' ? 'concrete' : 'paver'} patio${pw ? `, raised ${ftIn(pw.H)} on a block retaining wall${pw.steps ? ` with ${pw.steps} block steps down` : ''}` : ''}.`); });
