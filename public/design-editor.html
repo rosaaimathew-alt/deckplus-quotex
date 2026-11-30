@@ -105,6 +105,15 @@
   .side { display: none; border-left: 1px solid var(--line); }
   body.panel-open .side { display: block; }
   .count { font-size: 12.5px; color: var(--muted); white-space: nowrap; margin-right: 4px; }
+  .photo { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(15,23,42,.62); }
+  .photo .card { width: min(1100px, 100%); max-height: 100%; overflow: auto; background: var(--panel); color: var(--fg); border-radius: 14px; padding: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+  .photo .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .photo .row b { font: 600 16px var(--font-body); margin-right: auto; }
+  .photo img { display: block; width: 100%; border-radius: 10px; background: #e5e7eb; }
+  .photo .msg { padding: 60px 16px; text-align: center; color: var(--muted); }
+  .photo .err { color: #b03a2e; }
+  .photo a.act-btn, .photo button { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: 8px; font: 600 13px var(--font-body); text-decoration: none; cursor: pointer; }
+  .photo button.plain { background: transparent; color: var(--fg); border: 1px solid var(--line); }
   .act-btn { height: 34px !important; padding: 0 12px !important; background: var(--accent) !important; color: var(--accent-fg) !important; font-weight: 600 !important; }
   .act-btn:hover { filter: brightness(.94); }
   .sheetg select { height: 34px; }
@@ -211,7 +220,7 @@
     <div class="barR">
       <label class="share-tg" title="On by default: the design (3D and floor plan) goes with the customer's proposal. Untick to send the proposal without it."><input type="checkbox" id="b-share" checked> Show on proposal</label>
       <div class="sheetg"><select id="sheet" aria-label="Design sheet"><option value="auto">Sheet</option><option value="s11">11×17</option><option value="s24">18×24</option></select><select id="sheet-frame" aria-label="Sheets to print or export"><option value="both">Plan + framing</option><option value="plan">Plan only</option></select>
-        <button type="button" class="act-btn" id="b-print">Print plan</button><button type="button" class="act-btn" id="b-svg">Export SVG</button></div>
+        <button type="button" class="act-btn" id="b-photo" title="A photo-quality picture of the 3D view">Photo render</button><button type="button" class="act-btn" id="b-print">Print plan</button><button type="button" class="act-btn" id="b-svg">Export SVG</button></div>
       <button type="button" class="ghost-btn" id="b-reset" hidden title="Rebuild the drawing from the proposal (undo brings it back)">Reset</button>
       <div class="saveg"><button type="button" class="save-btn" id="b-save" disabled>Save to proposal</button></div>
     </div>
@@ -2122,7 +2131,7 @@
           + pick('b:rail', 'Railing', RAIL_OPTS.map(([k, n]) => [k, n]), b.rail)
           + pick('b:infill', 'Balusters / infill', [['', 'Standard for this railing'], ['black', 'Black balusters'], ['bronze', 'Bronze balusters'], ['cable', 'Cable'], ['rod', 'Iron rod']], b.infill || ''), 'all decks, stairs and landings')
         + grp('Skirting', pick('b:skirt', 'Skirting', [['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']], b.skirt), 'decks and landings, unless one has its own')
-        + grp('Lighting', pick('b:lights', 'Deck lights', [['', 'None'], ['posts', 'Post cap lights'], ['stairs', 'Stair lights'], ['both', 'Post caps and stairs']], b.lights || ''), 'see them with Dusk or Night in the 3D view');
+        + grp('Lighting', pick('b:lights', 'Deck lights', [['', 'Post caps and stairs'], ['posts', 'Post cap lights only'], ['stairs', 'Stair lights only'], ['none', 'None']], b.lights === 'both' ? '' : b.lights || ''), 'they come on at Dusk and Night in the 3D view');
       else if (propTab === 'porch') h += grp('Porch finishes', pick('b:trim', 'Trim color', OPTS.trims.map(x => [x.key, x.name]), b.trim), 'all porches')
         + `<span class="ro phint">Select a porch on the plan for its size, roof, walls, door, steps and skirting</span>`;
       else h += houseProps();
@@ -2404,6 +2413,39 @@
     $('sheet-frame')?.addEventListener('change', (ev) => { try { localStorage.setItem('qx-sheet-pages', ev.target.value); } catch { /* private window */ } });
     const askPlan = (action) => { clearTimeout(sendT); if (!frame?.contentWindow || !OPTS) return; frame.contentWindow.postMessage(renderModel(), '*'); frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: $('sheet').value, action }, '*'); };
     $('b-print').addEventListener('click', () => askPlan('print'));
+    // ── Photo render: the 3D view redrawn as a photograph (api/_render.js) ──
+    // The 3D view hands over its picture and the exact parts list; the server asks the image
+    // model; the picture shows here to download. Each render is a fresh try, so "Again" differs.
+    let photoBox = null, photoBusy = false;
+    const photoShow = (inner) => {
+      if (!photoBox) { photoBox = document.createElement('div'); photoBox.className = 'photo'; photoBox.addEventListener('click', (ev) => { if (ev.target === photoBox && !photoBusy) photoBox.remove(); }); }
+      photoBox.innerHTML = `<div class="card" role="dialog" aria-label="Photo render">${inner}</div>`; if (!photoBox.isConnected) document.body.appendChild(photoBox);
+      photoBox.querySelector('#ph-close')?.addEventListener('click', () => photoBox.remove());
+      photoBox.querySelector('#ph-again')?.addEventListener('click', photoRender);
+    };
+    const photoHead = (extra = '') => `<div class="row"><b>Photo render</b>${extra}<button type="button" class="plain" id="ph-close">Close</button></div>`;
+    function photoRender() {
+      if (photoBusy || !frame?.contentWindow || !OPTS) return;
+      photoBusy = true; photoShow(photoHead() + '<p class="msg">Making the picture… about 20 seconds</p>');
+      const start = () => { clearTimeout(sendT); frame.contentWindow.postMessage(renderModel(), '*'); setTimeout(() => frame.contentWindow.postMessage({ type: 'qx-render-request' }, '*'), 700); };
+      // the 3D view has to be on screen to be photographed
+      if (document.body.dataset.view === '2d') { setView('3d'); setTimeout(start, 1800); } else start();
+    }
+    window.addEventListener('message', async (ev) => {
+      if (ev.source !== frame?.contentWindow || ev.data?.type !== 'qx-render-data' || !photoBusy) return;
+      try {
+        const token = await authToken(), image = String(ev.data.image || '').split(',')[1] || '';
+        const r = await fetch('/api/ai-chat?task=render', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ image, prompt: ev.data.prompt }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.image) throw new Error(d.error || `The render failed (${r.status}).`);
+        const src = `data:${d.mime || 'image/png'};base64,${d.image}`;
+        photoShow(photoHead(`<a class="act-btn" href="${src}" download="deck-plus-render.png">Download</a><button type="button" class="plain" id="ph-again">Again</button>`) + `<img src="${src}" alt="Photo render of the design">`);
+      } catch (e) {
+        photoShow(photoHead('<button type="button" class="plain" id="ph-again">Try again</button>') + `<p class="msg err">${String(e.message || e).replace(/</g, '&lt;')}</p>`);
+      }
+      photoBusy = false;
+    });
+    $('b-photo').addEventListener('click', photoRender);
     // Whether the design goes on the customer's proposal link (saved with the design).
     // It lets go of focus right away: Space is the pan key, and Space on a focused checkbox would
     // silently flip it.
