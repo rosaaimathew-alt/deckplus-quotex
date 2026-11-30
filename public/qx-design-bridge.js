@@ -20,6 +20,14 @@
     return data.session
   }
   window.qxDesignStore = {
+    // Every item in the office's catalog (name and category only), for "+ Catalog" in the editor.
+    async catalog() {
+      await session()
+      const { data, error } = await sb.from('catalog_items').select('id, data').is('deleted_at', null).limit(3000)
+      if (error) throw new Error(error.message)
+      return (data || []).map(r => ({ id: r.id, name: String(r.data?.name || '').trim(), category: String(r.data?.category || '').trim() })).filter(x => x.name)
+        .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
+    },
     async load(pid) {
       await session()
       const { data, error } = await sb.from('proposal_designs').select('data, updated_at').eq('proposal_id', String(pid)).maybeSingle()

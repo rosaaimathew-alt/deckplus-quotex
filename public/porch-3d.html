@@ -2720,9 +2720,10 @@
     [-1, 1].forEach(sd => { const x = hx + sd * (HW / 2 + 0.5), g2 = gy + (sd === split ? RISE : 0); B(0.22, g2 - 0.4, 0.18, M.gutter(), x, (g2 + 0.4) / 2, 1.3); B(0.22, 0.2, 0.9, M.gutter(), x, 0.2, 1.75); });
 
     // Doors behind each attached section, windows in the gaps.
-    const doors = [...att.map(s => ({ x: s.x, w: s.kind === 'deck' ? 6 : 3, y: s.kind === 'porch' && s.floor === 'patio' ? 0.33 : FF, kind: s.kind })),
+    const slide = (o, half) => Math.max(-half, Math.min(half, Number(o) || 0));                 // the door stays behind its porch or deck
+    const doors = [...att.map(s => ({ x: s.x + slide(s.hdoor, s.w / 2 - 2.5), w: s.kind === 'deck' ? 6 : 3, y: s.kind === 'porch' && s.floor === 'patio' ? 0.33 : FF, kind: s.kind })),
       ...freeAt.filter(p => !att.some(s => rect(s).x0 < (p.houseSpan[0] + p.houseSpan[1]) / 2 && rect(s).x1 > (p.houseSpan[0] + p.houseSpan[1]) / 2))
-        .map(p => ({ x: (p.houseSpan[0] + p.houseSpan[1]) / 2, w: 6, y: p.h, kind: 'deck' }))];
+        .map(p => ({ x: (p.houseSpan[0] + p.houseSpan[1]) / 2 + slide(p.hdoor, (p.houseSpan[1] - p.houseSpan[0]) / 2 - 3.5), w: 6, y: p.h, kind: 'deck' }))];
     // A house matched from a photo has its own doors where the photo shows them (not made-up ones).
     if (hs && Array.isArray(hs.doors) && hs.doors.length) {
       const wW = Math.min(HW, hs.wallWidthFt);
@@ -3072,6 +3073,13 @@
       B(gw * 0.7, 0.07, 0.07, yDark(), 0, 2.87 + gd * 0.3, gd / 2 * 0.86 + 0.1);
       B(gw, 0.32, 0.07, ySteel(), 0, 2.28, gd / 2 + 0.02); for (let k = 0; k < 4; k++) { const kn = yAdd(new THREE.CylinderGeometry(0.08, 0.08, 0.08, 12), yDark(), (k - 1.5) * gw / 4.6, 2.28, gd / 2 + 0.08); kn.rotation.x = Math.PI / 2; }
       [-1, 1].forEach(q => B(Math.max(0.6, (p.w - gw) / 2), 0.08, gd * 0.8, ySteel(), q * (gw / 2 + Math.max(0.6, (p.w - gw) / 2) / 2), 2.82, 0));
+    },
+    pergola(p) {
+      const w = p.w, d = p.d, m = M.trim(), H = 8.6, px = w / 2 - 0.5, pz = d / 2 - 0.5;
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => { B(0.5, H, 0.5, m, a * px, H / 2, b * pz); B(0.72, 0.35, 0.72, m, a * px, 0.18, b * pz); });
+      [-1, 1].forEach(b => [-0.2, 0.2].forEach(o => B(w + 1.6, 0.75, 0.13, m, 0, H + 0.38, b * pz + o)));            // doubled beams front and back
+      for (let x = -w / 2 - 0.3; x <= w / 2 + 0.31; x += Math.max(1.2, (w + 0.6) / Math.max(4, Math.round((w + 0.6) / 1.5)))) B(0.13, 0.62, d + 1.8, m, x, H + 1.06, 0);   // rafters
+      for (let z = -d / 2; z <= d / 2 + 0.01; z += Math.max(1, d / Math.max(3, Math.round(d / 1.4)))) B(w + 1.2, 0.12, 0.12, m, 0, H + 1.43, z);                             // purlins
     },
     light(p) {
       B(0.1, 1.5, 0.1, M.metal(), 0, 0.75, 0); yAdd(new THREE.ConeGeometry(0.34, 0.22, 14), M.metal(), 0, 1.74, 0);
@@ -3525,7 +3533,10 @@ ${CHECK} No split screen and no text.`;
     // The editor asks for what a photo render needs: the view as it is now, and the parts list.
     window.addEventListener('message', (ev) => {
       if (ev.source !== window.parent || ev.data?.type !== 'qx-render-request') return;
-      window.parent.postMessage({ type: 'qx-render-data', image: snapshot(1400), prompt: promptText() }, '*');
+      // with a photo of the real house, the picture is built onto that house (photo left, model right)
+      const reply = async () => { const raw = snapshot(1400); window.parent.postMessage({ type: 'qx-render-data', image: housePhoto ? await composite(raw) : raw, prompt: housePhoto ? housePrompt() : promptText() }, '*'); };
+      if (typeof ev.data.house === 'string' && ev.data.house) { const im = new Image(); im.onload = () => { housePhoto = im; reply(); }; im.onerror = () => { housePhoto = null; reply(); }; im.src = ev.data.house; }
+      else { if (ev.data.house === null) housePhoto = null; reply(); }
     });
     // The editor asks for the floor plan on the design sheet (to print or export).
     window.addEventListener('message', (ev) => {
