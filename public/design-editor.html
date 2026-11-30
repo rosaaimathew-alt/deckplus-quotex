@@ -914,13 +914,27 @@
     const n = Math.max(1, Math.ceil((top - bottom) / RISE_MAX)), len = (n - 1) * RUN;
     return { host, top, bottom, n, rise: (top - bottom) / n, len, foot };
   }
-  // Keep one steps piece per porch on a deck floor and per raised patio, unless it was deleted.
-  const wantsSteps = (o) => o.steps !== false && ((o.type === 'porch' && o.floor === 'deck') || (o.type === 'patio' && Number(o.wallH) > 0));
+  // Keep one steps piece per porch on a deck floor, unless it was deleted.
+  const wantsSteps = (o) => o.steps !== false && o.type === 'porch' && o.floor === 'deck';
   function syncAttached() {
     S.els = S.els.filter(e => e.of == null || (byId(e.of) && wantsSteps(byId(e.of))));
     S.els.filter(wantsSteps).forEach(o => {
       if (S.els.some(e => e.of === o.id)) return;
-      S.els.push({ id: nextId++, type: 'stairs', of: o.id, x: o.x, z: (o.type === 'porch' && o.tie !== 'free' ? 0 : o.z) + o.d, rot: 0, w: o.type === 'patio' ? 5 : 4 });
+      S.els.push({ id: nextId++, type: 'stairs', of: o.id, x: o.x, z: (o.type === 'porch' && o.tie !== 'free' ? 0 : o.z) + o.d, rot: 0, w: 4 });
+    });
+    // A raised patio's steps are stairs like a deck's: drag them along any side, stretch them,
+    // wrap a corner, add more. Each remembers its patio (on), so it stays on it when the patio
+    // is resized and goes when the patio drops to grade. A patio gets one set at its front the
+    // first time it is raised.
+    S.els.forEach(e => { if (e.type !== 'stairs' || e.of != null) return; const h = edgeHost(e)?.el; if (h?.type === 'patio') e.on = h.id; else if (h) delete e.on; });
+    S.els = S.els.filter(e => e.on == null || (byId(e.on) && Number(byId(e.on).wallH) > 0));
+    S.els.filter(o => o.type === 'patio').forEach(o => {
+      if (!(Number(o.wallH) > 0)) { delete o.stepsOn; return; }
+      S.els.filter(e => e.on === o.id && edgeHost(e)?.el !== o).forEach(e => snapStairs(e, Infinity, [e.x, e.z], o));
+      if (o.stepsOn || o.steps === false) return;
+      o.stepsOn = true;
+      const hp = polyOf(o), e = { id: nextId++, type: 'stairs', x: o.x, z: o.z, rot: 0, w: 5, on: o.id };
+      if (snapStairs(e, Infinity, [centroid(hp)[0], Math.max(...hp.map(q => q[1])) + 0.5], o)) S.els.push(e);
     });
   }
   function stairFootprint(e) {
@@ -1788,7 +1802,7 @@
       const hit = spaceDown ? null : hitElement(x, z);
       if (hit && ev.altKey) {                         // Alt/Option-drag: drag a copy, leave the original
         const c = JSON.parse(JSON.stringify(hit)); c.id = nextId++; S.els.push(c); sel = c.id; drag = { kind: 'move', e: c, f0: [x, z], snap0: JSON.stringify(c) };
-      } else if (hit) { sel = hit.id; drag = { kind: 'move', e: hit, f0: [x, z], snap0: JSON.stringify(hit) }; }
+      } else if (hit) { sel = hit.id; drag = { kind: 'move', e: hit, f0: [x, z], snap0: JSON.stringify(hit), riders: hit.type === 'patio' ? S.els.filter(o => o.on === hit.id).map(o => ({ o, x: o.x, z: o.z })) : [] }; }
       else { sel = null; drag = { kind: 'pan', s0: [ev.clientX, ev.clientY], vb0: { ...vb } }; }
     }
     svg.setPointerCapture(ev.pointerId); changed(false);
@@ -1822,6 +1836,7 @@
       else if (e.type === 'patio') { e.x = snapV(o.x + dx); e.z = Math.max(0, snapV(o.z + dz)); }
       // stairs: onto the side of a deck the pointer is beside (within 4′) or over; loose anywhere else
       else if (e.of == null && !snapStairs(e, 4, [x, z])) { e.x = o.x + dx; e.z = o.z + dz; snapStairs(e); }
+      if (drag.riders?.length) { const q0 = polyOf(o)[0], q1 = polyOf(e)[0]; drag.riders.forEach(r => { r.o.x = r.x + q1[0] - q0[0]; r.o.z = r.z + q1[1] - q0[1]; }); }
     }
     if (drag.kind === 'lot') { const A = lotOf().auto;
       if (drag.what === 'lot') { A.ox = snapV(drag.ox + x - drag.x0, 0.5); A.oz = snapV(drag.oz + z - drag.z0, 0.5); }
@@ -2724,12 +2739,12 @@
       h = `<b>${o?.type === 'patio' ? 'Patio block steps' : 'Porch steps'}</b>${o?.type === 'porch' ? pick('boxed', 'Sides', [['', 'Open stringers'], ['1', 'Boxed']], e.boxed ? '1' : '') : ''}<label>Steps<span class="ro">${i.n - 1} treads · from ${fmt(i.top)}</span></label><span class="ro" style="align-self:center">Sits at the ${o?.type === 'patio' ? 'patio front' : 'porch door'} · Delete removes it</span>`;
     } else if (stairInfo(e).run) {
       const i = stairInfo(e), k = i.run.corners.length;
-      h = `<b>Stairs</b>${num('w', 'Width along the deck', e.w, 0.5, 3)}<label>From → to<span class="ro">${fmt(i.top)} → grade</span></label><label>Steps<span class="ro">${i.n} risers · ${(i.rise * 12).toFixed(1)}″ rise · ${i.n - 1} treads</span></label><span class="ro" style="align-self:center">Box steps around ${k === 1 ? 'the corner' : k + ' corners'} · drag an end to stretch or shorten</span>`;
+      h = `<b>${e.on != null ? 'Patio steps' : 'Stairs'}</b>${num('w', e.on != null ? 'Width along the patio' : 'Width along the deck', e.w, 0.5, 3)}<label>From → to<span class="ro">${fmt(i.top)} → grade</span></label><label>Steps<span class="ro">${i.n} risers · ${(i.rise * 12).toFixed(1)}″ rise · ${i.n - 1} treads</span></label><span class="ro" style="align-self:center">${e.on != null ? 'Block steps' : 'Box steps'} around ${k === 1 ? 'the corner' : k + ' corners'} · drag an end to stretch or shorten</span>`;
     } else {
       const i = stairInfo(e);
-      h = `<b>Stairs</b>${num('rot', 'Angle°', e.rot, 45, -180)}${num('w', 'Width', e.w, 0.5, 3)}${pick('boxed', 'Sides', [['', 'Open stringers'], ['1', 'Boxed']], e.boxed ? '1' : '')}<label>From → to<span class="ro">${fmt(i.top)} → ${i.foot ? 'landing ' + fmt(i.bottom) : 'grade'}</span></label><label>Steps<span class="ro">${i.n} risers · ${(i.rise * 12).toFixed(1)}″ rise · ${i.n - 1} treads</span></label>${e.manual ? '<button type="button" id="b-square">Square to edge</button>' : ''}`
+      h = `<b>${e.on != null ? 'Patio steps' : 'Stairs'}</b>${num('rot', 'Angle°', e.rot, 45, -180)}${num('w', 'Width', e.w, 0.5, 3)}${e.on != null ? '' : pick('boxed', 'Sides', [['', 'Open stringers'], ['1', 'Boxed']], e.boxed ? '1' : '')}<label>From → to<span class="ro">${fmt(i.top)} → ${i.foot ? 'landing ' + fmt(i.bottom) : 'grade'}</span></label><label>Steps<span class="ro">${i.n} risers · ${(i.rise * 12).toFixed(1)}″ rise · ${i.n - 1} treads</span></label>${e.manual ? '<button type="button" id="b-square">Square to edge</button>' : ''}`
         + `<span class="hrow"><span class="ro">Turn</span><button type="button" class="ghost-btn" data-st="rot:90" title="Turn 90° counter-clockwise">↺ 90°</button><button type="button" class="ghost-btn" data-st="rot:45">↺ 45°</button><button type="button" class="ghost-btn" data-st="rot:-45">↻ 45°</button><button type="button" class="ghost-btn" data-st="rot:-90" title="Turn 90° clockwise">↻ 90°</button><button type="button" class="ghost-btn" data-st="corner">Off nearest corner</button></span>`
-        + `<span class="hrow"><span class="ro">Landing partway down, then</span><button type="button" class="ghost-btn" data-st="land:straight">Straight</button><button type="button" class="ghost-btn" data-st="land:left">Turn left</button><button type="button" class="ghost-btn" data-st="land:right">Turn right</button></span>`;
+        + (e.on != null ? '' : `<span class="hrow"><span class="ro">Landing partway down, then</span><button type="button" class="ghost-btn" data-st="land:straight">Straight</button><button type="button" class="ghost-btn" data-st="land:left">Turn left</button><button type="button" class="ghost-btn" data-st="land:right">Turn right</button></span>`);
     }
     p.innerHTML = h; p.hidden = false; bindHouse(p);
     p.querySelectorAll('[data-ptab]').forEach(b => b.addEventListener('click', () => { propTab = b.dataset.ptab; renderProps(); }));
@@ -2844,14 +2859,14 @@
       plats.push({ hdoor: Number(e.hdoor) || 0, pts, h, edges: eds, posts: fr.length ? fr.flatMap(r => r.posts) : posts, beams, houseSpan, skirt: e.skirt || null, ...topBoards(e) });
     });
     S.els.filter(e => e.type === 'stairs' && e.of == null).forEach(e => { const i = stairInfo(e);
-      if (i.run) { const r = i.run; if (i.n > 1) wraps.push({ top: i.top, bottom: 0, n: i.n, rise: i.rise, len: Math.round(r.len * 2) / 2, corners: r.corners.length,
+      if (i.run) { const r = i.run; if (i.n > 1) wraps.push({ block: e.on != null, top: i.top, bottom: 0, n: i.n, rise: i.rise, len: Math.round(r.len * 2) / 2, corners: r.corners.length,
         levels: Array.from({ length: i.n - 1 }, (_, k) => runPoly(r, (k + 1) * RUN)), treads: Array.from({ length: Math.max(0, i.n - 2) }, (_, k) => runOut(r, (k + 1) * RUN)),
         mitres: r.corners.map((c, k) => [c.q, runOut(r, i.len)[k + 1]]) }); return; }
-      stairs.push({ x: e.x, z: e.z, rot: e.rot, w: e.w, top: i.top, bottom: i.bottom, n: i.n, rise: i.rise, foot: !!i.foot, boxed: !!e.boxed }); });
+      stairs.push({ x: e.x, z: e.z, rot: e.rot, w: e.w, top: i.top, bottom: i.bottom, n: i.n, rise: i.rise, foot: !!i.foot, boxed: !!e.boxed, block: e.on != null }); });
     const sections = [];
     S.els.forEach(e => {
       if (e.type === 'porch') sections.push({ id: e.id, kind: 'porch', hdoor: Number(e.hdoor) || 0, fireplace: e.fireplace || '', fireWall: e.fireWall || 'front', fireStone: e.fireStone || 'gray', x: e.x, z: e.tie === 'free' ? e.z : 0, w: e.w, d: e.d, type: e.ptype, tie: e.tie, roof: e.roof, floor: e.floor, wallH: e.wallH, enclose: e.enclose, cornerSide: e.cornerSide, sideGable: e.sideGable, gableEnd: e.gableEnd, pitch: Number(e.pitch) > 0 ? Number(e.pitch) : null, skirt: e.skirt || 'none', doorWall: e.doorWall || 'front', doorPos: e.doorPos ?? null, stairW: e.stairW || 4, landing: e.landing || 'none', steps: e.steps !== false, stairBox: S.els.find(x => x.of === e.id)?.boxed ? 'boxed' : 'open' });
-      if (e.type === 'patio') sections.push({ id: e.id, kind: 'patio', x: e.x, z: e.z, w: e.w, d: e.d, pts: e.pts || null, paver: e.paver || null, pattern: e.pattern || null, pcolor: e.pcolor || null, mat: e.mat, wallH: Number(e.wallH) || 0, wallLen: Number(e.wallLen) || 0, steps: e.steps !== false });
+      if (e.type === 'patio') sections.push({ id: e.id, kind: 'patio', x: e.x, z: e.z, w: e.w, d: e.d, pts: e.pts || null, paver: e.paver || null, pattern: e.pattern || null, pcolor: e.pcolor || null, mat: e.mat, wallH: Number(e.wallH) || 0, wallLen: Number(e.wallLen) || 0, steps: false });
     });
     const porchOnDeck = S.els.find(e => e.type === 'porch' && e.floor === 'deck');
     const H = porchOnDeck ? porchOnDeck.h : Math.max(3, ...plats.filter(q => q.houseSpan).map(q => q.h));
