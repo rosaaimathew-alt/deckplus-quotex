@@ -4,8 +4,8 @@
  *   1. the sender's own connected mailbox (Settings › Email Account)
  *   2. the mailbox of the team member with the sender's email address
  *      (e.g. signing codes go out from the rep who sent the contract)
- *   3. the company mailbox (one marked for company emails, else an office /
- *      admin member's, else any connected one)
+ *   3. the company mailbox (one marked for company emails, else an office
+ *      member's, else an admin's, else any connected one)
  *   4. a Google account connected with the Connect Google button
  *   5. a mailbox set on the server: SMTP_HOST / SMTP_PORT / SMTP_USER /
  *      SMTP_PASS, or GMAIL_USER + GMAIL_APP_PASSWORD

@@ -59,8 +59,11 @@ begin
           order by m.updated_at desc limit 1);
 end $$;
 
--- The company mailbox: the one marked for company emails, else an office /
--- admin member's, else the most recently connected one. p_org null = any.
+-- The company mailbox: the one marked for company emails, else an office
+-- member's, else an admin's, else the most recently connected one. Office comes
+-- before admin so alerts nobody sends by hand (a sub's invoice, an approval)
+-- never run through the owner's own mailbox while the office has one connected.
+-- p_org null = any.
 create or replace function public.mail_account_company_s(p_org uuid, s text)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
@@ -68,7 +71,7 @@ begin
   return (select to_jsonb(m) from public.mail_accounts m
           left join public.org_members om on om.user_id = m.user_id
           where m.secret_enc <> '' and (p_org is null or m.org_id = p_org)
-          order by m.company_default desc, (om.role in ('office', 'admin')) desc nulls last, m.updated_at desc
+          order by m.company_default desc, (om.role = 'office') desc nulls last, (om.role = 'admin') desc nulls last, m.updated_at desc
           limit 1);
 end $$;
 

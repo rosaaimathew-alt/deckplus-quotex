@@ -3517,7 +3517,7 @@ ${CHECK} No split screen and no text.`;
       S.sections.forEach(x => {
         if (x.kind === 'porch') {
           const dp = porchDoors(x), wall = x.type === 'open' ? (dp.stairs ? 'front' : null) : ['front', 'left', 'right'].includes(x.doorWall) && dp[x.doorWall]?.length ? x.doorWall : ['front', 'right', 'left'].find(k => dp[k]?.length);
-          let pos = x.type === 'open' ? dp.stairs.c : dp[wall][0];
+          let pos = !wall ? null : x.type === 'open' ? dp.stairs.c : dp[wall][0];      // an open porch on a slab has no steps, so no door spot
           if (wall && x.type !== 'open') {         // where the panel layout actually put the door
             const pl = porchPlan(x), list = x.type === 'sunroom' ? pl.walls?.[wall] : pl.walls?.[wall]?.open;
             const dd = (list || []).filter(o => o.door).sort((a, b) => Math.abs((a.a + a.b) / 2 - pos) - Math.abs((b.a + b.b) / 2 - pos))[0];
