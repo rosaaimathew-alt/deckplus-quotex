@@ -72,6 +72,25 @@ async function latestRecord(kv, recordId) {
   return { recordId: id, rec }
 }
 
+// ── A customer signing their proposal online ────────────────────────────────
+// What a signature covers: the scope and the prices. A change to either after
+// signing sets the signature aside.
+const pricedPart = (s) => JSON.stringify([s?.total ?? null, s?.subtotal ?? null, s?.isAlaCarte ? 1 : 0, s?.lines || [], s?.packages || [], s?.upgrades || []])
+// What goes back to a browser: never the signer's network address.
+const publicAcceptance = (a) => (a ? { name: a.name, at: a.at, signature: a.signature, choice: a.choice || null, choiceLabel: a.choiceLabel || null, amount: a.amount ?? null } : null)
+// Mark (or clear) the signature on the proposal itself so the office's lists
+// show it. The link's own record stays the proof. Never breaks the customer's page.
+async function recordAcceptance(proposalId, acceptance) {
+  if (proposalId == null) return
+  try {
+    const sb = db()
+    const { data: row } = await sb.from('proposals').select('id, data').eq('id', String(proposalId)).is('deleted_at', null).maybeSingle()
+    if (!row) return
+    const { acceptance: _was, ...rest } = row.data || {}
+    await sb.from('proposals').update({ data: acceptance ? { ...rest, acceptance } : rest }).eq('id', row.id)
+  } catch (err) { console.error('recordAcceptance:', String(err?.message || err).slice(0, 200)) }
+}
+
 const originOf = (req) => {
   const host = req.headers['x-forwarded-host'] || req.headers.host || 'www.deckplus.app'
   return `${host.includes('localhost') ? 'http' : 'https'}://${host}`
@@ -239,7 +258,15 @@ export default async function handler(req, res) {
         // (the old customer's link must never show someone else's proposal).
         const who = (s) => String(s?.client || '').toLowerCase().replace(/[^a-z0-9]/g, '')
         if (existing && who(existing.snapshot) && who(existing.snapshot) !== who(snapshot)) viewToken = null
-        else if (existing) await kv.set(`pview:${viewToken}`, { ...existing, snapshot, updatedAt: Date.now() })
+        else if (existing) {
+          // A signature is for the proposal as it was signed. If the scope or the
+          // prices change after that, the signature is set aside (kept as
+          // priorAcceptance) and the customer signs the new one.
+          const { acceptance, ...rest } = existing
+          const kept = acceptance && pricedPart(existing.snapshot) === pricedPart(snapshot)
+          await kv.set(`pview:${viewToken}`, { ...rest, ...(kept ? { acceptance } : acceptance ? { priorAcceptance: acceptance } : {}), snapshot, updatedAt: Date.now() })
+          if (acceptance && !kept) await recordAcceptance(existing.proposalId, null)
+        }
         else viewToken = null
       }
       if (!viewToken) {
@@ -278,7 +305,45 @@ export default async function handler(req, res) {
       // Strip contact PII from the PUBLIC response — the quote page doesn't need
       // the customer's email/phone, so don't expose it to anyone holding the link.
       const { email, phone, ...publicSnapshot } = rec.snapshot || {}
-      return res.json({ snapshot: publicSnapshot, openCount: opens.length, choice: rec.choice?.key || null })
+      return res.json({ snapshot: publicSnapshot, openCount: opens.length, choice: rec.choice?.key || null, acceptance: publicAcceptance(rec.acceptance) })
+    }
+
+    // ── PUBLIC: the customer signs (accepts) the proposal ─────────────
+    // Their typed name and drawn signature are stored on the link with the
+    // time, the package and the price they accepted. Signed once: a second
+    // try returns the first signature. The person who made the proposal gets
+    // a pop-up, and the proposal row is marked so the office sees it.
+    if (token.startsWith('psign-')) {
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+      const viewToken = token.slice('psign-'.length)
+      const rec = await kv.get(`pview:${viewToken}`)
+      if (!rec) return res.status(404).json({ error: 'Proposal not found' })
+      if (rec.acceptance) return res.json({ ok: true, acceptance: publicAcceptance(rec.acceptance) })
+      const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 80)
+      const signature = String(req.body?.signature || '')
+      if (name.length < 2) return res.status(400).json({ error: 'Type your full name.' })
+      if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(signature) || signature.length < 200 || signature.length > 400000) return res.status(400).json({ error: 'Sign in the box first.' })
+      const s = rec.snapshot || {}
+      const exp = s.expiration ? new Date(`${s.expiration}T23:59:59`) : null
+      if (exp && !Number.isNaN(exp.getTime()) && exp.getTime() < Date.now() - 86400000) return res.status(400).json({ error: 'This proposal has expired. Please ask us for an updated copy.' })
+      const packages = s.packages || []
+      let pkg = null
+      if (packages.length) {
+        pkg = packages.find(p => p.key === String(req.body?.key || '')) || packages.find(p => p.key === rec.choice?.key) || null
+        if (!pkg) return res.status(400).json({ error: 'Choose a package first.' })
+      }
+      const acceptance = {
+        name, signature, at: Date.now(),
+        ip: (req.headers['x-forwarded-for'] || '').split(',')[0].trim(),
+        ua: String(req.headers['user-agent'] || '').slice(0, 200),
+        ...(pkg ? { choice: pkg.key, choiceLabel: String(pkg.label || '').slice(0, 40) } : {}),
+        // à la carte has no single total: the office confirms which options
+        amount: pkg ? Number(pkg.total) || 0 : s.isAlaCarte ? null : Number(s.total) || 0,
+      }
+      await kv.set(`pview:${viewToken}`, { ...rec, ...(pkg && rec.choice?.key !== pkg.key ? { choice: { key: pkg.key, at: acceptance.at } } : {}), acceptance })
+      await recordAcceptance(rec.proposalId, { name, at: acceptance.at, amount: acceptance.amount, ...(pkg ? { choice: pkg.key } : {}) })
+      if (rec.proposalId != null) await alertMakerOfOpen({ kind: 'signed', proposalId: rec.proposalId, client: s.client || name, origin: originOf(req), quietKey: `notify:signed:${viewToken}`, kv })
+      return res.json({ ok: true, acceptance: publicAcceptance(acceptance) })
     }
 
     // ── PUBLIC: the customer picks a Good / Better / Best package ─────
@@ -341,6 +406,7 @@ export default async function handler(req, res) {
         opens,
         openCount: opens.length,
         choice: rec?.choice || null,
+        acceptance: rec?.acceptance ? { ...publicAcceptance(rec.acceptance), ip: rec.acceptance.ip || '' } : null,
         contact: { name: s.client || '', email: s.email || '', phone: s.phone || '' },
       })
     }

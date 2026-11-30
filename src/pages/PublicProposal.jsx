@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { rangeText, DEPOSIT_PCT } from '../lib/priceRange'
 import PackageChoices from '../components/PackageChoices'
+import ProposalSign from '../components/ProposalSign'
 
 // Public, read-only proposal a customer opens from the email link. Fetching it
 // records the open server-side (that's the tracking) and returns a display-only
@@ -17,6 +18,8 @@ export default function PublicProposal() {
   const [chosen, setChosen] = useState('better')
   const [saving, setSaving] = useState('')
   const [chooseError, setChooseError] = useState('')
+  // Signed online: { name, at, signature } once the customer has accepted
+  const [acceptance, setAcceptance] = useState(null)
 
   useEffect(() => {
     let alive = true
@@ -26,14 +29,15 @@ export default function PublicProposal() {
         if (!r.ok) throw new Error(d.error || 'This proposal link is no longer available.')
         return d
       })
-      .then(d => { if (alive) { setState({ loading: false, error: '', snapshot: d.snapshot || null }); if (d.choice) setChosen(d.choice) } })
+      .then(d => { if (alive) { setState({ loading: false, error: '', snapshot: d.snapshot || null }); if (d.choice) setChosen(d.choice); setAcceptance(d.acceptance || null) } })
       .catch(err => { if (alive) setState({ loading: false, error: err.message, snapshot: null }) })
     return () => { alive = false }
   }, [token])
 
   const { loading, error, snapshot } = state
   const choose = async (key) => {
-    if (key === chosen || saving) return
+    // the package is part of what was signed
+    if (key === chosen || saving || acceptance) return
     const was = chosen
     setChosen(key); setSaving(key); setChooseError('')
     try {
@@ -232,17 +236,9 @@ export default function PublicProposal() {
             <p style={{ margin: 0 }}>Any changes resulting in additional charges must be paid at the time of the change. If the inspector requires engineering, it will result in an additional charge.</p>
           </div>
 
-          {/* Signature lines */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 40, marginTop: 32 }}>
-            <div>
-              <div style={{ borderBottom: `1px solid ${INK}`, paddingBottom: 28, marginBottom: 6 }} />
-              <p style={{ margin: 0, fontSize: 11, color: SOFT }}>Client Signature &amp; Date</p>
-            </div>
-            <div>
-              <div style={{ borderBottom: `1px solid ${INK}`, paddingBottom: 28, marginBottom: 6 }} />
-              <p style={{ margin: 0, fontSize: 11, color: SOFT }}>Contractor Signature &amp; Date</p>
-            </div>
-          </div>
+          {/* The customer signs here; the printed signature lines stay */}
+          <ProposalSign token={token} accent={accent} acceptance={acceptance} onSigned={setAcceptance}
+            packageKey={(s.packages || []).length ? chosen : null} />
         </div>
 
         <div style={{ background: TINT, padding: '14px 32px', borderTop: `1px solid ${FAINT}` }}>

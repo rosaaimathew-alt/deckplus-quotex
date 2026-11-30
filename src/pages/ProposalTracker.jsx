@@ -729,6 +729,14 @@ function bestInGroup(all) {
 // Appointment date for a proposal: when the estimate/appointment happened.
 const apptDate = (p) => p?.createdAt || p?.sentAt || p?.closedAt || null
 
+// The customer signed this proposal online (the share link's Accept & sign):
+// who and when, under its status.
+const signedTag = (p) => (p.acceptance?.at ? (
+  <p className="text-[11px] font-medium text-green-700 mt-1 whitespace-nowrap" title={`Signed online by ${p.acceptance.name || 'the customer'}`}>
+    Signed {new Date(p.acceptance.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+  </p>
+) : null)
+
 // The sales rep who created a proposal, by name, for office/admin views.
 // Periods for the Numbers strip on the proposal list.
 const STATS_PERIODS = [
@@ -851,6 +859,7 @@ function ListView({ proposals, filterStatus, onStatusChange, onReminderOpen, onO
           </td>
           <td className="px-3 py-3">
             <StatusSelect value={p.status} onChange={e => onStatusChange(p, e.target.value)} />
+            {signedTag(p)}
           </td>
           {showRep && (
             <td className="px-3 py-3 text-xs text-gray-700 whitespace-nowrap">
@@ -1062,6 +1071,7 @@ function ListView({ proposals, filterStatus, onStatusChange, onReminderOpen, onO
                       <td className="px-3 py-2.5 text-right text-xs font-semibold text-gray-700">${fmt(alt.total || 0)}</td>
                       <td className="px-3 py-2.5">
                         <StatusSelect value={alt.status} onChange={e => onStatusChange(alt, e.target.value)} />
+                        {signedTag(alt)}
                       </td>
                       {showRep && <td className="px-3 py-2.5 text-xs text-gray-500 whitespace-nowrap">{repName(members, alt.ownerId)}</td>}
                       <td />
@@ -1159,6 +1169,7 @@ function PipelineView({ proposals, onStatusChange, showRep }) {
                     {next && (
                       <p className={`inline-block max-w-full text-xs mt-2 rounded px-1.5 py-0.5 ${next.late ? 'bg-orange-50 text-orange-800 font-medium' : 'bg-[var(--brand-50)] text-[var(--brand-800)]'}`}>{next.text}</p>
                     )}
+                    {signedTag(p)}
                     {p.winLossReason?.category && (
                       <p className={`text-xs mt-1 font-medium ${p.status === 'Won' ? 'text-green-600' : 'text-red-500'}`}>
                         {p.winLossReason.category}
