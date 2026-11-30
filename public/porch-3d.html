@@ -2247,6 +2247,26 @@
         [['left', xL], ['right', xR]].forEach(([k, x]) => pl.walls[k].cols.slice(0, -1).forEach(z => lamCol(x, Math.max(z, col / 2), sideTop(z))));
       }
 
+      // ── Coach lights: a lantern on every other column, on the front and on each side that
+      // isn't the house (part of the whole-project lighting).
+      if (hasLight('porch')) {
+        const every2 = (list) => list.slice().sort((a, b) => a - b).filter((v, k, all) => all.indexOf(v) === k).filter((_, k) => k % 2 === 0);
+        const lantern = (x, z, ry, top) => withG(group(x, 0, z, ry), () => {          // +z is out from the column
+          const y = Math.min(fy + 6.3, top - 1.2), o = col / 2;
+          B(0.34, 0.5, 0.05, yDark(), 0, y, o + 0.025); B(0.1, 0.06, 0.22, yDark(), 0, y + 0.12, o + 0.13);
+          B(0.34, 0.06, 0.34, yDark(), 0, y + 0.36, o + 0.3); B(0.26, 0.56, 0.26, M.bulb(), 0, y + 0.05, o + 0.3, { cast: false }); B(0.34, 0.05, 0.34, yDark(), 0, y - 0.25, o + 0.3);
+          [[-0.15, -0.15], [0.15, -0.15], [-0.15, 0.15], [0.15, 0.15]].forEach(([a, b]) => B(0.035, 0.58, 0.035, yDark(), a, y + 0.05, o + 0.3 + b));
+          glowAt(0, y + 0.05, o + 0.45, { color: '#ffd9a0', power: 0.8, reach: 12, halo: 1.5, pool: 2.8, floor: 0, poolZ: 1.2 });
+        });
+        const front = s.type === 'open' ? frontXs : s.type !== 'sunroom' ? pl.walls.front.cols : [xL, xR];
+        every2(front).forEach(x => lantern(x, zF, 0, frontTop));
+        [['left', xL, -Math.PI / 2], ['right', xR, Math.PI / 2]].filter(([k]) => !isHouseSide(s, k)).forEach(([k, x, ry]) => {
+          const zs = s.type === 'open' ? sideZs[k] : s.type !== 'sunroom' ? pl.walls[k].cols : [];
+          // not the corner column: the front already has a lantern there
+          every2(zs.filter(z => z > col && z < zF - 1)).forEach(z => lantern(x, z, ry, sideTop(z)));
+        });
+      }
+
       // ── Header across the front; gable roofs also carry level side plates.
       // Shed roofs: rafters run from the house ledger down onto the front header.
       B(W, beamH, col, t, 0, beamTop - beamH / 2, zF);
@@ -3026,6 +3046,10 @@
     wall(p) {
       const h = Math.max(0.5, p.h || 2), st = yStone(p.stone);
       B(p.w, h, p.d, st, 0, h / 2, 0); B(p.w + 0.15, 0.2, p.d + 0.25, yCap(), 0, h + 0.1, 0);
+      if (hasLight('walls')) { const n = Math.max(1, Math.round(p.w / 8));                                   // cap lights, about every 8'
+        for (let k = 0; k < n; k++) { const x = -p.w / 2 + p.w * (k + 0.5) / n;
+          B(0.5, 0.06, 0.1, M.bulb(), x, h - 0.04, p.d / 2 + 0.07, { cast: false });
+          glowAt(x, h - 0.1, p.d / 2 + 0.2, { color: '#ffd9a0', power: 0.55, reach: 8, halo: 0.8, pool: 1.8, floor: 0, poolZ: 0.9 }); } }
       if (p.style !== 'none') {                                                                                // the ground it holds back, planted
         const fh = Math.max(0.3, h - 0.25); B(p.w, fh, 3, M.mulch(), 0, fh / 2, -p.d / 2 - 1.5, { cast: false });
         for (let x = -p.w / 2 + 1.6; x < p.w / 2 - 1; x += 3.2) { const sh = shrub(x + (R() - 0.5) * 0.5, -p.d / 2 - 1.5 + (R() - 0.5) * 0.4, 0.9 + R() * 0.4); sh.position.y += fh; }
@@ -3531,6 +3555,11 @@ ${CHECK} No split screen and no text.`;
       window.parent.postMessage({ type: 'qx-attached', list: att, doors, windows: HOUSE_WIN.slice() }, '*');
     });
     // The editor asks for what a photo render needs: the view as it is now, and the parts list.
+    // One-click lighting in the editor: show it at the hour it asks for, lamps on
+    window.addEventListener('message', (ev) => {
+      if (ev.source !== window.parent || ev.data?.type !== 'qx-tod' || !['day', 'dusk', 'night'].includes(ev.data.tod)) return;
+      tod = ev.data.tod; lightsOn = true; applyTOD();
+    });
     window.addEventListener('message', (ev) => {
       if (ev.source !== window.parent || ev.data?.type !== 'qx-render-request') return;
       // with a photo of the real house, the picture is built onto that house (photo left, model right)
