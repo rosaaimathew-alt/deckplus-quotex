@@ -1866,7 +1866,7 @@
     const out = [];
     for (let i = 0; i < secs.length; i++) {
       const q = secs[i], n1 = secs[i + 1], n2 = secs[i + 2];
-      if (q.slant && n1 && !n1.slant && n2?.slant && Math.abs(q.lo - wall) < 0.3 && Math.abs(n2.lo - wall) < 0.3 && Math.abs(q.z - n1.z) < 0.1 && Math.abs(n2.z - n1.z) < 0.1) { out.push({ w: n2.b - q.a, o: n1.z - wall, shape: 'bay' }); i += 2; continue; }
+      if (q.slant && n1 && !n1.slant && n2?.slant && Math.abs(q.lo - wall) < 0.3 && Math.abs(n2.lo - wall) < 0.3 && Math.abs(q.z - n1.z) < 0.1 && Math.abs(n2.z - n1.z) < 0.1 && n2.b - q.a <= 14 && n1.z - wall <= 5) { out.push({ w: n2.b - q.a, o: n1.z - wall, shape: 'bay' }); i += 2; continue; }
       const f = Math.max(0, q.z - wall), last = out[out.length - 1];
       if (last && last.shape === 'box' && Math.abs(last.o - f) < 0.05) last.w += q.b - q.a; else out.push({ w: q.b - q.a, o: f, shape: 'box' });
     }
@@ -2339,7 +2339,8 @@
         + sel('lower', 'Lower wall', [['none', 'Same as siding'], ['brick', 'Brick'], ['stone', 'Stone']], h.lower || 'none')
         + (h.lower && h.lower !== 'none' ? n('lowerHeightFt', 'Lower wall height (ft)', h.lowerHeightFt || 3, 0.5, 1) + col('lowerColor', 'Lower wall color') : '')
         + sel('shutters', 'Shutters', [['', 'None'], ['1', 'Yes']], h.shutters ? '1' : '')
-        + (h.shutters ? col('shutterColor', 'Shutter color') : ''))
+        + (h.shutters ? col('shutterColor', 'Shutter color') : '')
+        + sel('beds', 'Shrubs along the house', [['', 'Yes'], ['none', 'None']], h.beds === 'none' ? 'none' : ''))
       + grp('Chimney', sel('chimney', 'Where', [['none', 'None'], ['left', 'Left end wall'], ['right', 'Right end wall'], ['back', 'Back wall'], ['roof', 'Through the roof']], h.chimney || 'none')
         + (h.chimney && h.chimney !== 'none' ? sel('chimneyMaterial', 'Material', [['brick', 'Brick'], ['stone', 'Stone'], ['siding', 'Siding']], h.chimneyMaterial || 'brick') + (['back', 'roof'].includes(h.chimney) ? n('chimneyAtFt', 'From the left (ft)', (h.chimneyAt ?? 0.5) * h.wallWidthFt, 0.5, 0) : '') + (h.chimneyMaterial !== 'siding' ? col('chimneyColor', 'Color') : '') : ''));
     {
@@ -2487,7 +2488,8 @@
       const k = inp.dataset.hk, h = ownHouse();
       if (k === 'split') { h.split = inp.value; if (h.split) h.roofStyle = 'gable-side'; }      // a split level has side-gable roofs
       else if (k === 'roofStyle') { h.roofStyle = inp.value; if (h.roofStyle !== 'gable-side') h.split = ''; }
-      else if (k === 'stories') h.stories = +inp.value; else if (k === 'walkout') h.walkout = !!inp.value;
+      else if (k === 'stories') { h.stories = +inp.value; if (h.outline) (h.segments || []).forEach(g => { g.stories = h.stories; }); }   // a drawn house is one height
+      else if (k === 'walkout') h.walkout = !!inp.value;
       else if (k === 'shutters') h.shutters = !!inp.value;
       else if (inp.type === 'number') {
         const v = parseFloat(inp.value); if (!Number.isFinite(v)) return;
