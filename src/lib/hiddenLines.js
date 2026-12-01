@@ -57,23 +57,30 @@ export function mergeLines(lines = []) {
 export const isJicLine = (l) => !!l?.isJic
 export const projectJicOf = (lines = []) => (lines || []).filter(isJicLine).reduce((s, l) => s + lineTotal(l), 0)
 
-// Fold the JIC into the items, to the cent: each item takes its share by price
-// and the largest takes the odd cents. Permit fees and the discount keep their
-// own amounts. Items priced "1 x" are used first, so a "3 x $100" line keeps
-// reading that way.
+// Fold the JIC into the items, to the cent, in proportion to each item's price.
+// Permit fees and the discount keep their own amounts. A "4 x $125" line keeps
+// its quantity: its share is a whole number of cents per unit. The odd cents
+// left over go on the largest single item.
 function spreadJic(lines) {
   const cents = Math.round(projectJicOf(lines) * 100)
   const rest = lines.filter(l => !isJicLine(l))
   if (!cents) return rest
   const items = rest.filter(l => !isDiscountLine(l) && !l.autoFee && lineTotal(l) > 0)
-  const single = items.filter(l => Number(l.qty) === 1)
-  const onto = single.length ? single : items.length ? items : rest.filter(l => !isDiscountLine(l) && lineTotal(l) > 0)
+  const onto = items.length ? items : rest.filter(l => !isDiscountLine(l) && lineTotal(l) > 0)
   if (!onto.length) return lines                       // nothing to carry it: leave the quote as entered
+  const units = (l) => { const q = Number(l.qty); return Number.isInteger(q) && q > 0 ? q : 1 }
   const total = onto.reduce((s, l) => s + lineTotal(l), 0)
-  const share = new Map(onto.map(l => [l, Math.floor(cents * lineTotal(l) / total)]))
-  const biggest = onto.reduce((a, b) => (lineTotal(b) > lineTotal(a) ? b : a))
+  const share = new Map(onto.map(l => [l, Math.floor(cents * lineTotal(l) / total / units(l)) * units(l)]))
+  const single = onto.filter(l => Number(l.qty) === 1)
+  const biggest = (single.length ? single : onto).reduce((a, b) => (lineTotal(b) > lineTotal(a) ? b : a))
   share.set(biggest, share.get(biggest) + cents - [...share.values()].reduce((s, v) => s + v, 0))
-  return rest.map(l => (share.get(l) ? { ...l, qty: 1, unitPrice: Math.round(lineTotal(l) * 100 + share.get(l)) / 100 } : l))
+  return rest.map(l => {
+    const add = share.get(l)
+    if (!add) return l
+    const q = Number(l.qty), all = Math.round(lineTotal(l) * 100) + add
+    // the quantity stays when the new total still divides into whole cents per unit
+    return Number.isInteger(q) && q > 0 && all % q === 0 ? { ...l, unitPrice: all / q / 100 } : { ...l, qty: 1, unitPrice: all / 100 }
+  })
 }
 
 // The discount is shown under the items (Project Total → Discount → Total),
