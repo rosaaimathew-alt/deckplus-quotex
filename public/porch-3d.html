@@ -3261,11 +3261,26 @@
   function porchFireplace(s) {
     const g = porchGeom(s), r = rect(s), st = yStone(s.fireStone || 'gray'), wood = s.fireplace === 'wood';
     const wall = ['left', 'right', 'front'].includes(s.fireWall) ? s.fireWall : 'front', W = Math.max(3.5, Math.min(5.5, (wall === 'front' ? s.w : s.d) - 2)), D = 2.6;
-    const at = wall === 'front' ? [s.x, r.z1 + 0.55, Math.PI] : wall === 'left' ? [r.x0 - 0.55, (r.z0 + r.z1) / 2, Math.PI / 2] : [r.x1 + 0.55, (r.z0 + r.z1) / 2, -Math.PI / 2];
+    // firePos: feet along the wall from its middle (front: to the right; a side wall: away from the house)
+    const len = wall === 'front' ? s.w : s.d, lim = Math.max(0, len / 2 - W / 2 - 0.5), off = Math.max(-lim, Math.min(lim, Number(s.firePos) || 0));
+    const at = wall === 'front' ? [s.x + off, r.z1 + 0.55, Math.PI] : wall === 'left' ? [r.x0 - 0.55, (r.z0 + r.z1) / 2 + off, Math.PI / 2] : [r.x1 + 0.55, (r.z0 + r.z1) / 2 + off, -Math.PI / 2];
     withG(group(at[0], 0, at[1], at[2]), () => {                 // x across the wall, +z into the porch
       const fy = g.fy, base = wood ? 0 : fy, hearth = fy + 1.25, header = g.beamTop - g.beamH;
       const roofTop = g.shed ? g.roofAt(0) + 0.6 : g.beamTop + (s.w / 2) * g.gp + 0.6, top = wood ? roofTop + 3 : header, bodyTop = wood ? Math.min(top, Math.max(hearth + 5.2, header)) : top;
       B(W, bodyTop - base, D, st, 0, (base + bodyTop) / 2, 0);
+      // A gas unit on a raised floor: the part outside the wall sits on its own framing, on posts to footings.
+      const mid = wall === 'front' ? s.x + off : (r.z0 + r.z1) / 2 + off, onDeck = covered(s, wall).some(([a, b]) => a <= mid - W / 2 + 0.3 && b >= mid + W / 2 - 0.3);   // a deck at floor height already under it
+      if (!wood && fy > 0.9 && !onDeck) {
+        const zo = -D / 2, zi = 0.55, bh = Math.min(0.8, fy - 0.3);
+        B(W, bh, zi - zo, M.pt(), 0, fy - bh / 2, (zo + zi) / 2);
+        const ph = fy - bh - 0.25;
+        if (ph > 0.3) [-1, 1].forEach(sd => {
+          const px = sd * (W / 2 - 0.3), pz = zo + 0.3;
+          B(0.46, ph, 0.46, M.pt(), px, 0.25 + ph / 2, pz);
+          if (ph > 4.5) beamXY(pz, px, fy - bh - 2, px - sd * 2, fy - bh, 0.29, 0.29, M.pt());
+          const f = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.35, 20), M.footing()); f.position.set(px, 0.08, pz); f.receiveShadow = true; G.add(f);
+        });
+      }
       B(W + 0.4, hearth - fy, 1.3, st, 0, fy + (hearth - fy) / 2, D / 2 + 0.55); B(W + 0.6, 0.18, 1.5, yCap(), 0, hearth + 0.09, D / 2 + 0.6);   // raised hearth, inside
       B(W * 0.52, 2.3, 0.3, yDark(), 0, hearth + 1.35, D / 2 - 0.12);                                          // firebox
       B(W + 0.5, 0.28, 0.55, yCap(), 0, hearth + 2.95, D / 2 + 0.12);                                          // mantel
