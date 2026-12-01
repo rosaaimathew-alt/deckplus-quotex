@@ -8,10 +8,10 @@
 // Inventory later used on a job is logged as an *allocation* (kind:
 // 'allocation'): it adds to that job's cost and lowers inventory on hand, but
 // it is not new cash out — the purchase was already counted.
-import { shareFor, isSplit, splitsOf } from './split'
-import { contractTotalOf, approvedChangeOrderTotal } from '../contractTotal'
-import { isSale, isImportedSale, saleDateOf, saleValueOf } from './headline'
-import { poIsLive, poAllocations, jobIndex, invoiceStatus, invoiceBalance } from './books'
+import { shareFor, isSplit, splitsOf } from './split.js'
+import { contractTotalOf, approvedChangeOrderTotal } from '../contractTotal.js'
+import { isSale, isImportedSale, saleDateOf, saleValueOf } from './headline.js'
+import { poIsLive, poAllocations, jobIndex, invoiceStatus, invoiceBalance } from './books.js'
 
 export const BUCKETS = [
   { key: 'job',          label: 'Job costs',     color: '#2563eb' },

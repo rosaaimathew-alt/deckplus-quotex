@@ -21,6 +21,7 @@
 import { db, loadTurn, repBusy, computeSlots, googleBusyStrict } from './_round-robin.js'
 import { sendMail } from './_mailer.js'
 import { marketingReportProblem } from './_marketing-report.js'
+import { closedJobsReportProblem } from './_closed-jobs-report.js'
 import { todayET, addDaysStr } from '../src/lib/timeClock.js'
 
 const APP_URL = process.env.APP_URL || 'https://www.deckplus.app'
@@ -154,6 +155,8 @@ export async function dailyHealth(now = new Date()) {
         h.items.push(...cal.items)
         const marketing = await marketingReportProblem(sb, o.org_id)
         if (marketing) h.items.push({ level: 'fix', text: marketing })
+        const closedJobs = await closedJobsReportProblem(sb, o.org_id)
+        if (closedJobs) h.items.push({ level: 'fix', text: closedJobs })
         h.facts.splice(h.facts.length - 1, 0, ...cal.facts)   // before the record counts
         if (!h.items.length && !monday) continue
         // Once a day: claim the day before sending
