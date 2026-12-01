@@ -852,7 +852,7 @@
   function wrapLimits(o, j) {
     let f = j, g = j;
     while (f - j < o.n - 1 && cornerAt(o.pts, o.k(f + 1))) f++;
-    while (j - g < o.n - 1 - (f - j) && cornerAt(o.pts, o.k(g))) g--;
+    while (j - g < o.n - 1 && cornerAt(o.pts, o.k(g))) g--;      // either way round: a patio or deck clear of the house wraps at every corner
     return { lo: o.start(g), hi: o.end(f) };
   }
   // The stair laid along its deck: its sides (segs) and the corners between them. Only when it
@@ -861,7 +861,7 @@
     if (e.type !== 'stairs' || e.of != null || e.manual) return null;
     const h = edgeHost(e); if (!h) return null;
     const pts = polyOf(h.el), o = outlineOf(pts), m = alongOutline(o, e.x, e.z), lim = wrapLimits(o, m.j);
-    const w = Math.max(1, Number(e.w) || 4), lo = Math.max(lim.lo, m.s - w / 2), hi = Math.min(lim.hi, m.s + w / 2);
+    const w = Math.min(o.P - 1, Math.max(1, Number(e.w) || 4)), lo = Math.max(lim.lo, m.s - w / 2), hi = Math.min(lim.hi, m.s + w / 2);
     if (lo >= o.start(m.j) - 0.01 && hi <= o.end(m.j) + 0.01) return null;          // within one side
     const segs = [], corners = [];
     let j0 = m.j; while (o.start(j0) > lo + 0.01) j0--;
