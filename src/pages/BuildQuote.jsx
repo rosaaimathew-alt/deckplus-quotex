@@ -2,11 +2,6 @@ import { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, Plus, Trash2, GripVertical, GitMerge, Eye, EyeOff, BookTemplate, X, Save, Copy, BookPlus, Check, Calculator, Lock, Sparkles, Loader, RotateCcw, Landmark, Tag, ArrowDownToLine, ArrowUpToLine } from 'lucide-react'
 import FitTable from '../components/FitTable'
-// A saved whole-project JIC line back into the JIC field.
-const jicSpecFrom = (lines = []) => {
-  const j = (lines || []).find(l => l.isJic)
-  return j ? (j.jic && Number(j.jic.amount) > 0 ? j.jic : { mode: '$', amount: String(Number(j.unitPrice) || '') }) : { mode: '$', amount: '' }
-}
 const money2 = (v) => Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 // A saved discount line back into the builder's discount settings.
 const discountSpecFrom = (lines = []) => {
@@ -25,7 +20,7 @@ import DeckPricingPanel from '../components/DeckPricingPanel'
 import { requiredFees } from '../lib/permitFees'; import { packageOptions, suggestedPick, deckName, railName, DECKING_CHOICES, RAIL_CHOICES } from '../lib/packages'
 import { JicField } from '../components/Jic'
 import { scopeFor, countWords } from '../lib/scopeText'
-import { JIC_DEFAULT, jicAmount } from '../lib/jic'
+import { JIC_DEFAULT, jicAmount, jicSpecFrom } from '../lib/jic'
 import { toBreakdown } from '../lib/priceList'
 import { priceRangeOf, rangeText, RANGE_PCT } from '../lib/priceRange'
 import { useJobMoney } from '../nav'
@@ -348,8 +343,7 @@ export default function BuildQuote() {
   const [feeEdits, setFeeEdits] = useState({})
   const [feeOverrides, setFeeOverrides] = useState({})
   // Discount off the project total: { mode: 'amount' | 'percent', value, label } or null
-  const [discount, setDiscount] = useState(null)
-  const [projectJic, setProjectJic] = useState({ mode: '$', amount: '' })   // JIC for the whole project, at the bottom
+  const [discount, setDiscount] = useState(null); const [projectJic, setProjectJic] = useState(JIC_DEFAULT)   // + the JIC for the whole project, at the bottom
 
   const PROJECT_TYPE_OPTIONS = ['Open Deck','Screen Porches','Eze-Breeze Porches','Open Porches','Porch Conversions','Sunrooms','Hardscapes']
   const toggleProjectType = (t) => setProjectTypes(prev =>
@@ -465,7 +459,7 @@ export default function BuildQuote() {
     setLines([]); setMargin(MARGIN_DEFAULT); setIsAlaCarte(false); setShowBreakdown(false); setPriceRange(null); setUpgrades([]); setPkgSetup({ show: true, picks: {} })
     setProjectTypes([]); setProjectSummary(''); setRevisingParentId(null)
     setDraftProposalId(null); setDraftClient(''); setRevisingClient(''); setRestoredFrom(null)
-    setFeeDismissed([]); setFeeEdits({}); setFeeOverrides({}); setDiscount(null); setProjectJic({ mode: '$', amount: '' }); setDrawLink(null)
+    setFeeDismissed([]); setFeeEdits({}); setFeeOverrides({}); setDiscount(null); setProjectJic(JIC_DEFAULT); setDrawLink(null)
   }
 
   // Auto-save draft to localStorage whenever form state changes
