@@ -471,6 +471,8 @@
   const CUSTOMER = QS.get('view') === 'customer';
   let SENT = null; try { const m = location.hash.match(/[#&]d=([^&]+)/); SENT = m ? JSON.parse(decodeURIComponent(m[1])) : null; } catch { SENT = null; }
   if (CUSTOMER) document.body.classList.add('customer');
+  // The customer's plan shows what is being built: trees, shrubs and planting beds stay in the 3D only.
+  const hidGreen = (e) => CUSTOMER && e.type === 'yard' && ['tree', 'shrub', 'bed'].includes(e.kind);
   let DESIGN = null; try { DESIGN = QS.get('design') ? JSON.parse(QS.get('design')) : null; } catch { DESIGN = null; }
   // ?link=<key>: opened from the Deck Builder or Porch Builder ("Draw it"). Every change
   // here writes the drawing's measurements to this browser's storage under that key, and
@@ -1340,7 +1342,7 @@
       }
     }
     const lift = (e) => e.type === 'yard' ? (e.kind === 'tree' ? 3 : 2) : e.type === 'stairs' ? 1 : 0;
-    const order = [...S.els].sort((a, b) => lift(a) - lift(b) || (a.h || 0) - (b.h || 0));
+    const order = S.els.filter(e => !hidGreen(e)).sort((a, b) => lift(a) - lift(b) || (a.h || 0) - (b.h || 0));
     // A yard piece on the plan (its own axes: u across, v out toward its front).
     const drawYard = (e, g) => {
       const Y = YARD[e.kind] || YARD.shrub, c = Math.cos(rad(e.rot || 0)), sn = Math.sin(rad(e.rot || 0)), W = (u, v) => [e.x + u * c + v * sn, e.z - u * sn + v * c];
@@ -1380,7 +1382,7 @@
       } else if (e.kind === 'wall') {
         box(-hw, -hd, hw, hd, { fill: '#bdb7ab', stroke: ink, 'stroke-width': P * 2, 'stroke-linejoin': 'round' });
         for (let u = -hw + 1.33; u < hw - 0.2; u += 1.33) { const a = W(u, -hd), b = W(u, hd); el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#6f6a60', 'stroke-width': P * 0.8 }, g); }
-        if (e.style !== 'none') box(-hw, -hd - 3, hw, -hd, { fill: 'rgba(122,92,62,.18)', stroke: '#8a6a4a', 'stroke-width': P, 'stroke-dasharray': `${P * 4} ${P * 3}` });   // planting behind
+        if (e.style !== 'none' && !CUSTOMER) box(-hw, -hd - 3, hw, -hd, { fill: 'rgba(122,92,62,.18)', stroke: '#8a6a4a', 'stroke-width': P, 'stroke-dasharray': `${P * 4} ${P * 3}` });   // planting behind
         label(e.label || 'Retaining wall', `${fmt(Number(e.h) || 2)} high`, hd + P * 14);
       } else if (e.kind === 'tree') {
         leafy(hw, 14, { fill: e.style === 'ornamental' ? 'rgba(214,150,170,.30)' : e.style === 'evergreen' ? 'rgba(38,88,52,.30)' : 'rgba(72,128,62,.26)', stroke: e.style === 'ornamental' ? '#a8607a' : '#2f6b3a', 'stroke-width': P * 1.6 });
@@ -3281,7 +3283,7 @@
   function fitPlan() {
     if (PLAN === 'plot' && !CUSTOMER) return fitLot();
     // no size yet (0 tall or wide): wait for the ResizeObserver above, or the zoom would be infinite
-    const HO = houseShape(), r = svg.getBoundingClientRect(), all = [...S.els.flatMap(polyOf), ...(HO || [])]; if (!all.length || !r.width || !r.height) return;
+    const HO = houseShape(), r = svg.getBoundingClientRect(), all = [...S.els.filter(e => !hidGreen(e)).flatMap(polyOf), ...(HO || [])]; if (!all.length || !r.width || !r.height) return;
     fitted = true; planW = r.width;
     const xs = all.map(p => p[0]), zs = all.map(p => p[1]);
     // with the house as a shape, the whole house is in view (room to draw and reshape it)
