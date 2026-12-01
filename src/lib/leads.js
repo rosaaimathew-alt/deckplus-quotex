@@ -36,8 +36,9 @@ const bookingAddress = (b) => {
   return [b.address_street, city].filter(Boolean).join(', ')
 }
 
-// One proposal row → a lead record
-function fromProposal(p) {
+// One proposal row → a lead record. firstSeen: when the first version of this quote was
+// started (a revised or re-sent quote is not a new lead).
+function fromProposal(p, firstSeen) {
   const imported = p.status === 'Imported'
   return {
     key: `p:${p.id}`,
@@ -48,6 +49,7 @@ function fromProposal(p) {
     total: Number(p.total) || 0,
     ownerId: p.ownerId || null,
     at: p.sentAt || p.createdAt || '',
+    came: firstSeen?.get(p.id) || p.createdAt || p.sentAt || '',
     proposal: p,
   }
 }
@@ -62,14 +64,17 @@ function fromBooking(b, repOf) {
     address: bookingAddress(b), street: b.address_street || '',
     status: b.status === 'cancelled' ? 'Cancelled' : 'Booked',
     ownerId: rep.memberId, repName: rep.name,
-    at: b.created_at || '', startsAt: b.starts_at || '',
+    at: b.created_at || '', came: b.created_at || '', startsAt: b.starts_at || '',
     notes: b.notes || '',
   }
 }
 
 // proposals: the store's proposals (versions already collapsed by the caller)
 // bookings: rr_bookings rows; reps: rr_reps rows; members: the team
-export function buildLeads({ proposals = [], bookings = [], reps = [], members = [] }) {
+// firstSeen: Map of proposal id → when its first version was started (optional)
+// The list comes back newest lead first, by when each person FIRST reached Deck Plus (their
+// first booking, quote or job). Sending them a proposal later does not move them up.
+export function buildLeads({ proposals = [], bookings = [], reps = [], members = [], firstSeen = null }) {
   const memberByEmail = new Map(members.filter(m => m.email).map(m => [m.email.toLowerCase(), m]))
   const firstName = (s) => String(s || '').trim().split(/\s+/)[0].toLowerCase()
   const repById = new Map(reps.map(r => {
@@ -81,7 +86,7 @@ export function buildLeads({ proposals = [], bookings = [], reps = [], members =
 
   const records = [
     ...bookings.map(b => fromBooking(b, repOf)),
-    ...proposals.filter(p => p && !p.deletedAt).map(fromProposal),
+    ...proposals.filter(p => p && !p.deletedAt).map(p => fromProposal(p, firstSeen)),
   ]
 
   // Same phone, email or street address → same person
@@ -126,10 +131,11 @@ export function buildLeads({ proposals = [], bookings = [], reps = [], members =
       repeat: live.length > 1,
       ownerIds: new Set(recs.map(r => r.ownerId).filter(Boolean)),
       latest: time(recs[0]?.at),
+      first: recs.map(r => time(r.came)).filter(Boolean).reduce((m, t) => (m && m < t ? m : t), 0),   // when they first came in
       haystack: recs.map(r => [r.name, r.email, r.address, r.repName].join(' ')).join(' ').toLowerCase(),
       digits: recs.map(r => r.phoneKey).join(' '),
     }
-  }).sort((a, b) => b.latest - a.latest)
+  }).sort((a, b) => b.first - a.first || b.latest - a.latest)
 }
 
 // Search by any part of a name, email, address, or phone digits

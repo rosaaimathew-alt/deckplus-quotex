@@ -4,13 +4,15 @@
 // street before booking them, and sees right away if they already booked
 // online, already have a quote, or are a past customer. A row opens to show
 // everything that person has (bookings, quotes, jobs) and their contact details.
+// The list is in the order people first came in, newest first: sending someone a
+// proposal does not move them back to the top.
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { CalendarDays, FileText, Hammer } from 'lucide-react'
 import { useStore } from '../store'
 import { supabase, supabaseReady } from '../supabase'
 import { useScopedProposals } from '../lib/proposalScope'
-import { latestIterations } from '../lib/proposalGroups'
+import { clientGroups, latestIterations } from '../lib/proposalGroups'
 import { buildLeads, matchesLead } from '../lib/leads'
 import { openProposal } from '../lib/openProposal'
 import { money0 } from '../lib/books'
@@ -21,6 +23,9 @@ import CustomerProfile from './CustomerProfile'
 const TZ = 'America/New_York'
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' }) : '')
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
+// In the list: this year's dates without the year, and a visit without the weekday, so they fit their columns
+const dayShort = (ms) => { const d = new Date(ms), now = new Date(); return d.toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }) }
+const whenShort = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const PAGE = 60
 
 function useBookings() {
@@ -84,7 +89,7 @@ function summaryOf(lead) {
   return {
     wants: (deal?.proposal?.projectTypes || []).join(' + '),
     from: first?.kind === 'booking' ? 'Website booking' : first?.kind === 'job' ? 'Knowify job' : 'Quote',
-    booked: visit ? when(visit.startsAt) : '',
+    booked: visit ? whenShort(visit.startsAt) : '', bookedFull: visit ? when(visit.startsAt) : '',
     deal,
   }
 }
@@ -92,23 +97,26 @@ function summaryOf(lead) {
 function LeadRow({ lead, onOpen, onProfile }) {
   const [open, setOpen] = useState(false)
   const stage = stageOf(lead)
-  const { wants, from, booked, deal } = summaryOf(lead)
+  const { wants, from, booked, bookedFull, deal } = summaryOf(lead)
   const other = lead.names.filter(n => n.toLowerCase() !== lead.name.toLowerCase())
-  const td = 'px-4 py-2.5'
+  const td = 'px-3 py-2.5'
+  const none = <span className="text-gray-300">—</span>
   return (
     <Fragment>
       <tr className="border-t border-gray-100 hover:bg-gray-50 cursor-pointer" onClick={() => setOpen(o => !o)}>
+        <td className={`${td} whitespace-nowrap text-gray-700`} title={lead.first ? `${day(new Date(lead.first).toISOString())} · ${from}` : from}>{lead.first ? dayShort(lead.first) : none}</td>
         <td className={td}>
           <button type="button" onClick={(e) => { e.stopPropagation(); onProfile() }} className="font-semibold text-gray-900 hover:text-[var(--brand-700)] hover:underline text-left">{lead.name}</button>
           {other.length > 0 && <span className="ml-2 text-xs text-gray-400">also {other.slice(0, 2).join(', ')}</span>}
+          {lead.repeat && <span className="ml-2 text-xs font-semibold text-red-600">Booked {lead.liveBookings} times</span>}
         </td>
-        <td className={`${td} whitespace-nowrap text-gray-700`}>{lead.phone || <span className="text-gray-300">—</span>}</td>
-        <td className={`${td} whitespace-nowrap text-gray-700`}>{wants || <span className="text-gray-300">—</span>}</td>
-        <td className={`${td} whitespace-nowrap text-gray-700`}>{from}</td>
-        <td className={`${td} whitespace-nowrap text-gray-700`}>{booked || <span className="text-gray-300">—</span>}</td>
+        <td className={`${td} whitespace-nowrap text-gray-700`}>{lead.phone || none}</td>
+        <td className={`${td} text-gray-700 truncate`} title={lead.email}>{lead.email || none}</td>
+        <td className={`${td} text-gray-700 truncate`} title={lead.address}>{lead.address || none}</td>
+        <td className={`${td} text-gray-700 truncate`} title={wants}>{wants || none}</td>
+        <td className={`${td} whitespace-nowrap text-gray-700`} title={bookedFull}>{booked || none}</td>
         <td className={`${td} whitespace-nowrap`}>
           <span className={`inline-block text-xs font-semibold rounded px-2 py-0.5 ${STAGE_TONE[stage]}`}>{stage}</span>
-          {lead.repeat && <span className="ml-2 text-xs font-semibold text-red-600">Booked {lead.liveBookings} times</span>}
         </td>
         <td className={`${td} text-right whitespace-nowrap`}>
           <button type="button" onClick={(e) => { e.stopPropagation(); deal ? onOpen(deal) : setOpen(o => !o) }}
@@ -119,7 +127,7 @@ function LeadRow({ lead, onOpen, onProfile }) {
       </tr>
       {open && (
         <tr className="bg-gray-50">
-          <td colSpan={7} className="px-4 py-2">
+          <td colSpan={9} className="px-3 py-2">
             <p className="text-sm text-gray-600">{[lead.phone, lead.email, lead.address].filter(Boolean).join(' · ') || 'No contact details'}</p>
             <div className="mt-1">
               {lead.records.map(r => <RecordLine key={r.key} r={r} leadName={lead.name} onOpen={r.kind !== 'booking' ? () => onOpen(r) : null} />)}
@@ -140,15 +148,20 @@ export default function Leads() {
   const [query, setQuery] = useState('')
   const [show, setShow] = useState('all')
   const [limit, setLimit] = useState(PAGE)
+  const [oldestFirst, setOldestFirst] = useState(false)
   // ?person=<any of their record keys>: that person's profile
   const [params, setParams] = useSearchParams()
   const person = params.get('person')
   const showPerson = (key) => setParams(p => { const n = new URLSearchParams(p); if (key) n.set('person', key); else n.delete('person'); return n })
 
   const leads = useMemo(() => {
-    const quotes = latestIterations(proposals.filter(p => p.status !== 'Imported'))
+    const live = proposals.filter(p => p.status !== 'Imported')
+    const quotes = latestIterations(live)
     const jobs = proposals.filter(p => p.status === 'Imported')
-    return buildLeads({ proposals: [...quotes, ...jobs], bookings, reps: rrReps, members: members || [] })
+    // a quote counts from when its first version was started, not from its latest revision
+    const firstSeen = new Map()
+    clientGroups(live).forEach(({ root, all }) => all.forEach(p => firstSeen.set(p.id, root.createdAt || root.sentAt || '')))
+    return buildLeads({ proposals: [...quotes, ...jobs], bookings, reps: rrReps, members: members || [], firstSeen })
   }, [proposals, bookings, rrReps, members])
 
   const mine = useMemo(() => (repId ? leads.filter(l => l.ownerIds.has(repId)) : leads), [leads, repId])
@@ -157,6 +170,7 @@ export default function Leads() {
   const shown = useMemo(() => mine.filter(l =>
     (show === 'all' || (show === 'repeat' ? l.repeat : stageOf(l) === show))
     && matchesLead(l, query)), [mine, show, query])
+  const ordered = useMemo(() => (oldestFirst ? [...shown].reverse() : shown), [shown, oldestFirst])
 
   const open = (r) => {
     if (r.kind === 'job' || r.status === 'Won') navigate(`/projects?tab=jobs&job=${encodeURIComponent(r.proposal.id)}`)
@@ -184,13 +198,18 @@ export default function Leads() {
       {shown.length === 0
         ? <p className="text-sm text-gray-500 py-8 text-center">{query ? `No one matches “${query}”.` : 'No one here yet.'}</p>
         : (
-          <FitTable className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+          <FitTable cols={[118, '1.3fr', 140, '1.5fr', '1.7fr', '0.9fr', 146, 120, 84]} card={['plain', 'title', 'plain', 'hide', 'hide', 'hide', 'hide', 'status', 'act']} className="bg-white border border-gray-200 rounded-xl overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 border-b border-gray-200">
-                <tr>{['Name', 'Phone', 'Wants', 'Came from', 'Visit', 'Status', ''].map((h, i) => <th key={i} className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 whitespace-nowrap">{h}</th>)}</tr>
+                <tr>
+                  <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 whitespace-nowrap">
+                    <button type="button" onClick={() => { setOldestFirst(v => !v); setLimit(PAGE) }} title={oldestFirst ? 'Oldest first: click for newest first' : 'Newest first: click for oldest first'} className="font-semibold hover:text-gray-800">Came in {oldestFirst ? '↑' : '↓'}</button>
+                  </th>
+                  {['Name', 'Phone', 'Email', 'Address', 'Wants', 'Visit', 'Status', ''].map((h, i) => <th key={i} className="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 whitespace-nowrap">{h}</th>)}
+                </tr>
               </thead>
               <tbody>
-                {shown.slice(0, limit).map(l => <LeadRow key={l.id} lead={l} onOpen={open} onProfile={() => showPerson(l.records[0].key)} />)}
+                {ordered.slice(0, limit).map(l => <LeadRow key={l.id} lead={l} onOpen={open} onProfile={() => showPerson(l.records[0].key)} />)}
               </tbody>
             </table>
           </FitTable>
