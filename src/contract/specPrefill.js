@@ -126,7 +126,7 @@ export function specPrefill(lines = []) {
   let deckFromTool = false
 
   for (const l of (lines || []).filter(Boolean)) {
-    if (l.isDiscount) continue
+    if (l.isDiscount || l.isJic) continue
     const tool = l.builder?.tool
     const st = l.builder?.state || {}
 

@@ -9,8 +9,12 @@
 //   counts in the total but its name/scope never appear. Itemized and à la
 //   carte proposals show every line, since each carries its own price there.
 //
+// • JIC for the whole project: one line ({ isJic: true }) the customer never
+//   sees. Its amount is spread across the item prices, in proportion, so the
+//   items still add up to the total. Works on every kind of proposal.
+//
 // The builder and the tracker keep every line as entered; the contract folds
-// merged lines (mergeLines) but keeps hidden ones listed.
+// merged lines and the project JIC (mergeLines) but keeps hidden ones listed.
 
 export const isSummed = (data = {}) => data.showBreakdown === false && !data.isAlaCarte
 
@@ -44,13 +48,38 @@ export function mergeLines(lines = []) {
     const add = extra.get(String(l.id))
     return add ? { ...l, qty: 1, unitPrice: lineTotal(l) + add } : l
   })
-  return merged
+  return spreadJic(merged)
+}
+
+// ── JIC for the whole project ────────────────────────────────────────────────
+// Entered at the bottom of the estimate (pages/BuildQuote.jsx) and kept as one
+// quote line, so every total already includes it.
+export const isJicLine = (l) => !!l?.isJic
+export const projectJicOf = (lines = []) => (lines || []).filter(isJicLine).reduce((s, l) => s + lineTotal(l), 0)
+
+// Fold the JIC into the items, to the cent: each item takes its share by price
+// and the largest takes the odd cents. Permit fees and the discount keep their
+// own amounts. Items priced "1 x" are used first, so a "3 x $100" line keeps
+// reading that way.
+function spreadJic(lines) {
+  const cents = Math.round(projectJicOf(lines) * 100)
+  const rest = lines.filter(l => !isJicLine(l))
+  if (!cents) return rest
+  const items = rest.filter(l => !isDiscountLine(l) && !l.autoFee && lineTotal(l) > 0)
+  const single = items.filter(l => Number(l.qty) === 1)
+  const onto = single.length ? single : items.length ? items : rest.filter(l => !isDiscountLine(l) && lineTotal(l) > 0)
+  if (!onto.length) return lines                       // nothing to carry it: leave the quote as entered
+  const total = onto.reduce((s, l) => s + lineTotal(l), 0)
+  const share = new Map(onto.map(l => [l, Math.floor(cents * lineTotal(l) / total)]))
+  const biggest = onto.reduce((a, b) => (lineTotal(b) > lineTotal(a) ? b : a))
+  share.set(biggest, share.get(biggest) + cents - [...share.values()].reduce((s, v) => s + v, 0))
+  return rest.map(l => (share.get(l) ? { ...l, qty: 1, unitPrice: Math.round(lineTotal(l) * 100 + share.get(l)) / 100 } : l))
 }
 
 // The discount is shown under the items (Project Total → Discount → Total),
 // never as an item of its own.
 export function customerLines(lines = [], data = {}) {
-  const merged = mergeLines(lines).filter(l => !isDiscountLine(l))
+  const merged = mergeLines(lines).filter(l => !isDiscountLine(l) && !isJicLine(l))
   return isSummed(data) ? merged.filter(l => !l.hidden) : merged
 }
 
