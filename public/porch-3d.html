@@ -2137,7 +2137,23 @@
     }
     if (s.mat === 'concrete') { slab(pts, h, 0.33, M.concrete()); return; }
     slab(pts, h, 0.25, M.paversFor(s));
-    sides.forEach(sd => along(sd, 0.25, 0.5, 0.25, h + 0.13, M.border()));     // a soldier border all round
+    // A soldier border all round, as one band that follows the outline: mitred at every corner
+    // and smooth round a curve (a walkway's sides are many short runs; a box on each left gaps).
+    const band = (() => {
+      const n = pts.length, area = pts.reduce((t, q, i) => { const r = pts[(i + 1) % n]; return t + q[0] * r[1] - r[0] * q[1]; }, 0) / 2, sg = area > 0 ? 1 : -1, d = 0.5;
+      const inner = pts.map((q, i) => { const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n];
+        const l1 = Math.hypot(q[0] - a[0], q[1] - a[1]) || 1, l2 = Math.hypot(b[0] - q[0], b[1] - q[1]) || 1;
+        const n1 = [-(q[1] - a[1]) / l1 * sg, (q[0] - a[0]) / l1 * sg], n2 = [-(b[1] - q[1]) / l2 * sg, (b[0] - q[0]) / l2 * sg];     // each side's way in
+        const k = Math.min(2.5, 1 / Math.max(0.2, 1 + n1[0] * n2[0] + n1[1] * n2[1]));
+        return [q[0] + (n1[0] + n2[0]) * k * d, q[1] + (n1[1] + n2[1]) * k * d]; });
+      const ia = inner.reduce((t, q, i) => { const r = inner[(i + 1) % n]; return t + q[0] * r[1] - r[0] * q[1]; }, 0) / 2;
+      if (!inner.every(q => isFinite(q[0]) && isFinite(q[1])) || ia * sg <= 0 || Math.abs(ia) >= Math.abs(area)) return false;
+      const sh = new THREE.Shape(); sh.moveTo(pts[0][0], -pts[0][1]); pts.slice(1).forEach(q => sh.lineTo(q[0], -q[1])); sh.closePath();
+      const hole = new THREE.Path(); hole.moveTo(inner[0][0], -inner[0][1]); inner.slice(1).forEach(q => hole.lineTo(q[0], -q[1])); hole.closePath(); sh.holes.push(hole);
+      const me = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.256, bevelEnabled: false }), [M.border(), mat('borderSide', () => std({ color: '#5d5a55', roughness: 0.9 }))]); me.rotation.x = -Math.PI / 2; me.position.y = h; me.castShadow = me.receiveShadow = true; G.add(me);
+      return true;
+    })();
+    if (!band) sides.forEach(sd => along(sd, 0.25, 0.5, 0.25, h + 0.13, M.border()));
   }
   function buildPatio(s) {
     if (Array.isArray(s.pts) && s.pts.length >= 3) return buildPatioShape(s);
