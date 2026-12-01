@@ -2,6 +2,11 @@ import { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, Plus, Trash2, GripVertical, GitMerge, Eye, EyeOff, BookTemplate, X, Save, Copy, BookPlus, Check, Calculator, Lock, Sparkles, Loader, RotateCcw, Landmark, Tag, ArrowDownToLine, ArrowUpToLine } from 'lucide-react'
 import FitTable from '../components/FitTable'
+// A saved whole-project JIC line back into the JIC field.
+const jicSpecFrom = (lines = []) => {
+  const j = (lines || []).find(l => l.isJic)
+  return j ? (j.jic && Number(j.jic.amount) > 0 ? j.jic : { mode: '$', amount: String(Number(j.unitPrice) || '') }) : { mode: '$', amount: '' }
+}
 const money2 = (v) => Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 // A saved discount line back into the builder's discount settings.
 const discountSpecFrom = (lines = []) => {
@@ -344,6 +349,7 @@ export default function BuildQuote() {
   const [feeOverrides, setFeeOverrides] = useState({})
   // Discount off the project total: { mode: 'amount' | 'percent', value, label } or null
   const [discount, setDiscount] = useState(null)
+  const [projectJic, setProjectJic] = useState({ mode: '$', amount: '' })   // JIC for the whole project, at the bottom
 
   const PROJECT_TYPE_OPTIONS = ['Open Deck','Screen Porches','Eze-Breeze Porches','Open Porches','Porch Conversions','Sunrooms','Hardscapes']
   const toggleProjectType = (t) => setProjectTypes(prev =>
@@ -400,8 +406,9 @@ export default function BuildQuote() {
         setPhone(d.phone || '')
         setAddress(d.address || '')
         setExpiration(d.expiration || '')
-        setLines(freshIds((d.lines || []).filter(l => !l.autoFee && !l.isDiscount)))
+        setLines(freshIds((d.lines || []).filter(l => !l.autoFee && !l.isDiscount && !l.isJic)))
         setDiscount(d.discount || discountSpecFrom(d.lines))
+        setProjectJic(d.projectJic || jicSpecFrom(d.lines))
         setFeeEdits(Object.fromEntries((d.lines || []).filter(l => l.autoFee).flatMap(l => l.feeParts
           ? l.feeParts.map(p => [p.key, p.unitPrice])
           : [[l.autoFee, l.unitPrice]])))
@@ -429,8 +436,9 @@ export default function BuildQuote() {
       setAddress(d.address || '')
       setExpiration(d.expiration || '')
       setMargin(d.margin ?? MARGIN_DEFAULT)
-      setLines(freshIds((d.lines || []).filter(l => !l.autoFee && !l.isDiscount)))
+      setLines(freshIds((d.lines || []).filter(l => !l.autoFee && !l.isDiscount && !l.isJic)))
       setDiscount(d.discount || discountSpecFrom(d.lines))
+      setProjectJic(d.projectJic || jicSpecFrom(d.lines))
       setFeeDismissed(d.feeDismissed || [])
       setFeeEdits(d.feeEdits || {})
       setFeeOverrides(d.feeOverrides || {})
@@ -457,7 +465,7 @@ export default function BuildQuote() {
     setLines([]); setMargin(MARGIN_DEFAULT); setIsAlaCarte(false); setShowBreakdown(false); setPriceRange(null); setUpgrades([]); setPkgSetup({ show: true, picks: {} })
     setProjectTypes([]); setProjectSummary(''); setRevisingParentId(null)
     setDraftProposalId(null); setDraftClient(''); setRevisingClient(''); setRestoredFrom(null)
-    setFeeDismissed([]); setFeeEdits({}); setFeeOverrides({}); setDiscount(null); setDrawLink(null)
+    setFeeDismissed([]); setFeeEdits({}); setFeeOverrides({}); setDiscount(null); setProjectJic({ mode: '$', amount: '' }); setDrawLink(null)
   }
 
   // Auto-save draft to localStorage whenever form state changes
@@ -467,9 +475,9 @@ export default function BuildQuote() {
     localStorage.setItem(DRAFT_KEY, JSON.stringify({
       client, email, phone, address, expiration, margin, lines,
       isAlaCarte, showBreakdown, priceRange, upgrades, projectTypes, projectSummary, revisingParentId, draftProposalId, draftClient, revisingClient,
-      feeDismissed, feeEdits, feeOverrides, discount, drawLink, pkgSetup,
+      feeDismissed, feeEdits, feeOverrides, discount, projectJic, drawLink, pkgSetup,
     }))
-  }, [pkgSetup, client, email, phone, address, expiration, margin, lines, isAlaCarte, showBreakdown, priceRange, upgrades, projectTypes, projectSummary, revisingParentId, draftProposalId, draftClient, revisingClient, feeDismissed, feeEdits, feeOverrides, discount, drawLink])
+  }, [pkgSetup, client, email, phone, address, expiration, margin, lines, isAlaCarte, showBreakdown, priceRange, upgrades, projectTypes, projectSummary, revisingParentId, draftProposalId, draftClient, revisingClient, feeDismissed, feeEdits, feeOverrides, discount, projectJic, drawLink])
 
   // Permit fees for this address + work, as quote lines (derived, never stored twice)
   const feePlan = useMemo(() => requiredFees({ address, lines, projectTypes, catalog: catalogRaw, overrides: feeOverrides }),
@@ -497,7 +505,19 @@ export default function BuildQuote() {
   // Before the discount, and the discount itself as one negative line (so every
   // total downstream — proposal, link, email, contract, payments — includes it).
   // À la carte has no project total, so no discount there.
-  const preDiscount = [...lines, ...(feeLine ? [feeLine] : [])].reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unitPrice) || 0), 0)
+  // JIC for the whole project: one line the customer never sees (lib/hiddenLines.js
+  // spreads it across the item prices). A percent is of the items, before permit fees.
+  const itemsTotal = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unitPrice) || 0), 0)
+  const jicLineFor = (sum) => {
+    const amount = sum > 0 ? jicAmount(projectJic, sum) : 0
+    return amount > 0 ? {
+      id: 'jic', catalogId: null, isJic: true, jic: projectJic, section: 'JIC', category: 'JIC',
+      name: 'JIC (whole project)', description: '', unit: 'LS', qty: 1, unitPrice: amount, costMaterials: 0, costSub: 0,
+    } : null
+  }
+  const jicLine = useMemo(() => jicLineFor(itemsTotal), [projectJic, itemsTotal])   // eslint-disable-line react-hooks/exhaustive-deps -- jicLineFor reads only these
+  const jicAmt = jicLine ? jicLine.unitPrice : 0
+  const preDiscount = [...lines, ...(feeLine ? [feeLine] : []), ...(jicLine ? [jicLine] : [])].reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unitPrice) || 0), 0)
   const discountLine = useMemo(() => {
     if (!discount || isAlaCarte) return null
     const v = Math.max(0, Number(discount.value) || 0)
@@ -510,7 +530,7 @@ export default function BuildQuote() {
       unit: 'LS', qty: 1, unitPrice: -Math.round(amount * 100) / 100, costMaterials: 0, costSub: 0,
     }
   }, [discount, isAlaCarte, preDiscount])
-  const allLines = useMemo(() => [...lines, ...(feeLine ? [feeLine] : []), ...(discountLine ? [discountLine] : [])], [lines, feeLine, discountLine])
+  const allLines = useMemo(() => [...lines, ...(feeLine ? [feeLine] : []), ...(jicLine ? [jicLine] : []), ...(discountLine ? [discountLine] : [])], [lines, feeLine, jicLine, discountLine])
   const dismissedFees = feePlan.fees.filter(f => feeDismissed.includes(f.key))
 
   const cats = ['All', ...new Set(catalog.map(c => c.category))]
@@ -592,14 +612,15 @@ export default function BuildQuote() {
   const pkgAll = useMemo(() => {
     if (isAlaCarte) return []
     const finish = (ls) => {
-      const pre = [...ls, ...(feeLine ? [feeLine] : [])]
+      const j = jicLineFor(ls.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unitPrice) || 0), 0))   // a percent follows each option's own items
+      const pre = [...ls, ...(feeLine ? [feeLine] : []), ...(j ? [j] : [])]
       if (!discountLine) return pre
       const sum = pre.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unitPrice) || 0), 0), v = Math.max(0, Number(discount.value) || 0)
       const amount = Math.min(sum, discount.mode === 'percent' ? Math.round(sum * Math.min(v, 100)) / 100 : v)
       return [...pre, { ...discountLine, unitPrice: -Math.round(amount * 100) / 100 }]
     }
     return packageOptions(lines, pkgCtx, finish, pkgSetup.picks)
-  }, [lines, pkgCtx, isAlaCarte, feeLine, discountLine, discount, pkgSetup.picks])
+  }, [lines, pkgCtx, isAlaCarte, feeLine, discountLine, discount, pkgSetup.picks, projectJic])   // eslint-disable-line react-hooks/exhaustive-deps -- jicLineFor reads only projectJic
   const pkgDeck = lines.find(l => l.builder?.tool === 'deck' && l.builder.state)?.builder.state || null
   const packages = pkgSetup.show ? pkgAll : []
   const setPick = (key, patch) => setPkgSetup(cur => ({ ...cur, picks: { ...cur.picks, [key]: { ...(cur.picks?.[key] || {}), ...patch } } }))
@@ -716,7 +737,7 @@ export default function BuildQuote() {
   // The line a line is merged into (if it still exists).
   const mergedTarget = (line) => line.mergeInto != null ? lines.find(l => l.id === line.mergeInto) || null : null
   const mergedInto = (line) => lines.filter(l => l.mergeInto === line.id)
-  const cost = showMargin ? preDiscount / (1 + margin / 100) : null   // the discount comes out of profit
+  const cost = showMargin ? (preDiscount - jicAmt) / (1 + margin / 100) : null   // the discount comes out of profit; the JIC is all cushion
 
   const sameClient = (a, b) => String(a || '').toLowerCase().replace(/[^a-z0-9]/g, '') === String(b || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
@@ -728,7 +749,7 @@ export default function BuildQuote() {
       priceRange: !isAlaCarte && priceRange ? priceRange : null,
       pkgSetup, packages,
       upgrades: upgrades.filter(u => (u.name || '').trim() || Number(u.unitPrice) > 0).map(u => { const c = { ...u }; delete c.why; return c }),
-      feeDismissed, feeOverrides, discount: discountLine ? discount : null,
+      feeDismissed, feeOverrides, discount: discountLine ? discount : null, projectJic: jicLine ? projectJic : null,
       ...(revisingParentId && sameClient(revisingClient, client) ? { parentId: revisingParentId } : {}),
       ...(draftProposalId && sameClient(draftClient, client) ? { proposalId: draftProposalId } : {}),
       fromBuilder: true,
@@ -1278,6 +1299,7 @@ export default function BuildQuote() {
             </button>
             <div className="text-right">
               <p className="text-xs text-gray-500 mb-0.5">{lines.length + (feeLine ? 1 : 0)} line{lines.length + (feeLine ? 1 : 0) !== 1 ? 's' : ''}</p>
+              {jicAmt > 0 && <p className="text-xs text-gray-400">Items ${money2(preDiscount - jicAmt)} + JIC ${money2(jicAmt)}</p>}
               {discountLine && (
                 <>
                   <p className="text-sm text-gray-500">Subtotal ${money2(preDiscount)}</p>
@@ -1289,6 +1311,13 @@ export default function BuildQuote() {
               </p>
             </div>
           </div>
+
+          {/* JIC for the whole project (each builder tool has its own for one item) */}
+          {lines.length > 0 && (
+            <div className="px-4 py-3 border-t border-gray-100">
+              <JicField value={projectJic} onChange={setProjectJic} base={itemsTotal} note="For the whole project. Spread across the item prices — the customer never sees it." />
+            </div>
+          )}
 
           {/* Discount off the project total */}
           <div className="px-4 py-3 border-t border-gray-100">

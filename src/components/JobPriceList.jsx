@@ -106,6 +106,7 @@ export default function JobPriceList({ proposal }) {
         if (s.drift) row({ item: `   Note: recalculated with today's rates — differs from the sold price by ${money(s.drift)}`, amount: '' }, { italic: true, color: 150, size: 8 })
       }
       y += 6
+      if (pl.projectJic > 0) row({ item: 'JIC for the whole project (spread across the item prices, not shown to the customer)', amount: money(pl.projectJic) }, { italic: true, color: 120 })
       if (pl.discount) row({ item: pl.discount.label, amount: money(-pl.discount.amount) }, { bold: true })
       row({ item: 'CONTRACT TOTAL', amount: money(pl.contract) }, { bold: true, fill: [226, 232, 240], color: 17, size: 10 })
       if (pl.jicTotal > 0) row({ item: 'Total JIC built into this job (included in the contract total)', amount: money(pl.jicTotal) }, { bold: true, italic: true, fill: [255, 251, 235], color: 120 })
@@ -183,6 +184,9 @@ export default function JobPriceList({ proposal }) {
                 <tr key={`d${si}`}><td className={`${td} pl-7 text-xs text-gray-400 italic`} colSpan={5}>Recalculated with today's rates — {money(Math.abs(s.drift))} {s.drift > 0 ? 'more' : 'less'} than the sold price.</td></tr>
               ) : null,
             ])}
+            {pl.projectJic > 0 && (
+              <tr><td className={`${td} italic text-amber-800`} colSpan={4}>JIC for the whole project (spread across the item prices, not shown to the customer)</td><td className={`${td} text-right italic text-amber-800 tabular-nums`}>{money(pl.projectJic)}</td></tr>
+            )}
             {pl.discount && (
               <tr><td className={`${td} font-semibold text-green-800`} colSpan={4}>{pl.discount.label}</td><td className={`${td} text-right font-semibold text-green-800`}>{money(-pl.discount.amount)}</td></tr>
             )}

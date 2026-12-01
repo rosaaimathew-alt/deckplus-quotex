@@ -58,9 +58,10 @@ export function lineBreakdown(line, ctx = {}) {
 export function jobPriceList(proposal, ctx = {}) {
   const lines = (proposal?.lines || []).filter(Boolean)
   const sections = []
-  let discount = null
+  let discount = null, projectJic = 0
   for (const l of lines) {
     const sold = r2(n(l.qty || 1) * n(l.unitPrice))
+    if (l.isJic) { projectJic = r2(projectJic + sold); continue }   // the whole-project JIC (BuildQuote)
     if (l.isDiscount) { discount = { label: l.name || 'Discount', amount: -sold }; continue }
     const base = { name: l.name || 'Item', sold, tool: l.builder?.tool || null, hidden: !!l.hidden, mergedInto: l.mergeInto ?? null }
     // Permits & fees: each fee as a row.
@@ -85,9 +86,9 @@ export function jobPriceList(proposal, ctx = {}) {
   const contract = r2(contractTotalOf(proposal))
   return {
     client: proposal?.client || '', address: proposal?.address || '', contractNum: proposal?.contractDraft?.contractNum || '',
-    sections, discount, itemsTotal, contract, changeOrders,
+    sections, discount, projectJic, itemsTotal, contract, changeOrders,
     grandTotal: r2(contract + changeOrders.reduce((s, c) => s + c.amount, 0)),
-    jicTotal: r2(sections.reduce((s, x) => s + n(x.breakdown?.jic), 0)),
+    jicTotal: r2(projectJic + sections.reduce((s, x) => s + n(x.breakdown?.jic), 0)),
   }
 }
 
