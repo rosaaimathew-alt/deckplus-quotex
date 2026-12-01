@@ -2130,7 +2130,7 @@
     const along = (sd, inset, w, hgt, y, m) => { const mx = (sd.a[0] + sd.b[0]) / 2 + sd.nx * inset, mz = (sd.a[1] + sd.b[1]) / 2 + sd.nz * inset, bx = B(sd.L, hgt, w, m, mx, y, mz); bx.rotation.y = sd.ang; };
     if (h > 0) {
       slab(pts, 0, h, M.footing());
-      sides.forEach(sd => { along(sd, WALL_T / 2, WALL_T, h, h / 2, M.block()); along(sd, WALL_T / 2, WALL_T + 0.2, 0.18, h + 0.09, M.border()); });
+      sides.forEach(sd => { along(sd, WALL_T / 2, WALL_T, h, h / 2, M.block()); along(sd, WALL_T / 2, WALL_T + 0.2, 0.18, h + 0.09, M.border()); wallLights(sd.a, sd.b, -sd.nx, -sd.nz, h); });
       if (pw.steps) { const n = pw.steps, rise = h / n, fz = patioFrontZ(s);
         for (let k = 0; k < n; k++) { const top = h - (k + 1) * rise + rise; B(STAIR_W + 1, top, pw.run, M.block(), cx, top / 2, fz + k * pw.run + pw.run / 2); B(STAIR_W + 1.2, 0.15, pw.run + 0.1, M.border(), cx, top + 0.075, fz + k * pw.run + pw.run / 2); } }
     }
@@ -2149,9 +2149,11 @@
         if (w.edge === 'front' || w.edge === 'back') {
           const z = w.edge === 'front' ? r.z1 - WALL_T / 2 : r.z0 + WALL_T / 2;
           B(len, h, WALL_T, M.block(), (w.a + w.b) / 2, h / 2, z); B(len + 0.2, cap, WALL_T + 0.2, M.border(), (w.a + w.b) / 2, h + cap / 2, z);
+          const zf = w.edge === 'front' ? r.z1 : r.z0; wallLights([w.a, zf], [w.b, zf], 0, w.edge === 'front' ? 1 : -1, h);
         } else {
           const x = w.edge === 'left' ? r.x0 + WALL_T / 2 : r.x1 - WALL_T / 2;
           B(WALL_T, h, len, M.block(), x, h / 2, (w.a + w.b) / 2); B(WALL_T + 0.2, cap, len + 0.2, M.border(), x, h + cap / 2, (w.a + w.b) / 2);
+          const xf = w.edge === 'left' ? r.x0 : r.x1; wallLights([xf, w.a], [xf, w.b], w.edge === 'left' ? -1 : 1, 0, h);
         }
       });
       if (pw.steps) {
@@ -2919,6 +2921,17 @@
         m.rotation.x = -Math.PI / 2; m.position.y = y0; m.castShadow = m.receiveShadow = true; G.add(m);
       };
       wr.levels.forEach((lv, k) => solid(lv, wr.bottom, wr.top - (k + 1) * wr.rise, wr.block ? [M.border(), M.block()] : [top, M.fascia()]));
+      if (wr.block && hasLight('stairs')) {
+        // each riser's face: the patio's own edge first, then the front of every tread
+        const half = wr.levels[0].length / 2, faces = [wr.levels[0].slice(half).reverse(), ...wr.levels.map(lv => lv.slice(0, half))];
+        faces.forEach((line, k) => { const yTop = wr.top - k * wr.rise, fy = k < wr.levels.length ? wr.top - (k + 1) * wr.rise : wr.bottom;
+          for (let i = 0; i < line.length - 1; i++) { const a = line[i], b = line[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 2.5) continue;
+            let ox = -(b[1] - a[1]) / L, oz = (b[0] - a[0]) / L; const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+            // out from the face: off the patio onto the first tread, or off this tread's own outline
+            if (k === 0 ? !inPts(mx + ox * 0.3, mz + oz * 0.3, wr.levels[0]) : inPts(mx + ox * 0.3, mz + oz * 0.3, wr.levels[k - 1])) { ox = -ox; oz = -oz; }
+            const n = Math.max(1, Math.round(L / 6));
+            for (let j = 0; j < n; j++) { const t = (j + 0.5) / n; faceLight(a[0] + (b[0] - a[0]) * t, yTop - (k ? 0.21 : 0.3), a[1] + (b[1] - a[1]) * t, ox, oz, fy, { power: 0.3, reach: 5, halo: 0.45, pool: 0.9, out: 0.5 }); } } });
+      }
     });
     (fr.stairs || []).forEach(st => {
       if (st.top - st.bottom < 0.3) return;
@@ -2927,6 +2940,9 @@
         if (st.block) {                  // a raised patio's steps: solid block, a cap stone on each tread
           for (let k = 1; k < st.n; k++) { const y = st.top - k * st.rise, zc = (k - 1) * RUN + RUN / 2, hb = Math.max(0.05, y - 0.15 - st.bottom);
             B(st.w, hb, RUN, M.block(), 0, st.bottom + hb / 2, zc); B(st.w + 0.15, 0.15, RUN + 0.08, M.border(), 0, y - 0.075, zc + 0.04); }
+          if (hasLight('stairs')) { const nx = Math.max(1, Math.round(st.w / 4));          // a light in every riser, about every 4 ft across
+            for (let k = 0; k < st.n; k++) for (let j = 0; j < nx; j++)
+              faceLight(-st.w / 2 + st.w * (j + 0.5) / nx, st.top - k * st.rise - (k ? 0.21 : 0.3), k * RUN + (k ? 0.08 : 0), 0, 1, k < st.n - 1 ? st.top - (k + 1) * st.rise : st.bottom, { power: 0.3, reach: 5, halo: 0.45, pool: 0.9, out: 0.5 }); }
           return;
         }
         const end = flight(st.top, st.n, st.rise, st.bottom, st.n >= 4, -0.2, st.boxed, false, st.w);
@@ -2947,6 +2963,31 @@
     G.updateWorldMatrix(true, false);
     const v = new THREE.Vector3(x, y, z).applyMatrix4(G.matrixWorld), f = o.floor != null ? new THREE.Vector3(x, o.floor, z + (o.poolZ || 0)).applyMatrix4(G.matrixWorld) : null;
     GLOW.push({ ...o, x: v.x, y: v.y, z: v.z, ...(f ? { fx: f.x, floor: f.y, fz: f.z } : {}) });
+  }
+  // Hardscape lighting. A light under a wall cap or a step's cap stone, facing (ox, oz) out from
+  // the face: a lit bar, a halo, and a pool of light on the floor (fy) in front of it.
+  function faceLight(x, y, z, ox, oz, fy, o = {}) {
+    const b = B(0.5, 0.06, 0.1, M.bulb(), x + ox * 0.07, y, z + oz * 0.07, { cast: false }); b.rotation.y = Math.atan2(ox, oz);
+    glowAt(x + ox * 0.2, y - 0.05, z + oz * 0.2, { color: '#ffd9a0', power: 0.5, reach: 8, halo: 0.75, pool: 1.6, ...o, floor: fy, poolZ: 0 });
+    const g = GLOW[GLOW.length - 1], f = new THREE.Vector3(x + ox * (o.out || 0.9), fy, z + oz * (o.out || 0.9)).applyMatrix4(G.matrixWorld); g.fx = f.x; g.fz = f.z;
+    // the light washing down the face under it
+    const drop = Math.min(2.6, y - fy); if (drop > 0.25) { const wv = new THREE.Vector3(x + ox * 0.04, y - drop / 2, z + oz * 0.04).applyMatrix4(G.matrixWorld), q = new THREE.Quaternion(); G.getWorldQuaternion(q);
+      const d = new THREE.Vector3(ox, 0, oz).applyQuaternion(q); g.wash = { x: wv.x, y: wv.y, z: wv.z, ry: Math.atan2(d.x, d.z), w: Math.max(1.1, drop * 1.5), h: drop * 1.9 }; }
+  }
+  const inPts = (x, z, P) => { let ins = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) ins = !ins; } return ins; };
+  // Is this spot on a wall face behind a set of block steps (the steps cover it)?
+  function behindSteps(x, z, ox, oz) {
+    const fr = S.free || {};
+    if ((fr.stairs || []).some(st => { if (!st.block) return false; const r = st.rot * Math.PI / 180, dx = x - st.x, dz = z - st.z, out = dx * Math.sin(r) + dz * Math.cos(r), al = dx * Math.cos(r) - dz * Math.sin(r);
+      return Math.abs(al) < st.w / 2 + 0.3 && out > -0.6 && out < (st.n - 1) * RUN + 0.3; })) return true;
+    return (fr.wraps || []).some(w => w.block && w.levels.length && inPts(x + ox * 0.3, z + oz * 0.3, w.levels[w.levels.length - 1]));
+  }
+  // Cap lights along a raised patio's wall from a to b (plan feet), about every 8 ft, shining down the face.
+  function wallLights(a, b, ox, oz, h) {
+    if (!hasLight('walls') || h < 0.9) return;
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 2 || (a[1] < 0.3 && b[1] < 0.3)) return;       // not on the side against the house
+    const n = Math.max(1, Math.round(L / 8));
+    for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t; if (!behindSteps(x, z, ox, oz)) faceLight(x, h - 0.06, z, ox, oz, 0); }
   }
   // Day, dusk and night: sky, sun (or moon), fill light, reflections and how bright the lamps are.
   const TOD = {
@@ -2977,6 +3018,7 @@
     GLOW.forEach(g => {
       const sp = new THREE.Sprite(gm(g.color, 0.9)); sp.scale.setScalar(g.halo || 1.2); sp.position.set(g.x, g.y, g.z); glowG.add(sp);
       if (g.pool && g.floor != null) { const pm = new THREE.Mesh(new THREE.CircleGeometry(g.pool, 24), pmat(g.color)); pm.rotation.x = -Math.PI / 2; pm.position.set(g.fx, g.floor + 0.035, g.fz); glowG.add(pm); }
+      if (g.wash) { const wm = new THREE.Mesh(new THREE.PlaneGeometry(g.wash.w, g.wash.h), pmat(g.color)); wm.rotation.y = g.wash.ry; wm.position.set(g.wash.x, g.wash.y + g.wash.h * 0.22, g.wash.z); glowG.add(wm); }
     });
     [...GLOW].sort((a, b) => b.power - a.power).slice(0, 8).forEach(g => { const L = new THREE.PointLight(lin(g.color), 0, g.reach, 2); L.position.set(g.x, g.y, g.z); L.userData.power = g.power; glowG.add(L); glowLights.push(L); });
   }
@@ -3190,13 +3232,13 @@
     model = new THREE.Group(); scene.add(model); secGroups.length = 0;
     R = rng(1); G = model;
     const att = S.sections.filter(s => !offHouse(s));
+    GLOW.length = 0;                                            // before anything is built: porches and patios carry lights too
     const E = buildHouse(att);
     S.sections.forEach(s => {
       const g = group(); g.userData.sec = s.id; secGroups.push(g);
       withG(g, () => { if (s.kind === 'porch') { buildPorch(s, E); if (s.fireplace) porchFireplace(s); } else if (s.kind === 'deck') buildDeck(s); else buildPatio(s); });
     });
 
-    GLOW.length = 0;
     if (S.free) buildFree(S.free);
     if (S.free?.yard?.length) buildYard(S.free.yard);
     const rs = S.sections.map(rect);
