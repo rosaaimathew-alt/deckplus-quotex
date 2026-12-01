@@ -4,6 +4,7 @@
  *   GET  /api/booking            → whose turn it is + their open slots
  *   GET  /api/booking?report=1   → email the lead report that's due (cron; see _lead-report.js)
  *   GET/POST /api/booking?marketing=…  → the marketing partner's weekly report (office; see _marketing-report.js)
+ *   GET/POST /api/booking?closedjobs=… → the monthly closed jobs profit report (office; see _closed-jobs-report.js)
  *   POST /api/booking            → book { repId, start, firstName, lastName, street, city, state, zip, phone, email, notes? }
  *
  * The visitor only ever sees the turn-holder's times. rr_book() re-checks the
@@ -16,6 +17,7 @@ import { db, loadTurn, repBusy, computeSlots, repRules, createGoogleEvent, build
 import { sendMail } from './_mailer.js'
 import { sendDueReport } from './_lead-report.js'
 import { sendDueMarketingReport, marketingApi } from './_marketing-report.js'
+import { sendDueClosedJobsReport, closedJobsApi } from './_closed-jobs-report.js'
 import { dailyTimeClock } from './_timeclock.js'
 import { dailyHealth } from './_health.js'
 import { verifyStaff, staffRole } from './_auth.js'
@@ -439,6 +441,7 @@ export default async function handler(req, res) {
   if (origin && !allowed(origin)) return res.status(403).json({ error: 'Not allowed' })
   try {
     if (req.query?.marketing) return await marketingApi(req, res)
+    if (req.query?.closedjobs) return await closedJobsApi(req, res)
     if (req.method === 'POST' && (req.query?.step || req.query?.track)) return await trackEvent(req, res)
     if (req.method === 'GET' && (req.query?.check || req.query?.report) && !(await trusted(req))) {
       return res.status(401).json({ error: 'Unauthorized' })
@@ -461,6 +464,10 @@ export default async function handler(req, res) {
       // partner (api/_marketing-report.js). It never throws either.
       const marketing = await sendDueMarketingReport()
       if (marketing.sent || marketing.error) console.log('marketing report:', JSON.stringify(marketing))
+      // On the 1st, last month's closed jobs and their profit to the owner and
+      // the office (api/_closed-jobs-report.js). It never throws either.
+      const closedJobs = await sendDueClosedJobsReport()
+      if (closedJobs.sent || closedJobs.error) console.log('closed jobs report:', JSON.stringify(closedJobs))
       return await sendDueReport(res)
     }
     if (req.method === 'GET' && req.query?.check === 'alert') {

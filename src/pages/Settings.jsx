@@ -11,6 +11,7 @@ import { refreshMailbox, fetchRetry } from '../lib/mailbox'
 import { TeamCard, PasswordCard } from '../components/TeamCard'
 import { CompanySignatureCard, WelcomeEmailCard } from '../components/ContractAutomationCards'
 import MarketingReportCard from '../components/MarketingReportCard'
+import ClosedJobsReportCard from '../components/ClosedJobsReportCard'
 
 const PRESET_COLORS = [
   { label: 'Sky Blue',    hex: '#0369a1' },
@@ -880,6 +881,8 @@ export default function Settings() {
     { key: 'email', label: 'Email account', render: () => page(<EmailConnectCard />) },
     // Weekly report to the marketing partner (office / admin)
     { key: 'marketing', label: 'Marketing report', hidden: DEMO || !office, render: () => page(<MarketingReportCard />) },
+    // Monthly closed jobs profit report to the owner and the office (office / admin)
+    { key: 'closedjobs', label: 'Closed jobs report', hidden: DEMO || !office, render: () => page(<ClosedJobsReportCard />) },
     // Backup / restore
     { key: 'data', label: 'Data', render: () => page(<DataManagement />) },
   ]

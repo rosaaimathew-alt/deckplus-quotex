@@ -16,8 +16,8 @@
 //   vendor    a supplier / service company. Subcontractors stay in their own
 //             list (Projects › Subcontractors) and show on Vendors too, so a
 //             sub is never entered twice; vendor refs are 'v:<id>' / 's:<id>'.
-import { splitsOf, shareFor, isSplit } from './split'
-import { contractTotalOf, approvedChangeOrderTotal } from '../contractTotal'
+import { splitsOf, shareFor, isSplit } from './split.js'
+import { contractTotalOf, approvedChangeOrderTotal } from '../contractTotal.js'
 
 const n = (v) => Number(v) || 0
 const round2 = (v) => Math.round(n(v) * 100) / 100
