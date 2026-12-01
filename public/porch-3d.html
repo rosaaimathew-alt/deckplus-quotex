@@ -845,6 +845,7 @@
         notes.push(`  ${ROOF_LABEL[x.roof]}, ${pitchOf(x)} pitch, ${fmtFt(x.wallH || 8)} walls`);
         if (hasGableEnd(x)) notes.push(`  Gable end: ${gableEndOf(x)}`);
       } else if (x.kind === 'deck') notes.push(`Deck ${x.w}′×${x.d}′, ${dk}`);
+      else if (x.walk) notes.push(`${x.mat === 'concrete' ? 'Concrete' : 'Paver'} walkway ${x.walk.w}′ wide, ${x.walk.len}′ long`);
       else { const pw = patioWall(x); notes.push(`${x.mat === 'concrete' ? 'Concrete' : 'Paver'} patio ${x.w}′×${x.d}′${pw ? `, raised ${fmtFt(pw.H)} on retaining wall` : ''}`); if (pw?.steps) notes.push(`  ${pw.steps} block steps down`); }
       if (stairEdge(x)) notes.push(`  Stairs ${(stairGeom(x)?.n || risers(S.H)) - 1} treads, ${x.stairBox === 'boxed' ? 'boxed' : 'open stringers'}`);
     });
@@ -3492,7 +3493,8 @@
       if (more.length) L.push(`YARD: ${more.join(', ')}, where the screenshot shows them.`); }
     (S.free?.stairs || []).filter(st => st.top - st.bottom > 0.3).forEach(st => L.push(st.block ? `NEW PATIO STEPS: ${nWord(st.n - 1, 'tread', 'treads')} of stone block steps, ${st.w} ft wide, down from the raised patio to grade.` : `NEW STAIRS: ${nWord(st.n - 1, 'tread', 'treads')}, ${st.w} ft wide${st.boxed ? ', boxed sides' : ', open stringers'}${st.n >= 4 ? ', railing on both sides' : ''}, landing on ${st.foot ? 'a landing' : 'a small concrete pad'}.`));
     (S.free?.wraps || []).forEach(w => L.push(`NEW STEPS: ${nWord(w.n - 1, 'tread', 'treads')} of ${w.block ? 'stone block' : 'box'} steps, ${w.len} ft along the ${w.block ? 'raised patio' : 'deck'}, wrapping around ${w.corners === 1 ? 'a corner' : w.corners + ' corners'} of the ${w.block ? 'patio' : 'deck'}, down to grade.`));
-    S.sections.filter(x => x.kind === 'patio').forEach(x => { const pw = patioWall(x); L.push(`NEW PATIO: ${x.w} × ${x.d} ft ${x.mat === 'concrete' ? 'concrete' : 'paver'} patio${pw ? `, raised ${ftIn(pw.H)} on a block retaining wall${pw.steps ? ` with ${pw.steps} block steps down` : ''}` : ''}.`); });
+    S.sections.filter(x => x.kind === 'patio' && x.walk).forEach(x => L.push(`NEW WALKWAY: a ${x.walk.w} ft wide ${x.mat === 'concrete' ? 'concrete' : 'paver'} walkway about ${x.walk.len} ft long, at grade, following exactly the route and curves shown in the screenshot.`));
+    S.sections.filter(x => x.kind === 'patio' && !x.walk).forEach(x => { const pw = patioWall(x); L.push(`NEW PATIO: ${x.w} × ${x.d} ft ${x.mat === 'concrete' ? 'concrete' : 'paver'} patio${pw ? `, raised ${ftIn(pw.H)} on a block retaining wall${pw.steps ? ` with ${pw.steps} block steps down` : ''}` : ''}.`); });
     // finishes
     const deck = S.decking === 'pt' ? 'pressure-treated wood (natural tan)' : `${DECKING[S.decking].label} composite in ${COLORS.find(c => c.key === S.color).name} (${colorWord(COLORS.find(c => c.key === S.color).hex)})`;
     L.push(`FINISHES: decking and stair treads ${deck}; railing ${railSpec().desc}; porch trim, columns and frames ${TRIMS.find(t => t.key === S.trim).name.toLowerCase()}; deck framing and posts natural pressure-treated wood.`);

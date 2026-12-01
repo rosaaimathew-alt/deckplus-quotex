@@ -213,7 +213,7 @@
       add('Hardware', 'Structural screws for braces', '6″', braceN * 4);
       // hardscape
       S.els.filter(e => e.type === 'patio').forEach(e => {
-        const pts = polyOf(e), sf = area(pts), per = edges(pts).reduce((s, [a, b]) => s + dist(a, b), 0), wall = Number(e.wallH) || 0, name = e.label || (e.mat === 'concrete' ? 'Concrete patio' : 'Paver patio');
+        const pts = polyOf(e), sf = area(pts), per = edges(pts).reduce((s, [a, b]) => s + dist(a, b), 0), wall = Number(e.wallH) || 0, name = e.label || (e.path ? (e.mat === 'concrete' ? 'Concrete walkway' : 'Paver walkway') : (e.mat === 'concrete' ? 'Concrete patio' : 'Paver patio'));
         if (e.mat === 'concrete') add('Hardscape', `${name}: concrete, 4″ slab`, '', sf * (4 / 12) / 27 * 1.05, 'cu yd');
         else { add('Hardscape', `${name}: pavers (5% for cuts)`, '', sf * 1.05, 'sq ft'); add('Hardscape', `${name}: bedding sand, 1″`, '', sf * (1 / 12) / 27, 'cu yd'); add('Hardscape', `${name}: edge restraint`, '', per, 'LF'); }
         add('Hardscape', `${name}: stone base, 4″`, '', sf * (4 / 12) / 27, 'cu yd');
