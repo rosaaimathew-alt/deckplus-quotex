@@ -117,6 +117,7 @@ export async function buildContractPdf(root, { only, drop } = {}) {
   overlay.style.cssText = `position:fixed;top:0;left:-${PAGE_W_PX * 2}px;width:${PAGE_W_PX}px;pointer-events:none;background:#fff;z-index:-1;`
   const clone = root.cloneNode(true)
   clone.style.cssText = `width:${PAGE_W_PX}px;max-width:${PAGE_W_PX}px;margin:0;padding:0;border-radius:0;box-shadow:none;overflow:visible;background:#fff;`
+  clone.classList.add('dp-pdf')   // on-paper look for fields that are plain text when printed
   clone.querySelectorAll('.no-print').forEach(el => el.remove())
   if (drop) clone.querySelectorAll(drop).forEach(el => el.remove())
   clone.querySelectorAll('.print-only').forEach(el => { el.style.display = el.tagName === 'SPAN' ? 'inline' : 'block' })

@@ -3,7 +3,7 @@
 // packet (src/contract/deckPlusAgreement.js). The wording itself lives there
 // and is never touched here; this file only computes values, checkbox ids,
 // and which signature fields each party owes.
-import { INITIALS, PACKET_FORMS, defaultPacketForms } from './deckPlusAgreement'
+import { AGREEMENT, INITIALS, PACKET_FORMS, defaultPacketForms } from './deckPlusAgreement'
 import { locateAddress } from '../lib/permitFees'
 
 // 2026-10: the Release of Liability became optional and is listed in the
@@ -64,6 +64,31 @@ export function clause3Label(i, count, own = '') {
   if (count >= 2 && i === count - 1) return CLAUSE3_DUE.punch
   if (count >= 3 && i === 1) return CLAUSE3_DUE.start
   return own
+}
+
+// One of clause 3's payment lines, split after its amount blank: the words for
+// when that payment is due are the attorney's, and they print as written unless
+// the office puts its own on this one contract (a financed job: "upon
+// authorization form signature"). Its own words are kept with the contract's
+// other fill-ins as pay1Due / pay2Due / pay4Due. The labeled middle line has
+// its own blank already, so it isn't one of these.
+export function paymentDue(line, values = {}) {
+  const m = /^(US\$ \{\{(pay\d)\}\} )([^{}]+)$/.exec(String(line || ''))
+  if (!m) return null
+  const std = m[3].replace(/<[^>]+>/g, '')
+  const own = String(values?.[`${m[2]}Due`] ?? '').replace(/\s+/g, ' ').trim()
+  return { head: m[1], key: `${m[2]}Due`, std, own: own && own.toLowerCase() !== std.toLowerCase() ? own : '' }
+}
+// The office's own words for payment i of count, for the Scope of Work's
+// schedule (so it says the same as page one). '' when clause 3 is as written.
+// Which fill-in holds the office's own words for payment i of count (null: the
+// labeled middle payment, which has its own label).
+export const clause3DueKey = (i, count) => (i === 0 ? 'pay1Due' : count >= 2 && i === count - 1 ? 'pay4Due' : count >= 3 && i === 1 ? 'pay2Due' : null)
+export function clause3Own(i, count, values = {}) {
+  const slot = clause3DueKey(i, count)?.slice(0, 4)
+  const line = slot && (AGREEMENT.clauses.find(c => c.payments)?.payments || []).find(p => p.includes(`{{${slot}}}`))
+  const own = line ? paymentDue(line, values)?.own : ''
+  return own ? own.charAt(0).toUpperCase() + own.slice(1) : ''
 }
 
 // The agreement prints exactly four payment lines (clause 3). Map the quote's

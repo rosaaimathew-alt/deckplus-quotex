@@ -6,7 +6,7 @@ import { useStore } from '../store'
 import { DEMO } from '../demo'
 import DeckPlusContract from '../contract/DeckPlusContract'
 import { PACKET_FORMS } from '../contract/deckPlusAgreement'
-import { PACKET_VERSION, autoContractValues, autoChecks, defaultPacket, requiredSignFields, STATES, COUNTIES, CLAUSE3_DUE, clause3Label } from '../contract/contractFields'
+import { PACKET_VERSION, autoContractValues, autoChecks, defaultPacket, requiredSignFields, STATES, COUNTIES, CLAUSE3_DUE, clause3Label, clause3Own, clause3DueKey } from '../contract/contractFields'
 import { locateAddress } from '../lib/permitFees'
 import { dropUnsold, unsoldUpgrades } from '../lib/scopeUpgrades'
 import { specPrefill } from '../contract/specPrefill'
@@ -367,7 +367,7 @@ export default function ContractView() {
   const payments    = milestones.map((m, i) => {
     const pct = milestonePcts[i] != null ? milestonePcts[i] / 100 : m.pct
     // Clause 3 says when the first, second and last payments are due: those keep its wording
-    return { ...m, pct, label: clause3Label(i, milestones.length, milestoneLabels[i] ?? m.label), amount: total * pct }
+    return { ...m, pct, label: clause3Own(i, milestones.length, fieldOverrides) || clause3Label(i, milestones.length, milestoneLabels[i] ?? m.label), amount: total * pct }
   })
   const pctSum      = Math.round(payments.reduce((s, p) => s + p.pct * 100, 0) * 100) / 100
   // Spec-form answers the calculators already know, from the lines on this contract.
@@ -805,8 +805,13 @@ export default function ContractView() {
                             onChange={e => { const v = Number(e.target.value); setMilestonePcts(prev => { const n = [...prev]; n[i] = isNaN(v) ? Math.round(m.pct * 100) : v; return n }) }} />
                           <span className="text-xs text-gray-400">%</span>
                         </div>
-                        {clause3Label(i, milestones.length, null) != null
-                          ? <span title="Clause 3 wording" className="order-last basis-full sm:order-none sm:basis-auto sm:flex-1 min-w-0 border border-gray-100 bg-gray-50 text-gray-600 rounded-lg px-2 h-11 sm:h-auto py-2.5 sm:py-1.5 text-base sm:text-xs">{payments[i].label}</span>
+                        {clause3DueKey(i, milestones.length)
+                          ? <input title="Clause 3 wording. Change it for this contract only (a financed job); clear it to put the contract's own words back."
+                              aria-label={`When payment ${i + 1} is due`}
+                              className="order-last basis-full sm:order-none sm:basis-auto sm:flex-1 min-w-0 border border-gray-200 rounded-lg px-2 h-11 sm:h-auto sm:py-1.5 text-base sm:text-xs"
+                              value={fieldOverrides[clause3DueKey(i, milestones.length)] ?? clause3Label(i, milestones.length)}
+                              placeholder={clause3Label(i, milestones.length)}
+                              onChange={e => setValue(clause3DueKey(i, milestones.length), e.target.value)} />
                           : <input className="order-last basis-full sm:order-none sm:basis-auto sm:flex-1 min-w-0 border border-gray-200 rounded-lg px-2 h-11 sm:h-auto sm:py-1.5 text-base sm:text-xs" value={milestoneLabels[i] ?? m.label}
                               onChange={e => setMilestoneLabels(prev => { const n = [...prev]; n[i] = e.target.value; return n })} />}
                         <span className="text-sm sm:text-xs text-gray-400 shrink-0 ml-auto sm:ml-0 sm:w-24 text-right">${fmt(total * (milestonePcts[i] != null ? milestonePcts[i] / 100 : m.pct))}</span>
