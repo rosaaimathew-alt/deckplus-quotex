@@ -3,6 +3,7 @@
 // price in one place); the numbers here are the price-list values, used only
 // when the catalog has no such item. Areas follow the sheet's columns:
 //   L/F Out × L/F Across = Total S/F × $ per S/F = Price
+// The price-list values were raised 10% in Dec 2026, with the catalog.
 // Steps are # of steps × Across × 1.5 (the sheet's step factor — risers + treads).
 
 export const STEP_FACTOR = 1.5
@@ -12,90 +13,90 @@ export const TREAD_IN = 11               // tread depth → run-out for the stai
 // Collections: catalog family + which pieces the price list sells + $/SF.
 // `redeck` is the Re-Deck item (includes demo / reset of existing joists).
 export const DECK_COLLECTIONS = [
-  { key: 'PT',                       group: 'Wood',            fam: 'PT',                                 rate: 33,   steps: true,  landing: true,  redeck: { item: 'PT Re-Deck (includes demo only)', rate: 18 },  fascia: null },
-  { key: 'Trex ENHANCE',             group: 'Trex',            fam: 'Trex ENHANCE',                       rate: 48, steps: true,  landing: true,  redeck: { item: 'Trex Enhance Re-Deck', rate: 31.9 },          fascia: 'trex' },
-  { key: 'Trex SELECT',              group: 'Trex',            fam: 'Trex SELECT',                        rate: 52, steps: true,  landing: true,  redeck: null,                                                    fascia: 'trex' },
-  { key: 'Trex TRANSCEND',           group: 'Trex',            fam: 'Trex TRANSCEND',                     rate: 61, steps: true,  landing: true,  redeck: { item: 'Trex Transcend Re-Deck', rate: 42.9 },        fascia: 'trex' },
-  { key: 'Trex LINEAGE',             group: 'Trex',            fam: 'Trex LINEAGE',                       rate: 61, steps: true,  landing: true,  redeck: { item: 'Trex Lineage Re-Deck', rate: 47.3 },          fascia: 'trex' },
-  { key: 'Trex SIGNATURE',           group: 'Trex',            fam: 'Trex SIGNATURE',                     rate: 73, steps: true,  landing: true,  redeck: null,                                                    fascia: 'trexsig' },
-  { key: 'TimberTech PRIME/+',       group: 'TimberTech',      fam: 'TimberTech PRIME/+',                 rate: 48, steps: true,  landing: true,  redeck: { item: 'TimberTech Prime+ Re-Deck', rate: 36.96 },     fascia: 'ttc' },
-  { key: 'TimberTech TERRAIN/+',     group: 'TimberTech',      fam: 'TimberTech TERRAIN/+',               rate: 52, steps: true,  landing: true,  redeck: { item: 'TimberTech Terrain+ Re-Deck', rate: 39.27 },   fascia: 'ttc' },
-  { key: 'TimberTech RESERVE',       group: 'TimberTech',      fam: 'TimberTech RESERVE',                 rate: 56, steps: true,  landing: true,  redeck: { item: 'TimberTech Reserve Re-Deck', rate: 45.05 },    fascia: 'ttc' },
-  { key: 'TimberTech HARVEST PVC',   group: 'TimberTech PVC',  fam: 'TimberTech HARVEST PVC',             rate: 63, steps: true,  landing: true,  redeck: null, fascia: 'ttp' },
-  { key: 'TimberTech LANDMARK PVC',  group: 'TimberTech PVC',  fam: 'TimberTech LANDMARK PVC',            rate: 63, steps: true,  landing: true,  redeck: null, fascia: 'ttp' },
-  { key: 'TimberTech VINTAGE PVC',   group: 'TimberTech PVC',  fam: 'TimberTech VINTAGE PVC',             rate: 68,   steps: true,  landing: true,  redeck: null, fascia: 'ttp' },
-  { key: 'TimberTech PVC MULTI WIDTH 7.25"/3.5"', group: 'TimberTech PVC', fam: 'TimberTech PVC MULTI WIDTH 7.25"/3.5"', rate: 73.5, steps: false, landing: true,  redeck: null, fascia: 'ttp' },
-  { key: 'TimberTech PVC 2" MAX',    group: 'TimberTech PVC',  fam: 'TimberTech PVC 2" MAX',              rate: 81.9,   steps: true,  landing: false, redeck: null, fascia: 'ttp' },
-  { key: 'TimberTech PVC 3.5" (NARROW)', group: 'TimberTech PVC', fam: 'TimberTech PVC 3.5" (NARROW)',    rate: 81.9,   steps: false, landing: true,  redeck: null, fascia: 'ttp' },
-  { key: 'TimberTech PVC 7.25" (WIDE)',  group: 'TimberTech PVC', fam: 'TimberTech PVC 7.25" (WIDE)',     rate: 84,   steps: false, landing: true,  redeck: null, fascia: 'ttp' },
-  { key: 'TimberTech VINTAGE T&G',   group: 'TimberTech PVC',  fam: 'TimberTech VINTAGE T&G',             rate: 80, steps: true,  landing: true,  redeck: null, fascia: 'ttp' },
+  { key: 'PT',                       group: 'Wood',            fam: 'PT',                                 rate: 36.3,   steps: true,  landing: true,  redeck: { item: 'PT Re-Deck (includes demo only)', rate: 19.8 },  fascia: null },
+  { key: 'Trex ENHANCE',             group: 'Trex',            fam: 'Trex ENHANCE',                       rate: 52.8, steps: true,  landing: true,  redeck: { item: 'Trex Enhance Re-Deck', rate: 35.09 },          fascia: 'trex' },
+  { key: 'Trex SELECT',              group: 'Trex',            fam: 'Trex SELECT',                        rate: 57.2, steps: true,  landing: true,  redeck: null,                                                    fascia: 'trex' },
+  { key: 'Trex TRANSCEND',           group: 'Trex',            fam: 'Trex TRANSCEND',                     rate: 67.1, steps: true,  landing: true,  redeck: { item: 'Trex Transcend Re-Deck', rate: 47.19 },        fascia: 'trex' },
+  { key: 'Trex LINEAGE',             group: 'Trex',            fam: 'Trex LINEAGE',                       rate: 67.1, steps: true,  landing: true,  redeck: { item: 'Trex Lineage Re-Deck', rate: 52.03 },          fascia: 'trex' },
+  { key: 'Trex SIGNATURE',           group: 'Trex',            fam: 'Trex SIGNATURE',                     rate: 80.3, steps: true,  landing: true,  redeck: null,                                                    fascia: 'trexsig' },
+  { key: 'TimberTech PRIME/+',       group: 'TimberTech',      fam: 'TimberTech PRIME/+',                 rate: 52.8, steps: true,  landing: true,  redeck: { item: 'TimberTech Prime+ Re-Deck', rate: 40.66 },     fascia: 'ttc' },
+  { key: 'TimberTech TERRAIN/+',     group: 'TimberTech',      fam: 'TimberTech TERRAIN/+',               rate: 57.2, steps: true,  landing: true,  redeck: { item: 'TimberTech Terrain+ Re-Deck', rate: 43.2 },   fascia: 'ttc' },
+  { key: 'TimberTech RESERVE',       group: 'TimberTech',      fam: 'TimberTech RESERVE',                 rate: 61.6, steps: true,  landing: true,  redeck: { item: 'TimberTech Reserve Re-Deck', rate: 49.56 },    fascia: 'ttc' },
+  { key: 'TimberTech HARVEST PVC',   group: 'TimberTech PVC',  fam: 'TimberTech HARVEST PVC',             rate: 69.3, steps: true,  landing: true,  redeck: null, fascia: 'ttp' },
+  { key: 'TimberTech LANDMARK PVC',  group: 'TimberTech PVC',  fam: 'TimberTech LANDMARK PVC',            rate: 69.3, steps: true,  landing: true,  redeck: null, fascia: 'ttp' },
+  { key: 'TimberTech VINTAGE PVC',   group: 'TimberTech PVC',  fam: 'TimberTech VINTAGE PVC',             rate: 74.8,   steps: true,  landing: true,  redeck: null, fascia: 'ttp' },
+  { key: 'TimberTech PVC MULTI WIDTH 7.25"/3.5"', group: 'TimberTech PVC', fam: 'TimberTech PVC MULTI WIDTH 7.25"/3.5"', rate: 80.85, steps: false, landing: true,  redeck: null, fascia: 'ttp' },
+  { key: 'TimberTech PVC 2" MAX',    group: 'TimberTech PVC',  fam: 'TimberTech PVC 2" MAX',              rate: 90.09,   steps: true,  landing: false, redeck: null, fascia: 'ttp' },
+  { key: 'TimberTech PVC 3.5" (NARROW)', group: 'TimberTech PVC', fam: 'TimberTech PVC 3.5" (NARROW)',    rate: 90.09,   steps: false, landing: true,  redeck: null, fascia: 'ttp' },
+  { key: 'TimberTech PVC 7.25" (WIDE)',  group: 'TimberTech PVC', fam: 'TimberTech PVC 7.25" (WIDE)',     rate: 92.4,   steps: false, landing: true,  redeck: null, fascia: 'ttp' },
+  { key: 'TimberTech VINTAGE T&G',   group: 'TimberTech PVC',  fam: 'TimberTech VINTAGE T&G',             rate: 88, steps: true,  landing: true,  redeck: null, fascia: 'ttp' },
 ]
 
 // Rails — $ per LF.
 export const DECK_RAILS = [
   { key: 'None' },
-  { key: '2x2 pickets wood rail',                           rate: 17 },
-  { key: 'Hybrid Railing / wood cap',                       rate: 19 },
-  { key: 'Hybrid Railing / trex cap',                       rate: 31 },
-  { key: 'Trex Transcend Railing',                          rate: 170, trex: true },
-  { key: 'Trex Select Railing WHITE ONLY',                  rate: 121,   trex: true },
-  { key: 'Trex Select Alum. Railing',                       rate: 112,   trex: true },
-  { key: 'Trex Select Alum. Railing BETWEEN POSTS ONLY',    rate: 82,    trex: true },
-  { key: 'Trex SIGNATURE Alum. Railing',                    rate: 142,   trex: true },
-  { key: 'Trex SIGNATURE Alum. Railing BETWEEN POSTS ONLY', rate: 86,    trex: true },
-  { key: 'TimberTech Alum. Railing',                        rate: 145 },
-  { key: 'TimberTech Railing BETWEEN POSTS ONLY',           rate: 78 },
-  { key: 'TimberTech IRX Cable Rail',                       rate: 158 },
+  { key: '2x2 pickets wood rail',                           rate: 18.7 },
+  { key: 'Hybrid Railing / wood cap',                       rate: 20.9 },
+  { key: 'Hybrid Railing / trex cap',                       rate: 34.1 },
+  { key: 'Trex Transcend Railing',                          rate: 187, trex: true },
+  { key: 'Trex Select Railing WHITE ONLY',                  rate: 133.1,   trex: true },
+  { key: 'Trex Select Alum. Railing',                       rate: 123.2,   trex: true },
+  { key: 'Trex Select Alum. Railing BETWEEN POSTS ONLY',    rate: 90.2,    trex: true },
+  { key: 'Trex SIGNATURE Alum. Railing',                    rate: 156.2,   trex: true },
+  { key: 'Trex SIGNATURE Alum. Railing BETWEEN POSTS ONLY', rate: 94.6,    trex: true },
+  { key: 'TimberTech Alum. Railing',                        rate: 159.5 },
+  { key: 'TimberTech Railing BETWEEN POSTS ONLY',           rate: 85.8 },
+  { key: 'TimberTech IRX Cable Rail',                       rate: 173.8 },
   { key: 'Iron Rod Railing LF',                             rate: 0, custom: true },   // "Custom" on the sheet
 ]
-export const BRONZE_BALUSTERS = { item: 'BRONZE balusters (special order) ADD LF', rate: 6 }
+export const BRONZE_BALUSTERS = { item: 'BRONZE balusters (special order) ADD LF', rate: 6.6 }
 
 // Fascia — $ per LF. "Matching" picks the collection's own fascia.
 export const DECK_FASCIA = {
-  pvcwhite: { item: 'PVC WHITE FASCIA LF',                     rate: 13 },
-  trex:     { item: 'TREX ENHANCE/TRANSCEND/LINEAGE FASCIA LF', rate: 27.5 },
-  trexsig:  { item: 'TREX SIGNATURE FASCIA LF',                rate: 35.2 },
-  ttc:      { item: 'TimberTech COMPOSITE FASCIA LF',          rate: 23.1 },
-  ttp:      { item: 'TimberTech PVC FASCIA LF',                rate: 34.65 },
+  pvcwhite: { item: 'PVC WHITE FASCIA LF',                     rate: 14.3 },
+  trex:     { item: 'TREX ENHANCE/TRANSCEND/LINEAGE FASCIA LF', rate: 30.25 },
+  trexsig:  { item: 'TREX SIGNATURE FASCIA LF',                rate: 38.72 },
+  ttc:      { item: 'TimberTech COMPOSITE FASCIA LF',          rate: 25.41 },
+  ttp:      { item: 'TimberTech PVC FASCIA LF',                rate: 38.12 },
 }
 
 // Skirting (3 open sides × height). Lattice is sold per 4×8 sheet.
 export const DECK_SKIRT_OPTIONS = {
   'None': null,
-  'Trex skirt':         { item: 'TREX vertical/horizontal skirt SF',      unit: 'SF', rate: 33 },
-  'PT skirt (stained)': { item: 'PT vertical/horizontal skirt STAINED SF', unit: 'SF', rate: 10 },
-  'Lattice (stained)':  { item: 'Eng. Lattice STAINED/ per 4x8 sheet',    unit: 'EA', rate: 270, sheetSF: 32 },
+  'Trex skirt':         { item: 'TREX vertical/horizontal skirt SF',      unit: 'SF', rate: 36.3 },
+  'PT skirt (stained)': { item: 'PT vertical/horizontal skirt STAINED SF', unit: 'SF', rate: 11 },
+  'Lattice (stained)':  { item: 'Eng. Lattice STAINED/ per 4x8 sheet',    unit: 'EA', rate: 297, sheetSF: 32 },
 }
 
 // Painting — the sheet's three deck rows, $ per SF of deck + steps + landings.
 export const DECK_PAINT_OPTIONS = {
   'None': null,
-  'PT deck':                  { item: 'Paint/Stain on PT Deck (Deck)',           rate: 10 },
-  'Trex deck · hybrid rail':  { item: 'Paint/Stain on TREX Deck HYBRID RAIL SF',  rate: 8.12 },
-  'Trex deck · Trex rail':    { item: 'Paint/Stain on TREX Deck TREX RAIL SF',    rate: 6.16 },
+  'PT deck':                  { item: 'Paint/Stain on PT Deck (Deck)',           rate: 11 },
+  'Trex deck · hybrid rail':  { item: 'Paint/Stain on TREX Deck HYBRID RAIL SF',  rate: 8.93 },
+  'Trex deck · Trex rail':    { item: 'Paint/Stain on TREX Deck TREX RAIL SF',    rate: 6.78 },
 }
 
 // Everything else on the sheet, by catalog name.
 export const DECK_ITEMS = {
   // Border: no extra material — the price is the extra blocking and labor,
-  // $3 per SF of the deck (1- or 2-board alike).
-  border1:     { item: '1-Board border SF',                                   rate: 3 },
-  border2:     { item: '2-boards border SF',                                  rate: 3 },
-  boxstep:     { item: 'Box steps PER STEP',                                  rate: 100 },
-  cortexComp:  { item: 'TimberTech COMPOSITE cortex (UP TO 15 STEPS)',        rate: 577.5 },
-  cortexPvc:   { item: 'TimberTech PVC cortex (UP TO 15 STEPS)',              rate: 693 },
-  high:        { item: "Deck above 8' high - add",                            rate: 5 },
-  freestand:   { item: 'Free standing deck',                                  rate: 5 },
-  lvl:         { item: 'LVL (Framing) LF',                                 rate: 50 },
-  hottub:      { item: 'Reinforce deck for hot tub/porch',                    rate: 2000 },
-  bracePlate:  { item: 'Engineered metal bracing plate/per post (add letter)', rate: 750 },
-  braceLetter: { item: 'Engineered metal bracing LETTER',                     rate: 1250 },
-  posts8x8:    { item: '8x8 solid posts',                                     rate: 350 },
-  gate:        { item: 'Trex Aluminum Gate',                                  rate: 1375 },
-  privacy:     { item: 'Privacy wall SF',                                     rate: 21 },
-  demoDeck:    { item: 'Demo Deck and Steps',                                 rate: 6.5 },
-  demoConc:    { item: 'Demo concrete',                                       rate: 11 },
-  footings:    { item: 'Undermined footings (extra concrete /soil removal)',  rate: 750 },
+  // $3.30 per SF of the deck (1- or 2-board alike).
+  border1:     { item: '1-Board border SF',                                   rate: 3.3 },
+  border2:     { item: '2-boards border SF',                                  rate: 3.3 },
+  boxstep:     { item: 'Box steps PER STEP',                                  rate: 110 },
+  cortexComp:  { item: 'TimberTech COMPOSITE cortex (UP TO 15 STEPS)',        rate: 635.25 },
+  cortexPvc:   { item: 'TimberTech PVC cortex (UP TO 15 STEPS)',              rate: 762.3 },
+  high:        { item: "Deck above 8' high - add",                            rate: 5.5 },
+  freestand:   { item: 'Free standing deck',                                  rate: 5.5 },
+  lvl:         { item: 'LVL (Framing) LF',                                 rate: 55 },
+  hottub:      { item: 'Reinforce deck for hot tub/porch',                    rate: 2200 },
+  bracePlate:  { item: 'Engineered metal bracing plate/per post (add letter)', rate: 825 },
+  braceLetter: { item: 'Engineered metal bracing LETTER',                     rate: 1375 },
+  posts8x8:    { item: '8x8 solid posts',                                     rate: 385 },
+  gate:        { item: 'Trex Aluminum Gate',                                  rate: 1512.5 },
+  privacy:     { item: 'Privacy wall SF',                                     rate: 23.1 },
+  demoDeck:    { item: 'Demo Deck and Steps',                                 rate: 7.15 },
+  demoConc:    { item: 'Demo concrete',                                       rate: 12.1 },
+  footings:    { item: 'Undermined footings (extra concrete /soil removal)',  rate: 825 },
 }
 
 const norm = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim()

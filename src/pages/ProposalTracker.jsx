@@ -2,7 +2,7 @@ import FitTable from '../components/FitTable'
 import React, { useState, useEffect, useRef } from 'react'
 import StatCard from '../components/StatCard'
 import { useNavigate } from 'react-router-dom'
-import { openProposal } from '../lib/openProposal'
+import { openProposal } from '../lib/openProposal'; import { AcceptedPill } from '../components/Accepted'
 import { MenuChip, QuickPicks, SwitchChip, RepToggle, SearchLine } from '../components/FilterBar'
 import { useScopedProposals } from '../lib/proposalScope'
 import { useIsPhone } from '../field/fieldMode'; import { usePriceList } from '../nav'
@@ -730,12 +730,8 @@ function bestInGroup(all) {
 const apptDate = (p) => p?.createdAt || p?.sentAt || p?.closedAt || null
 
 // The customer signed this proposal online (the share link's Accept & sign):
-// who and when, under its status.
-const signedTag = (p) => (p.acceptance?.at ? (
-  <p className="text-[11px] font-medium text-green-700 mt-1 whitespace-nowrap" title={`Signed online by ${p.acceptance.name || 'the customer'}`}>
-    Signed {new Date(p.acceptance.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-  </p>
-) : null)
+// the Accepted pill under its status.
+const signedTag = (p) => (p.acceptance?.at ? <div className="mt-1"><AcceptedPill acceptance={p.acceptance} /></div> : null)
 
 // The sales rep who created a proposal, by name, for office/admin views.
 // Periods for the Numbers strip on the proposal list.
@@ -958,6 +954,7 @@ function ListView({ proposals, filterStatus, onStatusChange, onReminderOpen, onO
           </button>
           <RowMenu sheet compact title={`${name} · ${p.status}`} items={items} />
         </div>
+        {p.acceptance?.at && <div className="pl-9 pb-2 -mt-1"><AcceptedPill acceptance={p.acceptance} /></div>}
         {showDue && <div className="px-4 pb-2"><ReminderBadges proposal={p} wide /></div>}
         {expandedLog === p.id && <div className="border-t border-gray-100"><ActivityLog proposal={p} groupProposals={groupProposals} /></div>}
       </div>
