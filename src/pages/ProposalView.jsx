@@ -10,7 +10,7 @@ import { customerLines, discountOf } from '../lib/hiddenLines'
 import { priceRangeOf, rangeText, depositPctOf } from '../lib/priceRange'
 import { customerUpgrades } from '../lib/upgrades'
 import { customerPackages } from '../lib/packages'
-import PackageChoices from '../components/PackageChoices'
+import PackageChoices from '../components/PackageChoices'; import { AcceptedBar, AcceptedSignature } from '../components/Accepted'
 import { nextReminderDate } from '../lib/attention'
 
 const fmt = (n) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -409,6 +409,7 @@ export default function ProposalView() {
         </button>
       </div>
       {stored && <DealStrip p={stored} />}
+      {stored && <AcceptedBar proposal={stored} />}
       {range && (
         <div className="no-print bg-[var(--brand-50)] border-b border-[var(--brand-200)] px-3 sm:px-6 py-2 text-sm text-gray-700">
           The customer sees <strong>{rangeText(range)}</strong>. Exact price on our side: <strong>${fmt(subtotal)}</strong> (not shown to the customer).
@@ -649,16 +650,7 @@ export default function ProposalView() {
             <p className="font-semibold text-black pt-1">Addendums</p>
             <p>Any changes resulting in additional charges must be paid at the time of the change. If the inspector requires engineering, it will result in an additional charge.</p>
           </div>
-          <div className="mt-8 grid grid-cols-2 gap-5 sm:gap-10">
-            <div>
-              <div className="border-b border-black mb-1.5 pb-6" />
-              <p className="text-xs text-black">Client Signature & Date</p>
-            </div>
-            <div>
-              <div className="border-b border-black mb-1.5 pb-6" />
-              <p className="text-xs text-black">Contractor Signature & Date</p>
-            </div>
-          </div>
+          <AcceptedSignature proposal={stored} />
         </div>
       </div>
     </div>
