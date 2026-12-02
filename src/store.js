@@ -1758,7 +1758,9 @@ export function bootstrapOrg() {
       useStore.setState({ purchasesLoading: false, purchasesFailed: true })
     }
     useStore.setState({ reloadPurchases: loadPurchases })
-    loadPurchases()
+    // By account type: the database only gives purchase orders to the office
+    // and admins, so nobody else asks for them.
+    if (me.role === 'office' || me.role === 'admin') loadPurchases()
     // A brand-new org gets the built-in email templates once; the adapter
     // writes them as rows because they arrive after arming. (Not for the paint
     // PM: they can't read templates, so an empty list doesn't mean a new org.)
