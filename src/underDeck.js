@@ -2,26 +2,27 @@
 // Rows 111–126 of the Deck sheet in the Deck Plus price list: the Dry under-deck
 // ceiling (UDC) priced per SF, plus the electrical that goes with it. Each rate
 // is read from the catalog item of the same name (so the office edits prices in
-// the Catalog); these numbers are only the fallback.
+// the Catalog); these numbers are only the fallback (raised 10% in Dec 2026,
+// with the catalog).
 
 export const UDC_STYLES = [
-  { key: 'flat',  label: 'Flat / smooth', catalogName: 'Under Deck Ceiling (UDC) FLAT/SMOOTH (Porch & Deck)', rate: 42 },
-  { key: 'bead',  label: 'Bead board',    catalogName: 'Under Deck Ceiling (UDC) BEAD BOARD (Porch & Deck)',  rate: 45 },
-  { key: 'faux',  label: 'Faux wood',     catalogName: 'Under Deck Ceiling (UDC) FAUX WOOD (Porch & Deck)',   rate: 50 },
+  { key: 'flat',  label: 'Flat / smooth', catalogName: 'Under Deck Ceiling (UDC) FLAT/SMOOTH (Porch & Deck)', rate: 46.2 },
+  { key: 'bead',  label: 'Bead board',    catalogName: 'Under Deck Ceiling (UDC) BEAD BOARD (Porch & Deck)',  rate: 49.5 },
+  { key: 'faux',  label: 'Faux wood',     catalogName: 'Under Deck Ceiling (UDC) FAUX WOOD (Porch & Deck)',   rate: 55 },
 ]
 
 export const UDC_ELECTRICAL = [
-  { key: 'pkg12v',     label: '12v electric package (fan + 4 lights)', catalogName: 'Outdoor Electric Package 12v (1 fan/4 lights)', rate: 3900 },
-  { key: 'fan',        label: 'Fan with switch (UCS system)',                     catalogName: 'Fan w/ switch for pergola/UCS system',          rate: 1500 },
-  { key: 'can',        label: 'Can lights (UCS system)',                          catalogName: 'Can lights for UCS system',                     rate: 310 },
-  { key: 'lvTrans',    label: 'Low-voltage transformer / outlet',                 catalogName: 'Low Voltage transformer/outlet',                rate: 750 },
-  { key: 'riser',      label: 'Riser light',                                      catalogName: 'Riser light',                                   rate: 125 },
-  { key: 'step',       label: 'Step light',                                       catalogName: 'Step light',                                    rate: 150 },
-  { key: 'postMoon',   label: 'Post light, moon-shape LED',                       catalogName: 'Post light moon shape LED',                     rate: 200 },
-  { key: 'capLight',   label: 'Cap light for sleeved post',                       catalogName: 'Cap light for sleeved post',                    rate: 380 },
-  { key: 'lvDimmer',   label: 'Dimmer for low voltage',                           catalogName: 'Dimmer for Low Voltage',                        rate: 330 },
-  { key: 'heaterBlk',  label: 'Infratech heater, black',           catalogName: 'Infratech Heater 5000w 40inch SS BLACK',        rate: 2500 },
-  { key: 'heaterRec',  label: 'Infratech heater, recessed',          catalogName: 'Infratech Heater 5000w 40inch SS RECESSED',     rate: 5000 },
+  { key: 'pkg12v',     label: '12v electric package (fan + 4 lights)', catalogName: 'Outdoor Electric Package 12v (1 fan/4 lights)', rate: 4290 },
+  { key: 'fan',        label: 'Fan with switch (UCS system)',                     catalogName: 'Fan w/ switch for pergola/UCS system',          rate: 1650 },
+  { key: 'can',        label: 'Can lights (UCS system)',                          catalogName: 'Can lights for UCS system',                     rate: 341 },
+  { key: 'lvTrans',    label: 'Low-voltage transformer / outlet',                 catalogName: 'Low Voltage transformer/outlet',                rate: 825 },
+  { key: 'riser',      label: 'Riser light',                                      catalogName: 'Riser light',                                   rate: 137.5 },
+  { key: 'step',       label: 'Step light',                                       catalogName: 'Step light',                                    rate: 165 },
+  { key: 'postMoon',   label: 'Post light, moon-shape LED',                       catalogName: 'Post light moon shape LED',                     rate: 220 },
+  { key: 'capLight',   label: 'Cap light for sleeved post',                       catalogName: 'Cap light for sleeved post',                    rate: 418 },
+  { key: 'lvDimmer',   label: 'Dimmer for low voltage',                           catalogName: 'Dimmer for Low Voltage',                        rate: 363 },
+  { key: 'heaterBlk',  label: 'Infratech heater, black',           catalogName: 'Infratech Heater 5000w 40inch SS BLACK',        rate: 2750 },
+  { key: 'heaterRec',  label: 'Infratech heater, recessed',          catalogName: 'Infratech Heater 5000w 40inch SS RECESSED',     rate: 5500 },
 ]
 
 const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim()

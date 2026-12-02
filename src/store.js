@@ -74,15 +74,16 @@ export const DECK_COMPONENT_DEFAULTS = {
   fascia:      { label: 'Fascia 1×12 board (16′, default)', unit: 'EA', rate: 55, cost: 34 },  // sold per 16' board
 }
 
-// Porch Conversion (Eze-Breeze) formula. Placeholder rates — the manager sets the
+// Porch Conversion (Eze-Breeze) formula (rates raised 10% in Dec 2026, with
+// the catalog). Placeholder rates — the manager sets the
 // real numbers in Item Catalog → Formulas. Layout math lives in the builder.
 export const PORCH_COMPONENT_DEFAULTS = {
-  column:    { label: 'Plates & 6×6 columns',       unit: 'EA', rate: 350,  cost: 150 },  // per column (plates rolled in)
-  window:    { label: 'Eze-Breeze window unit',     unit: 'EA', rate: 700,  cost: 0 },    // per window (Deck Plus, 700 going forward)
-  transom:   { label: 'Transom unit (wall > 100″)', unit: 'EA', rate: 130,  cost: 0 },    // per transom (Deck Plus sheet)
-  door:      { label: 'Exit / storm door (36″)',    unit: 'EA', rate: 900,  cost: 560 },  // per door
-  lip:       { label: 'Door lip unit',              unit: 'EA', rate: 130,  cost: 0 },    // per door
-  finishing: { label: 'Paint, seal & refinish',     unit: 'LS', rate: 1500, cost: 800 },  // flat per porch
+  column:    { label: 'Plates & 6×6 columns',       unit: 'EA', rate: 385,  cost: 150 },  // per column (plates rolled in)
+  window:    { label: 'Eze-Breeze window unit',     unit: 'EA', rate: 770,  cost: 0 },    // per window (Deck Plus; 700 raised 10% in Dec 2026)
+  transom:   { label: 'Transom unit (wall > 100″)', unit: 'EA', rate: 143,  cost: 0 },    // per transom (Deck Plus sheet)
+  door:      { label: 'Exit / storm door (36″)',    unit: 'EA', rate: 990,  cost: 560 },  // per door
+  lip:       { label: 'Door lip unit',              unit: 'EA', rate: 143,  cost: 0 },    // per door
+  finishing: { label: 'Paint, seal & refinish',     unit: 'LS', rate: 1650, cost: 800 },  // flat per porch
 }
 
 // Standard open-deck scope of work (materials & methods) — one bullet per line.
