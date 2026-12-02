@@ -659,7 +659,8 @@
     e.x = (x0 + Math.max(...xs)) / 2; e.z = z0; e.w = Math.max(...xs) - x0; e.d = Math.max(...zs) - z0;
   }
   // Walkable height of a piece (patios on a retaining wall are raised).
-  const elH = (e) => e.type === 'patio' ? (Number(e.wallH) > 0 ? Number(e.wallH) + 0.25 : 0.25) : e.type === 'porch' ? (e.floor === 'deck' ? e.h : 0.33) : (e.h || 0);
+  // A patio's surface: its raise plus the pavers (3") or the concrete slab (4"), as the 3D builds them.
+  const elH = (e) => e.type === 'patio' ? Math.max(0, Number(e.wallH) || 0) + (e.mat === 'concrete' ? 0.33 : 0.25) : e.type === 'porch' ? (e.floor === 'deck' ? e.h : 0.33) : (e.h || 0);
   const stairHost = (e) => e.type === 'deck' || e.type === 'landing' || (e.type === 'patio' && Number(e.wallH) > 0);
   const PORCH_NAMES = { sunroom: 'Sunroom', ezebreeze: 'Eze-Breeze porch', screen: 'Screen porch', open: 'Open porch' };
   const ROOF_NAMES = { shed: 'Shed', gable: 'Gable', semivault: 'Semi-vault', hip: 'Hip' };
