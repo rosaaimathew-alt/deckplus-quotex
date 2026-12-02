@@ -523,6 +523,9 @@
   }
 
   // Edges of a raised section that touch another raised section (no rail, door instead).
+  // A porch's own floor height when the design gives it one (two porches can sit at
+  // different levels); otherwise the one height everything shares.
+  const floorH = (s) => (s && s.kind === 'porch' && Number(s.h) > 0 ? Number(s.h) : S.H);
   function covered(s, edge) {
     if (!raised(s)) return [];
     const r = rect(s), out = [];
@@ -535,7 +538,7 @@
     });
     // The design editor's free-form decks and landings at the porch's floor height count
     // too: walk along the edge just outside the porch and keep the stretches that land on one.
-    out.push(...platRuns(s, edge, (S.free?.plats || []).filter(pl => Math.abs(pl.h - S.H) < 0.3)));
+    out.push(...platRuns(s, edge, (S.free?.plats || []).filter(pl => Math.abs(pl.h - floorH(s)) < 0.3)));
     return out.filter(([a, b]) => b - a > 0.5);
   }
   // Walk along a porch's edge just outside it and keep the stretches that land on one of these decks or landings.
@@ -556,7 +559,7 @@
   function openOn(s, edge) {
     if (!raised(s)) return [];
     const k = edge === 'front' ? s.x : rect(s).z0;
-    const lands = platRuns(s, edge, (S.free?.plats || []).filter(pl => pl.kind === 'landing' && pl.h <= S.H - 0.3)).filter(([a, b]) => b - a > 0.5).map(([a, b]) => [a - k, b - k]);
+    const lands = platRuns(s, edge, (S.free?.plats || []).filter(pl => pl.kind === 'landing' && pl.h <= floorH(s) - 0.3)).filter(([a, b]) => b - a > 0.5).map(([a, b]) => [a - k, b - k]);
     return [...coveredOn(s, edge), ...lands];
   }
   // The same stretches measured the way a porch's walls and doors are: across from its middle
@@ -582,7 +585,7 @@
   // solid wall at outside corners, 30″ knee wall, 36″×80″ doors.
   const SUN = { w: 36, h: 60, gap: 8.5, corner: 24, knee: 30, door: 36, doorH: 80 };
   function porchGeom(s) {
-    const onDeck = s.floor === 'deck', fy = onDeck ? S.H : 0.33, P = s.wallH || 8, beamH = s.type === 'open' ? 1.2 : 0.95;
+    const onDeck = s.floor === 'deck', fy = onDeck ? floorH(s) : 0.33, P = s.wallH || 8, beamH = s.type === 'open' ? 1.2 : 0.95;
     const col = s.type === 'open' ? 0.62 : s.type === 'sunroom' ? 0.5 : EZE.col / 12;
     // Roof pitch: the porch's own setting (rise per 12″), else standard 3/12 shed, 6/12 gable/semi-vault/hip.
     const pp = Number(s.pitch) > 0 ? Math.min(14, Math.max(1, Number(s.pitch))) / 12 : null;
@@ -2092,22 +2095,23 @@
   }
   function stairGeom(s) {
     const sp = stairPlacement(s); if (!sp) return null;
+    const FH = floorH(s);
     const c = Math.cos(sp.ry), sn = Math.sin(sp.ry);
     const toWorld = (lx, lz) => [sp.x + lx * c + lz * sn, sp.z - lx * sn + lz * c];
     // Steps stop on whatever is under their foot (a raised patio, a lower deck), not at grade.
-    let bottom = 0, n = risers(S.H);
+    let bottom = 0, n = risers(FH);
     for (let it = 0; it < 4; it++) {
-      const f = toWorld(0, (n - 1) * RUN + 0.45), b = groundAt(f[0], f[1], S.H), n2 = risers(S.H - b);
+      const f = toWorld(0, (n - 1) * RUN + 0.45), b = groundAt(f[0], f[1], FH), n2 = risers(FH - b);
       if (b === bottom && n2 === n) break;
       bottom = b; n = n2;
     }
-    const rise = (S.H - bottom) / n, kind = s.landing || 'none';
-    if (kind === 'none' || n < 4) return { sp, n, rise, bottom, flights: [{ ox: 0, oz: 0, dir: 0, k: n, top: S.H }], landing: null, toWorld };
-    const k1 = Math.ceil(n / 2), L0 = (k1 - 1) * RUN, hL = S.H - k1 * rise;
+    const rise = (FH - bottom) / n, kind = s.landing || 'none';
+    if (kind === 'none' || n < 4) return { sp, n, rise, bottom, flights: [{ ox: 0, oz: 0, dir: 0, k: n, top: FH }], landing: null, toWorld };
+    const k1 = Math.ceil(n / 2), L0 = (k1 - 1) * RUN, hL = FH - k1 * rise;
     const f2 = kind === 'straight' ? { ox: 0, oz: L0 + LANDING, dir: 0 }
       : kind === 'left' ? { ox: LANDING / 2, oz: L0 + LANDING / 2, dir: 1 } : { ox: -LANDING / 2, oz: L0 + LANDING / 2, dir: -1 };
     return { sp, n, rise, bottom, toWorld, landing: { z0: L0, top: hL, kind },
-      flights: [{ ox: 0, oz: 0, dir: 0, k: k1, top: S.H }, { ...f2, k: n - k1, top: hL }] };
+      flights: [{ ox: 0, oz: 0, dir: 0, k: k1, top: FH }, { ...f2, k: n - k1, top: hL }] };
   }
   // Footprint corners (plan coordinates) of every flight and the landing.
   function stairFootprint(s) {
