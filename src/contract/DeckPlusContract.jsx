@@ -17,7 +17,7 @@ import {
   PORCH_FORM, DECK_FORM, PATIO_FORM, PROCESSING_FORM, PACKET_FORMS,
   RELEASE, E589CI_FORM, YORK_PERMIT_FORM,
 } from './deckPlusAgreement'
-import { roleOfSigId, fmtDate, MAX_ELEC_WRITE_INS, elecWriteInKey, elecWriteInQtyKey } from './contractFields'
+import { roleOfSigId, fmtDate, MAX_ELEC_WRITE_INS, elecWriteInKey, elecWriteInQtyKey, paymentDue } from './contractFields'
 
 const CONTRACT_IMAGES = {
   logo:            '/contract/deckplus-logo.png',
@@ -77,7 +77,7 @@ function makeCtx({ values, checks, editable, onValue, onCheck, renderSig, render
   const sigdate = (id) => <span className="dp-sigdate">{renderSigDate?.(id, roleOfSigId(id)) || null}</span>
   return {
     blank, check, init, sig, sigdate,
-    values: values || {}, editing: !!(editable && onValue),
+    values: values || {}, editing: !!(editable && onValue), onValue,
     placeholder(spec) {
       const [kind, id] = spec.includes(':') ? spec.split(':') : [null, spec]
       if (kind === 'check') return check(id)
@@ -97,12 +97,29 @@ function Line({ line, ctx }) {
   return <div className="dp-line"><Inline text={line} ctx={ctx} /></div>
 }
 
+// A clause 3 payment line. The words for when the payment is due print as the
+// agreement has them; while the office is filling the contract in they are a
+// field, so a financed job can say what is due instead (paymentDue).
+function PaymentLine({ text, ctx }) {
+  const due = paymentDue(text, ctx.values)
+  if (!due) return <Inline text={text} ctx={ctx} />
+  if (ctx.editing) {
+    const val = ctx.values[due.key] ?? due.std
+    return <>
+      <Inline text={due.head} ctx={ctx} />
+      <input className="dp-blank-input dp-due-input" value={val} placeholder={due.std} onChange={e => ctx.onValue(due.key, e.target.value)}
+        style={{ width: `${Math.max(12, String(val || due.std).length + 2)}ch` }} aria-label={`When this payment is due (${due.std})`} />
+    </>
+  }
+  return due.own ? <><Inline text={due.head} ctx={ctx} />{due.own}</> : <Inline text={text} ctx={ctx} />
+}
+
 // ── Pages 1–3 ───────────────────────────────────────────────────────────────
 function AgreementPages({ ctx }) {
   const clause = (c) => (
     <div key={c.n} className="dp-clause">
       {c.paras.map((p, i) => <p key={i} className={p.startsWith('{{') ? 'dp-address' : ''}><Inline text={p} ctx={ctx} /></p>)}
-      {c.payments && <div className="dp-payments">{c.payments.map((p, i) => <p key={i}><Inline text={p} ctx={ctx} /></p>)}</div>}
+      {c.payments && <div className="dp-payments">{c.payments.map((p, i) => <p key={i}><PaymentLine text={p} ctx={ctx} /></p>)}</div>}
       {c.subclauses && c.subclauses.map((p, i) => <p key={`s${i}`}><Inline text={p} ctx={ctx} /></p>)}
     </div>
   )

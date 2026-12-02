@@ -278,6 +278,33 @@ async function fetchAll(table, orgId) {
   }
 }
 
+// Every row of a big table (the purchase-order history), a light way: a page
+// starts where the last one ended (by id), so the database reads only that
+// page. Asking for page 30 by position made it walk the 30,000 rows before it,
+// and 34 such requests at once from a few people opening the app together
+// were enough to time the database out for everyone. Two readers, one from
+// each end, meet in the middle. Order is the same as before: newest change first.
+async function fetchAllByKey(table, orgId) {
+  const byId = new Map()
+  let met = false
+  const walk = async (up) => {
+    let edge = null
+    while (!met) {
+      let q = supabase.from(table).select('id, data, updated_at').eq('org_id', orgId).is('deleted_at', null)
+      if (edge != null) q = up ? q.gt('id', edge) : q.lt('id', edge)
+      const { data, error } = await q.order('id', { ascending: up }).limit(PAGE)
+      if (error) throw error
+      const got = data || []
+      for (const r of got) { if (byId.has(r.id)) met = true; else byId.set(r.id, r) }
+      if (got.length < PAGE) met = true
+      else edge = got[got.length - 1].id
+    }
+  }
+  await Promise.all([walk(true), walk(false)])
+  const when = (r) => Date.parse(r.updated_at) || 0
+  return [...byId.values()].sort((a, b) => when(b) - when(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
 async function fetchAllTogether(table, orgId) {
   const key = `${orgId}:${table}`
   const guess = Math.max(1, Math.ceil((Number(_rowCounts[key]) || 0) / PAGE))
@@ -621,8 +648,12 @@ export async function loadDeferred(store, orgId) {
   for (const [key, table] of Object.entries(RECORD_TABLES)) {
     if (!DEFERRED_TABLES.has(table)) continue
     let rows
-    try { rows = await fetchAll(table, orgId) }
-    catch (e) { if (OPTIONAL_TABLES.has(table) && isMissingTable(e)) { _missing.add(table); continue } throw e }
+    try { rows = await fetchAllByKey(table, orgId) }
+    catch (e) {
+      if (OPTIONAL_TABLES.has(table) && isMissingTable(e)) { _missing.add(table); continue }
+      console.warn(`[quotex] ${table}: loading by key failed (${e?.message || e}); loading page after page`)
+      rows = await fetchAllInTurn(table, orgId)
+    }
     if (_orgId !== orgId) return
     const byId = new Map(rows.map(r => [String(r.id), r.data]))
     for (const rec of store.getState()[key] || []) if (rec?.id != null) byId.set(String(rec.id), rec)
