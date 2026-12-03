@@ -11,7 +11,7 @@ import { appRoleOf } from './roles'
 import { clientGroups } from './lib/proposalGroups'
 import { newSubTaskId } from './lib/subTasks'
 import { stampInspections } from './lib/subInspections'
-import { inspectionSig, APPROVAL_STEPS } from './lib/permitRules'
+import { inspectionSig, APPROVAL_STEPS } from './lib/permitRules'; import { requestRecipient, requestText, answerRequests } from './lib/inspectionRequests'
 import { newMessageId } from './lib/subChat'
 import { newDrawId } from './lib/subDraws'
 
@@ -1635,6 +1635,49 @@ export const useStore = create(
       ownerUserId: null,
       // The one person who closes jobs (with the owner): after every payment is in (Jobs › Close out)
       closeOutUserId: null,
+      // The office person a PM's inspection requests go to (Projects › Inspections)
+      inspectionRequestsTo: null,
+      setInspectionRequestsTo: (userId) => set({ inspectionRequestsTo: userId || null }),
+      // A PM asks the office to book an inspection: kept on the job, and given
+      // to that person as a to-do they are told about (lib/inspectionRequests).
+      requestInspection: (proposalId, { code, date = '', note = '' } = {}) => {
+        const s = get(), me = s.me, p = s.proposals.find(x => x.id === proposalId)
+        if (!p || !code) return null
+        const to = requestRecipient(s.members, s.inspectionRequestsTo)
+        const id = Date.now(), now = new Date().toISOString()
+        const req = {
+          id, code, date: date || null, note: String(note || '').trim().slice(0, 300), at: now,
+          byId: me?.id || null, byName: me?.displayName || me?.email || '',
+          toId: to?.id || null, toName: to?.displayName || to?.email || '',
+        }
+        get().updateJobData(proposalId, { inspectionRequests: [...(p.jobData?.inspectionRequests || []), req] })
+        if (to && me?.id && to.id !== me.id) {
+          const todo = {
+            id, text: requestText(p, req), done: false, createdAt: now, proposalId, inspectionRequestId: id,
+            ownerId: me.id, ownerName: req.byName, assignedTo: to.id, assignedToName: req.toName, assignedAt: now,
+          }
+          set((st) => ({ todos: [todo, ...st.todos] }))
+          notify('todo_assigned', id)
+        }
+        return req
+      },
+      // Taken off the list without being booked (the office, or the PM who asked)
+      cancelInspectionRequest: (proposalId, requestId) => {
+        const p = get().proposals.find(x => x.id === proposalId)
+        if (!p) return
+        get().updateJobData(proposalId, { inspectionRequests: (p.jobData?.inspectionRequests || []).map(r => (r.id === requestId ? { ...r, cancelledAt: new Date().toISOString() } : r)) })
+        set((st) => ({ todos: st.todos.map(t => (t.inspectionRequestId === requestId && !t.done ? { ...t, done: true } : t)) }))
+      },
+      // The office booked `code` on this job: its open requests for that type are answered
+      answerInspectionRequests: (proposalId, code, date) => {
+        const p = get().proposals.find(x => x.id === proposalId)
+        const before = p?.jobData?.inspectionRequests || []
+        const after = answerRequests(before, code, date)
+        if (!p || after === before) return
+        get().updateJobData(proposalId, { inspectionRequests: after })
+        const ids = new Set(after.filter((r, i) => r !== before[i]).map(r => r.id))
+        set((st) => ({ todos: st.todos.map(t => (ids.has(t.inspectionRequestId) && !t.done ? { ...t, done: true } : t)) }))
+      },
       setHomePage: (userId, kind) => set((s) => {
         const next = { ...(s.homePages || {}) }
         if (kind) next[userId] = kind; else delete next[userId]
@@ -1714,7 +1757,7 @@ const SETTINGS_DEFAULTS = () => ({
   paymentScheduleLearning: {}, scopeExamples: [], historyImported: false, calendarHiddenJobs: [],
   contractPrefix: 'DP', companySignature: null, welcomeEmail: null, permitPulse: null,
   porchBuildRates: {}, porchBuildLocked: false, porchBuildScopes: { ...PORCH_BUILD_SCOPE_DEFAULTS },
-  subscriptions: [], homePages: {}, ownerUserId: null, closeOutUserId: null,
+  subscriptions: [], homePages: {}, ownerUserId: null, closeOutUserId: null, inspectionRequestsTo: null,
 })
 const ID_COUNTERS = ['nextProposalId', 'nextCatalogId', 'nextTemplateId', 'nextScopeTemplateId', 'nextPaymentScheduleId', 'nextSubId']
 

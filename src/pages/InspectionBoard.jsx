@@ -13,7 +13,7 @@ import {
 } from '../lib/permitTracking'
 import { X, RefreshCw, Loader, ExternalLink, ChevronDown, ChevronRight, AlertTriangle, ShieldCheck, Printer, Plus, Trash2, Pencil } from 'lucide-react'
 import { buildWeeklyReportHtml } from '../lib/inspectionReport'
-import { connectionAlerts } from '../lib/permitHealth'
+import { connectionAlerts } from '../lib/permitHealth'; import { openRequests, requestLine, requestRecipient, requestTakers } from '../lib/inspectionRequests'
 
 // ── Inspections board (Projects › Inspections) ───────────────────────────────
 // Every ongoing job in every county on one screen, one column per inspection, the
@@ -261,11 +261,13 @@ function useWide() {
 // The office types the next inspection straight into the row, like the sheet.
 function NextCell({ proposal, edit }) {
   const updateJobData = useStore(s => s.updateJobData)
+  const answerInspectionRequests = useStore(s => s.answerInspectionRequests)
   const next = proposal.jobData?.nextInspection || {}
   if (!edit) return next.code ? <>{inspectionLabel(next.code)}{next.date ? ` · ${md(next.date)}` : ''}</> : <span className="text-gray-300">—</span>
   const save = (changes) => {
     const v = { code: next.code || '', date: next.date || '', ...changes }
     updateJobData(proposal.id, { nextInspection: v.code ? v : null })
+    if (v.code && v.date) answerInspectionRequests(proposal.id, v.code, v.date)   // a PM's request for it is answered
   }
   return (
     <div className="flex lg:flex-col gap-1" onClick={e => e.stopPropagation()}>
@@ -285,7 +287,7 @@ export default function InspectionBoard() {
   const members = useStore(s => s.members)
   const permitPulse = useStore(s => s.permitPulse)
   const progress = useStore(s => s.permitPulseProgress)
-  const me = useStore(s => s.me)
+  const me = useStore(s => s.me); const requestsTo = useStore(s => s.inspectionRequestsTo); const setRequestsTo = useStore(s => s.setInspectionRequestsTo)
   const access = usePermitAccess()
   const [query, setQuery] = useState('')
   const [pm, setPm] = useState('')
@@ -401,6 +403,30 @@ export default function InspectionBoard() {
           </button>
         </div>
       </div>
+
+      {/* What the PMs have asked the office to book, and who in the office gets those */}
+      {(() => {
+        const asks = proposals.filter(isJob).flatMap(p => openRequests(p).map(r => ({ p, r })))
+        if (!asks.length && access !== 'edit') return null
+        return (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            {asks.map(({ p, r }) => (
+              <button key={`${p.id}-${r.id}`} type="button" onClick={() => setOpen(p.id)}
+                className="rounded-lg border border-amber-200 bg-amber-50 text-amber-900 px-2.5 py-1 text-xs text-left hover:bg-amber-100">
+                <b>{p.client || 'Unnamed job'}</b> · {requestLine(r)}
+              </button>
+            ))}
+            {access === 'edit' && requestTakers(members).length > 0 && (
+              <label className="inline-flex items-center gap-2 text-xs text-gray-500 ml-auto">Inspection requests go to
+                <select aria-label="Who inspection requests go to" value={requestRecipient(members, requestsTo)?.id || ''} onChange={e => setRequestsTo(e.target.value)}
+                  className="text-xs border border-gray-300 rounded-lg px-2 py-1 bg-white text-gray-800">
+                  {requestTakers(members).map(m => <option key={m.id} value={m.id}>{m.displayName || m.email}</option>)}
+                </select>
+              </label>
+            )}
+          </div>
+        )
+      })()}
 
       {/* Connection problems: one short line, details on tap — not a box per county */}
       {(() => {
