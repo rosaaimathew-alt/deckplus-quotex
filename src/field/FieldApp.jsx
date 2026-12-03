@@ -29,7 +29,7 @@ import { PaintQueue, PaintJobsList, PaintSchedule, PaintTouchUps, PaintJob, Pain
 import InstallCard from './InstallCard'
 import PushCard from '../components/PushCard'
 import JobMoney from './JobMoney'
-import SubTasksCard from './SubTasksCard'
+import SubTasksCard from './SubTasksCard'; import InspectionRequests from '../components/InspectionRequests'
 import { needsInspection, statusKey, subNameOf } from '../lib/subTasks'
 import { missingTodaysPhotos, isStored } from '../lib/taskPhotos'
 import { StoredLink } from '../components/JobPhotos'
@@ -373,6 +373,7 @@ function JobScreen() {
       )}
 
       <SubTasksCard proposal={proposal} />
+      <InspectionRequests proposal={proposal} roomy />
 
       {j.tracked && <InspectionsCard j={j} />}
 

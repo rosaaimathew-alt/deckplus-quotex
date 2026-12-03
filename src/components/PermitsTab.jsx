@@ -6,7 +6,7 @@ import {
 } from '../lib/permitTracking'
 import { runPermitPulse } from '../lib/permitPulse'
 import { buildJobInspectionReportHtml } from '../lib/inspectionReport'
-import { DEMO } from '../demo'
+import { DEMO } from '../demo'; import InspectionRequests from './InspectionRequests'
 import { CheckCircle2, AlertTriangle, Clock, Plus, X, FileText, ShieldCheck, ExternalLink, RefreshCw, Loader, CalendarDays } from 'lucide-react'
 
 // Office / Admin edit everything here; PMs (readOnly) see inspection status only.
@@ -368,11 +368,14 @@ function CountyPanel({ proposal, readOnly }) {
 
 // "Scheduled for <date>: <type>" — set by the office once an inspection is booked.
 function NextInspection({ proposal, readOnly, upcoming }) {
-  const { updateJobData } = useStore()
+  const { updateJobData, answerInspectionRequests } = useStore()
   const next = proposal.jobData?.nextInspection || null
   const [form, setForm] = useState({ code: next?.code || '', date: next?.date || '' })
   const dirty = form.code !== (next?.code || '') || form.date !== (next?.date || '')
-  const save = () => updateJobData(proposal.id, { nextInspection: form.code ? { code: form.code, date: form.date } : null })
+  const save = () => {
+    updateJobData(proposal.id, { nextInspection: form.code ? { code: form.code, date: form.date } : null })
+    if (form.code && form.date) answerInspectionRequests(proposal.id, form.code, form.date)   // a PM's request for it is answered
+  }
 
   return (
     <div className="border border-gray-200 rounded-xl p-3 space-y-2">
@@ -380,6 +383,7 @@ function NextInspection({ proposal, readOnly, upcoming }) {
         <CalendarDays size={14} className="text-gray-400" />
         <span className="text-sm font-semibold text-gray-800">Next inspection</span>
       </div>
+      <InspectionRequests proposal={proposal} />
       {readOnly ? (
         <p className="text-sm text-gray-700">
           {next?.code ? <>Scheduled{next.date ? ` for ${fmtDate(next.date)}` : ''}: <b>{inspectionLabel(next.code)}</b></> : <span className="text-gray-400 italic">Nothing scheduled yet.</span>}
