@@ -8,7 +8,8 @@
 //
 // Print order: pages 1–7 (every contract), then our own Scope of Work pages
 // drafted from the proposal (clause 2 of the agreement refers to the Scope of
-// Work "annexed hereto"), then the trade spec sheets whose key is in `packet`
+// Work "annexed hereto"), then the Drawing page when the job has photos of a
+// hand drawing (ours too), then the trade spec sheets whose key is in `packet`
 // (source pages 8–11), then the Processing Form (source page 12, every
 // contract).
 import { Fragment } from 'react'
@@ -17,7 +18,7 @@ import {
   PORCH_FORM, DECK_FORM, PATIO_FORM, PROCESSING_FORM, PACKET_FORMS,
   RELEASE, E589CI_FORM, YORK_PERMIT_FORM,
 } from './deckPlusAgreement'
-import { roleOfSigId, fmtDate, MAX_ELEC_WRITE_INS, elecWriteInKey, elecWriteInQtyKey, paymentDue } from './contractFields'
+import { roleOfSigId, fmtDate, MAX_ELEC_WRITE_INS, elecWriteInKey, elecWriteInQtyKey, paymentDue, DRAWING_KEY, DRAWING_SIG_ID } from './contractFields'
 
 const CONTRACT_IMAGES = {
   logo:            '/contract/deckplus-logo.png',
@@ -459,16 +460,40 @@ function ScopePages({ values, scopeLines, projectSummary, total, payments, scope
   )
 }
 
+// ── Drawing (ours: photos of a drawing made by hand) ────────────────────────
+// Each photo whole on the page, then the client's signature for the drawing.
+// drawing: [{ id, src }] (the pictures themselves, lib/contractDrawing).
+function DrawingPage({ values, drawing, ctx }) {
+  return (
+    <section className="dp-page dp-drawing">
+      <div className="dp-formhead">
+        <Logo />
+        <div className="dp-formtitle dp-formtitle-dark">DRAWING</div>
+      </div>
+      <div className="dp-scope-info">
+        <p><b>CONTRACT #:</b> {values.contractNum}</p>
+        <p><b>CUSTOMER NAME:</b> {values.clientName}</p>
+        <p><b>ADDRESS:</b> {values.propertyAddress}</p>
+      </div>
+      {drawing.map(d => <img key={d.id} src={d.src} alt="Drawing" className="dp-drawing-img" />)}
+      <SignatureColumns cols={[{ id: DRAWING_SIG_ID, dateLabel: 'Date', label: 'Client' }]} ctx={ctx} />
+    </section>
+  )
+}
+
 // ── The packet ──────────────────────────────────────────────────────────────
 export default function DeckPlusContract({
   values = {}, checks = {}, packet = [],
   scopeLines = [], projectSummary = '', total = 0, payments = [],
   editable = false, onValue, onCheck, renderSig, renderSigDate, renderInit,
   scopeSlot = null, renderBold, includeScope = true, showPaymentPct = false,
-  formsOnly = false, sheets = null,
+  formsOnly = false, sheets = null, drawing = [],
   innerRef, className = '', style,
 }) {
   const ctx = makeCtx({ values, checks, editable, onValue, onCheck, renderSig, renderSigDate, renderInit })
+  const drawingPage = packet.includes(DRAWING_KEY) && drawing?.length > 0
+    ? <><PageBreak /><DrawingPage values={values} drawing={drawing} ctx={ctx} /></>
+    : null
   const forms = PACKET_FORMS.filter(f => packet.includes(f.key) && !f.image && !f.standalone)
   const govForms = PACKET_FORMS.filter(f => packet.includes(f.key) && f.image)
   const IMAGE_FORMS = { e589: E589CI_FORM, york: YORK_PERMIT_FORM }
@@ -493,6 +518,7 @@ export default function DeckPlusContract({
     return (
       <div ref={innerRef} className={`dp-doc contract-doc ${className}`} style={style}>
         <ScopePages values={values} scopeLines={scopeLines} projectSummary={projectSummary} total={total} payments={payments} renderBold={renderBold} />
+        {drawingPage}
         {forms.map(f => (
           <Fragment key={f.key}>
             <PageBreak />
@@ -519,6 +545,7 @@ export default function DeckPlusContract({
           <ScopePages values={values} scopeLines={scopeLines} projectSummary={projectSummary} total={total} payments={payments} scopeSlot={scopeSlot} renderBold={renderBold} showPaymentPct={showPaymentPct} />
         </>
       )}
+      {drawingPage}
       {forms.map(f => (
         <Fragment key={f.key}>
           <PageBreak />
