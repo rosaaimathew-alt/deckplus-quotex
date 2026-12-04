@@ -31,6 +31,12 @@ export const CONNECTED_COUNTIES = ['Mecklenburg', 'Cabarrus', 'Union', 'York', '
 // The job's county (and, where a city runs its own inspections, that city).
 export const jobCounty = (p) => p.imported?.county || locateAddress(p.address).county || ''
 export const jobJurisdiction = (p) => p.imported?.jurisdiction || ''
+// What the job is, in a line: what the office typed on the inspections board,
+// else as it was added or sold, else the county permit's own description.
+export const jobDescription = (p, building = null) => String(p?.jobData?.permitDescription || '').trim()
+  || p?.imported?.jobType || p?.jobData?.projectTypeOverride
+  || [...(p?.contractDraft?.projectTypes || p?.projectTypes || [])].join(', ')
+  || building?.description || ''
 // A city that inspects its own jobs (Rock Hill, Tega Cay, Waxhaw) is connected
 // on its own, not through its county.
 export const countyConnected = (p) => CONNECTED_COUNTIES.includes(jobJurisdiction(p) || jobCounty(p))

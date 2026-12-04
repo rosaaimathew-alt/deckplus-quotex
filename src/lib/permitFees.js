@@ -47,6 +47,7 @@ put('Cabarrus', 'NC', ['28025', '28026', '28027', '28075', '28081', '28082', '28
 put('Gaston', 'NC', ['28006', '28012', '28016', '28032', '28034', '28052', '28053', '28054', '28055', '28056', '28077', '28098', '28101', '28120', '28164'])
 put('Iredell', 'NC', ['28115', '28117', '28166', '28625', '28677', '28687', '28688', '28689'])
 put('Lincoln', 'NC', ['28037', '28080', '28092', '28093', '28168'])
+put('Catawba', 'NC', ['28601', '28602', '28603', '28609', '28610', '28613', '28650', '28658', '28673', '28682'])
 put('York', 'SC', ['29703', '29704', '29708', '29710', '29715', '29716', '29717', '29726', '29730', '29731', '29732', '29733', '29734', '29742', '29743', '29745'])
 put('Lancaster', 'SC', ['29058', '29067', '29707', '29714', '29720', '29721', '29722', '29744'])
 put('Chester', 'SC', ['29055', '29706', '29712', '29724', '29729'])
@@ -59,11 +60,12 @@ const CITY_COUNTY = {
   Gaston: ['gastonia', 'belmont', 'mount holly', 'cramerton', 'lowell', 'mcadenville', 'dallas', 'bessemer city', 'stanley'],
   Iredell: ['mooresville', 'statesville', 'troutman'],
   Lincoln: ['lincolnton', 'denver', 'iron station'],
+  Catawba: ['hickory', 'newton', 'conover', 'sherrills ford', 'lake norman of catawba'],
   York: ['rock hill', 'fort mill', 'tega cay', 'clover', 'lake wylie', 'york'],
   Lancaster: ['indian land', 'lancaster', 'heath springs', 'kershaw'],
   Chester: ['chester', 'great falls', 'richburg'],
 }
-const COUNTY_STATE = { Mecklenburg: 'NC', Union: 'NC', Cabarrus: 'NC', Gaston: 'NC', Iredell: 'NC', Lincoln: 'NC', York: 'SC', Lancaster: 'SC', Chester: 'SC' }
+const COUNTY_STATE = { Mecklenburg: 'NC', Union: 'NC', Cabarrus: 'NC', Gaston: 'NC', Iredell: 'NC', Lincoln: 'NC', Catawba: 'NC', York: 'SC', Lancaster: 'SC', Chester: 'SC' }
 
 export function locateAddress(address = '') {
   const a = String(address || '')

@@ -9,7 +9,7 @@ import { startPulse, runPermitPulse } from '../lib/permitPulse'
 import { locateAddress } from '../lib/permitFees'
 import {
   usePermitAccess, permitTracked, BOARD_COLUMNS, boardCells, countyFinaled, inspectionLabel, INSPECTION_TYPES, addToHistory,
-  jobCounty, jobJurisdiction, countyConnected, CONNECTED_COUNTIES, closeIfFinaled,
+  jobCounty, jobJurisdiction, jobDescription, countyConnected, CONNECTED_COUNTIES, closeIfFinaled,
 } from '../lib/permitTracking'
 import { X, RefreshCw, Loader, ExternalLink, ChevronDown, ChevronRight, AlertTriangle, ShieldCheck, Printer, Plus, Trash2, Pencil } from 'lucide-react'
 import { buildWeeklyReportHtml } from '../lib/inspectionReport'
@@ -149,13 +149,13 @@ function EditJobForm({ proposal, onClose }) {
   const saveProposal = useStore(s => s.saveProposal)
   const updateJobData = useStore(s => s.updateJobData)
   const im = proposal.imported || {}
-  const [f, setF] = useState({ client: proposal.client || '', address: proposal.address || '', permit: im.permit || '', county: im.county || '', jurisdiction: im.jurisdiction || '', pm: im.pm || '', jobType: im.jobType || '' })
+  const [f, setF] = useState({ client: proposal.client || '', address: proposal.address || '', permit: im.permit || '', county: im.county || '', jurisdiction: im.jurisdiction || '', pm: im.pm || '' })
   const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }))
   const save = async () => {
     const moved = f.address !== proposal.address || f.permit !== (im.permit || '') || f.county !== im.county || f.jurisdiction !== (im.jurisdiction || '')
     saveProposal({
       ...proposal, client: f.client.trim(), address: f.address.trim(),
-      imported: { ...im, permit: f.permit.trim().toUpperCase(), county: f.county, jurisdiction: f.jurisdiction, pm: f.pm.trim(), jobType: f.jobType.trim() },
+      imported: { ...im, permit: f.permit.trim().toUpperCase(), county: f.county, jurisdiction: f.jurisdiction, pm: f.pm.trim() },
       ...(moved ? { countyPermit: null } : {}),
     })
     // the old reading's inspections stay in the job's history
@@ -182,13 +182,28 @@ function EditJobForm({ proposal, onClose }) {
           </select></div>
         <div><label className={label}>Permit #</label><input className={`${input} font-mono`} value={f.permit} onChange={set('permit')} /></div>
         <div><label className={label}>PM</label><input className={input} value={f.pm} onChange={set('pm')} /></div>
-        <div className="col-span-2 sm:col-span-4"><label className={label}>Job type</label><input className={input} value={f.jobType} onChange={set('jobType')} /></div>
       </div>
       <div className="flex gap-2">
         <button onClick={save} className="px-3 py-1.5 bg-blue-600 text-white text-xs font-medium rounded-md hover:bg-blue-700">Save and re-check</button>
         <button onClick={onClose} className="px-3 py-1.5 text-xs text-gray-500">Cancel</button>
       </div>
     </div>
+  )
+}
+
+// The line under the client's name that says what the job is. The office can
+// retype it on any job; cleared, it goes back to what the app works out.
+function DescriptionField({ proposal, current }) {
+  const updateJobData = useStore(s => s.updateJobData)
+  const [text, setText] = useState(current)
+  const save = () => { const next = text.trim(); if (next !== current) updateJobData(proposal.id, { permitDescription: next || null }) }
+  return (
+    <label className="block">
+      <span className="block text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-0.5">Description</span>
+      <input value={text} onChange={e => setText(e.target.value)} onBlur={save} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
+        maxLength={200} placeholder="16'x14' Gable Roof Screen Porch" aria-label="Job description"
+        className="w-full sm:max-w-xl text-sm border border-gray-200 rounded-md px-2 py-1.5 bg-white" />
+    </label>
   )
 }
 
@@ -305,10 +320,7 @@ export default function InspectionBoard() {
     const failed = Object.values(cells).some(c => c.state === 'fail')
     const problem = cp?.needsPick ? 'Pick permit' : (cp?.error && !cp?.permits?.length) ? 'Not found' : ''
     const building = (cp?.permits || []).find(x => x.role === 'building')
-    // What the job is: as sold in the app, else the county permit's description
-    const type = p.imported?.jobType || p.jobData?.projectTypeOverride
-      || [...(p.contractDraft?.projectTypes || p.projectTypes || [])].join(', ')
-      || building?.description || ''
+    const type = jobDescription(p, building)
     // The PM the job is assigned to (Jobs › Project Manager); the spreadsheet's
     // letter only for a job nobody has been assigned to yet.
     const pmMember = p.pmId ? (members || []).find(m => m.id === p.pmId) : null
@@ -539,6 +551,7 @@ export default function InspectionBoard() {
               </div>
               {isOpen && (
                 <div className="px-4 pb-4 pt-1 space-y-2">
+                  {access === 'edit' && <DescriptionField key={j.type} proposal={j.p} current={j.type} />}
                   <PermitsTab proposal={j.p} stages={getStages(j.p) || []} readOnly={access !== 'edit'} />
                   {access === 'edit' && <OfficeResultForm proposal={j.p} connected={j.connected} />}
                   {access === 'edit' && j.p.status === 'Imported' && (editing === j.p.id
