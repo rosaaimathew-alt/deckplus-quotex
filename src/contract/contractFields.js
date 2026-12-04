@@ -10,9 +10,17 @@ import { locateAddress } from '../lib/permitFees'
 // packet when included. Contracts sent before that always carried it.
 export const PACKET_VERSION = 'deckplus-2026-10'
 export function effectivePacket(dp = {}) {
-  const packet = Array.isArray(dp.packet) ? dp.packet : []
+  const sent = Array.isArray(dp.packet) ? dp.packet : []
+  // the Drawing page is only in a packet that carries its photos
+  const packet = dp.drawing?.length ? sent : sent.filter(k => k !== DRAWING_KEY)
   return dp.version === PACKET_VERSION || packet.includes('release') ? packet : [...packet, 'release']
 }
+// The Drawing page: photos of a drawing made by hand, attached after the Scope
+// of Work for the client to sign (lib/contractDrawing). It is in the packet
+// (key 'drawing', photos on dp.drawing) only when the job has drawing photos.
+export const DRAWING_KEY = 'drawing'
+export const DRAWING_SIG_ID = 'client-drawing'
+export const withDrawing = (packet = [], drawing = []) => (drawing?.length ? [...packet.filter(k => k !== DRAWING_KEY), DRAWING_KEY] : packet.filter(k => k !== DRAWING_KEY))
 
 const fmtMoney = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export const fmtDate = (d) => {
@@ -196,6 +204,7 @@ export function requiredSignFields(role, packet = []) {
       ...INITIAL_ITEM_IDS.map(id => `init:${id}`),
       'client-initials',
       'client-unforeseen',
+      ...(packet.includes(DRAWING_KEY) ? [DRAWING_SIG_ID] : []),
       ...forms.filter(k => !['e589', 'york'].includes(k)).map(k => `client-${k}`),
       'client-processing',
       ...(release ? ['client-release'] : []),

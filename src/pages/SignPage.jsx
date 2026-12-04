@@ -442,7 +442,7 @@ export default function SignPage() {
           className="bg-white shadow-lg rounded-sm overflow-hidden"
           values={dp.values} checks={dp.checks} packet={packet}
           scopeLines={scopeLines} projectSummary={d?.projectSummary || ''} total={total} payments={payments}
-          renderSig={renderSig} renderSigDate={renderSigDate} renderInit={renderInit}
+          renderSig={renderSig} renderSigDate={renderSigDate} renderInit={renderInit} drawing={dp.drawing}
         />
       </div>
 

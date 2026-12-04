@@ -6,13 +6,13 @@ import { useStore } from '../store'
 import { DEMO } from '../demo'
 import DeckPlusContract from '../contract/DeckPlusContract'
 import { PACKET_FORMS } from '../contract/deckPlusAgreement'
-import { PACKET_VERSION, autoContractValues, autoChecks, defaultPacket, requiredSignFields, STATES, COUNTIES, CLAUSE3_DUE, clause3Label, clause3Own, clause3DueKey } from '../contract/contractFields'
+import { PACKET_VERSION, autoContractValues, autoChecks, defaultPacket, requiredSignFields, withDrawing, STATES, COUNTIES, CLAUSE3_DUE, clause3Label, clause3Own, clause3DueKey } from '../contract/contractFields'
 import { locateAddress } from '../lib/permitFees'
 import { dropUnsold, unsoldUpgrades } from '../lib/scopeUpgrades'
 import { specPrefill } from '../contract/specPrefill'
 import { scopeLinesFor, normalizeScope, remapEdit, draftOf, scopeEdits, applyLearned, learnedHints, linePrice, replaceItemText, fillFromPast } from '../lib/scopeLearning'
 import { mergeLines } from '../lib/hiddenLines'
-import { buildContractPdf, downloadScopePdf, scopeFileName } from '../lib/contractPdf'
+import { buildContractPdf, downloadScopePdf, scopeFileName } from '../lib/contractPdf'; import { loadDrawingImages, useDrawingImages } from '../lib/contractDrawing'; import ContractDrawing from '../components/ContractDrawing'
 
 // ── Contract page ────────────────────────────────────────────────────────────
 // Builds the Deck Plus contract packet for a Won proposal. The packet's wording
@@ -235,7 +235,7 @@ export default function ContractView() {
 
   // Deck Plus packet: which spec sheets ride along (null = decide from the job),
   // the rep's edits to auto-filled blanks, and the boxes ticked on the forms.
-  const [packet, setPacket]           = useState(null)
+  const [packet, setPacket]           = useState(null); const [drawing, setDrawing] = useState([]); const drawingImages = useDrawingImages(drawing).images
   const [fieldOverrides, setFieldOverrides] = useState({})
   const [checks, setChecks]           = useState({})
   const [showFillins, setShowFillins] = useState(true)
@@ -294,7 +294,7 @@ export default function ContractView() {
       setPaymentScheduleOverride(pso)
       setMilestoneLabels(draft.milestoneLabels ?? getMilestoneSet(pso, tag, d.total).map(m => m.label))
       setMilestonePcts(draft.milestonePcts ?? [])
-      setPacket(draft.packet ?? (draft.includesElectrical ? ['electrical'] : null))
+      setPacket(draft.packet ?? (draft.includesElectrical ? ['electrical'] : null)); setDrawing(draft.drawing ?? [])
       setFieldOverrides(draft.fieldOverrides ?? { specialInstructions: draft.specialInstructions, directions: draft.directions })
       setChecks(draft.checks ?? autoChecks({ hoa: draft.hoa, power: draft.power }))
     } else {
@@ -394,7 +394,7 @@ export default function ContractView() {
   const draftPayload = () => ({
     contractNum, projectTypes, projectSummary, scopeLines,
     milestoneLabels, milestonePcts, projectTag, paymentScheduleOverride,
-    packet: packetKeys, fieldOverrides, checks,
+    packet: packetKeys, fieldOverrides, checks, drawing,
     includesElectrical: packetKeys.includes('electrical'),
     scopeDraft, scopeDraftSource: draftSource,
   })
@@ -406,6 +406,9 @@ export default function ContractView() {
     if (examples.length > 0) saveScopeExamples(data.proposalId, examples)
     setSavedAt(new Date().toISOString())
   }
+  // Drawing photos are saved with the contract as soon as they change, so a
+  // photo that was added is never left behind.
+  const changeDrawing = (next) => { setDrawing(next); saveDraft({ drawing: next }) }
 
   const effectiveScheduleKey = (() => {
     if (paymentScheduleOverride !== 'auto') return paymentScheduleOverride
@@ -424,6 +427,9 @@ export default function ContractView() {
     try {
       const fullBranding = { companyName: branding?.companyName, tagline: branding?.tagline, primaryColor: branding?.primaryColor, logo: branding?.logo || null }
       const scopeStrings = scopeLines.filter(l => !l?.isDiscount).map(l => (typeof l === 'string' ? l : (l?.text || l?.name || ''))).filter(Boolean)
+      // The Drawing page's photos go into the contract itself, so what is signed holds them.
+      const drawingPhotos = drawing.length ? await loadDrawingImages(drawing).catch(() => null) : []
+      if (!drawingPhotos) throw new Error('The drawing photos could not be loaded. Check your connection and try again.')
       const contractData = {
         ...data,
         total,
@@ -435,7 +441,7 @@ export default function ContractView() {
         milestoneLabels, milestonePcts, projectTag, paymentScheduleOverride,
         includesElectrical: packetKeys.includes('electrical'),
         // Deck Plus packet — everything the signing page needs to print it
-        dp: { version: PACKET_VERSION, values, checks: effectiveChecks, packet: packetKeys },
+        dp: { version: PACKET_VERSION, values, checks: effectiveChecks, packet: withDrawing(packetKeys, drawingPhotos), ...(drawingPhotos.length ? { drawing: drawingPhotos } : {}) },
         branding: fullBranding,
         isSmallContract: true,   // two parties (client + Deck Plus); no GC link
       }
@@ -766,6 +772,7 @@ export default function ContractView() {
                 <b>{specCount} spec-form answers pre-filled from the proposal</b> (decking line, railing, skirting, steps, porch type, roof, door, screen system, electrical counts…). Review each form below and fill in what the calculators don't capture — colors, cantilever, wall type, shingles, gutters.
               </p>
             )}
+            <ContractDrawing proposalId={data.proposalId} drawing={drawing} onChange={changeDrawing} />
             <p className="text-xs text-gray-400 mt-1.5">Pages 1–7, the Scope of Work and the Processing Form print on every contract. The Release of Liability is optional — click it to add it to this contract. Spec sheets follow the Scope of Work; the NC E-589CI affidavit (all NC jobs) and the York County permit application (York County jobs) print last.</p>
           </div>
 
@@ -902,7 +909,7 @@ export default function ContractView() {
           <DeckPlusContract
             innerRef={contractDocRef}
             className="bg-white shadow-lg print:shadow-none"
-            values={values} checks={effectiveChecks} packet={packetKeys}
+            values={values} checks={effectiveChecks} packet={withDrawing(packetKeys, drawingImages)} drawing={drawingImages}
             scopeLines={scopeLines} projectSummary={projectSummary} total={total} payments={payments}
             showPaymentPct
             editable onValue={setValue} onCheck={setCheck}
