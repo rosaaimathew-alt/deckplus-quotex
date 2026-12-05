@@ -9,6 +9,8 @@
  *      an aerial photo (NC OneMap's latest orthoimagery) covering a square around it
  *   4. FEMA's USA Structures layer gives the outline of the house on the lot (traced from
  *      aerial photos: a starting shape, it can miss a bump-out or wing)
+ *   5. with GOOGLE_SOLAR_KEY set, Google's Solar API measures the house itself: its outline,
+ *      roof planes (pitch, direction) and heights (api/_solar.js)
  *
  * North Carolina only: South Carolina's counties are not on NC OneMap, so those lots are
  * still entered by hand. County lot lines are tax-map lines, not a survey.
@@ -19,9 +21,11 @@
  *   → { address, parcel: { id, siteAddress, county, acres }, lot: [[eastFt, northFt], …], image: { url, sizeFt },
  *       house: { pts: [[eastFt, northFt], …], sqft, roofImage: { url, sizeFt } } | null (FEMA's outline of the house
  *         on the lot, and a close-up of it from the photo for reading the roof),
- *       street: [eastFt, northFt] (the address's point on the street: the front of the house faces it) }
+ *       street: [eastFt, northFt] (the address's point on the street: the front of the house faces it),
+ *       solar: Google's measured house (api/_solar.js: outline, roof planes, heights) | null }
  */
 import { requireAuth } from './_auth.js'
+import { solarHouse } from './_solar.js'
 
 const GEOCODER = 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress'
 const PARCELS = 'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1/query'
@@ -94,6 +98,7 @@ export function ringToFeet(ring) {
 }
 
 export async function plotHandler(req, res) {
+  const t0 = Date.now()
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!(await requireAuth(req, res))) return
   const address = String(req.body?.address || '').replace(/\s+/g, ' ').trim().slice(0, 200)
@@ -122,7 +127,7 @@ export async function plotHandler(req, res) {
 
   const { lon0, lat0, pts } = ringToFeet(f.geometry.rings[0])
   // The house's outline from FEMA, in the same feet as the lot (none when it does not answer)
-  let house = null
+  let house = null, houseAt = null                     // houseAt: FEMA house's middle, lon/lat
   try {
     const ring = f.geometry.rings[0], xs = ring.map(p => p[0]), ys = ring.map(p => p[1])
     const q = await getJson(`${STRUCTURES}?geometry=${Math.min(...xs)},${Math.min(...ys)},${Math.max(...xs)},${Math.max(...ys)}&geometryType=esriGeometryEnvelope&inSR=4326`
@@ -132,12 +137,22 @@ export async function plotHandler(req, res) {
       house = { pts: h.pts.map(feetFrom(lon0, lat0)), sqft: Math.round(h.size) }
       // a close-up of the house from the same photo, for reading its roof (api/_roof.js)
       const hx = h.pts.reduce((a, p) => a + p[0], 0) / h.pts.length, hy = h.pts.reduce((a, p) => a + p[1], 0) / h.pts.length
+      houseAt = [hx, hy]
       const ext = Math.max(...house.pts.map(p => Math.max(Math.abs(p[0] - house.pts[0][0]), Math.abs(p[1] - house.pts[0][1]))))
       const sz = Math.round(Math.min(220, Math.max(90, ext * 1.8))), cx = hx * Math.PI / 180 * EARTH_M, cy = Math.log(Math.tan(Math.PI / 4 + hy * Math.PI / 360)) * EARTH_M
       const hh = sz * 0.3048 / 2 / Math.cos(hy * Math.PI / 180)
       house.roofImage = { url: `${AERIAL}?bbox=${cx - hh},${cy - hh},${cx + hh},${cy + hh}&bboxSR=3857&imageSR=3857&size=1024,1024&format=jpg&f=image`, sizeFt: sz }
     }
   } catch { /* the lot and photo still come back */ }
+  // Google's measured house (api/_solar.js), when the key is set: its outline, roof planes and
+  // heights, looked up at FEMA's house (else the lot's middle). Nothing back: FEMA's outline stays.
+  let solar = null
+  try {
+    const ring = f.geometry.rings[0]
+    const at = houseAt || [ring.reduce((a, p) => a + p[0], 0) / ring.length, ring.reduce((a, p) => a + p[1], 0) / ring.length]
+    const budget = 52000 - (Date.now() - t0)
+    if (at && budget > 8000) solar = await solarHouse({ lon: at[0], lat: at[1], toFeet: feetFrom(lon0, lat0), budgetMs: budget })
+  } catch { /* Google did not answer: FEMA's outline stays */ }
   const reach = Math.max(...pts.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1]))))
   const sizeFt = Math.round(Math.min(1200, Math.max(220, reach * 2 * 1.5)))
   // a square of that many feet on the ground, in the map's own projection (Web Mercator)
@@ -149,6 +164,7 @@ export async function plotHandler(req, res) {
     parcel: { id: String(a.parno || ''), siteAddress: String(a.siteadd || '').replace(/\s+/g, ' ').trim(), county: String(a.cntyname || ''), acres: Math.round((Number(a.gisacres) || 0) * 100) / 100 },
     lot: pts,
     house,                                              // { pts: [[eastFt, northFt], …], sqft } or null
+    solar,                                              // Google's measured house (api/_solar.js) or null
     street: feetFrom(lon0, lat0)([lon, lat]),           // where the address sits on the street
     image: { url: `${AERIAL}?bbox=${mx - half},${my - half},${mx + half},${my + half}&bboxSR=3857&imageSR=3857&size=1400,1400&format=jpg&f=image`, sizeFt },
   })
