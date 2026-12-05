@@ -2641,6 +2641,8 @@
       out += grp('From the overhead map', `<label class="wide">Address<input type="text" id="lot-addr" value="${addr}" placeholder="123 Maple Ln, Waxhaw, NC 28173"></label>`
         + `<button type="button" class="ghost-btn" id="lot-find"${lotBusy ? ' disabled' : ''}>${lotBusy ? 'Looking it up…' : A ? 'Look it up again' : 'Find the house'}</button>`
         + (A?.house ? `<label>Roof overhang (ft)<input type="number" id="h-inset" step="0.5" min="0" max="3" value="${houseInset}"></label><button type="button" class="ghost-btn" id="h-map">Use the map's outline</button>` : '')
+        + (A?.house?.roofImage && S.house ? `<button type="button" class="ghost-btn" id="h-roof"${roofBusy ? ' disabled' : ''}>${roofBusy ? 'Reading the roof…' : 'Read the roof again'}</button>` : '')
+        + (roofMsg ? `<span class="ro">${roofMsg}</span>` : '')
         + (A?.img ? `<label class="chk"><input type="checkbox" id="h-photo-on"${A.photo !== false ? ' checked' : ''}> Photo under the house</label>` : '')
         + (A?.img && A.photo !== false ? `<span class="hrow nudge" title="Line the photo up with the drawing: turn it until the house in it is square, then move it under the outline">`
           + `<span class="ro">Line up the photo</span>`
@@ -2816,6 +2818,7 @@
     $('lot-find')?.addEventListener('click', findLot);
     $('h-inset')?.addEventListener('change', (ev) => { const v = parseFloat(ev.target.value); if (Number.isFinite(v)) houseInset = Math.max(0, Math.min(3, v)); });
     $('h-map')?.addEventListener('click', () => { if (houseFromMap()) { lotMsg = 'Traced from the overhead map: drag its corners and sides over the photo to fix any bump-out it missed.'; commit(); changed(); fitPlan?.(); } });
+    $('h-roof')?.addEventListener('click', readRoof);
     p.querySelectorAll('[data-nudge]').forEach(b => b.addEventListener('click', () => { const [k, v] = b.dataset.nudge.split(':'); nudgePhoto(k, +v); }));
     $('h-photo-rot')?.addEventListener('change', (ev) => { const v = parseFloat(ev.target.value), A2 = S.lot?.auto; if (A2 && Number.isFinite(v)) nudgePhoto('rot', v - (A2.rot || 0)); });
     $('h-photo-on')?.addEventListener('change', (ev) => { const A2 = S.lot?.auto; if (A2) { A2.photo = ev.target.checked; commit(); changed(false); } });
@@ -3334,7 +3337,7 @@
         house: Array.isArray(d.house?.pts) && d.house.pts.length >= 3 ? d.house : null, street: Array.isArray(d.street) ? d.street : null };
       L.address = address; L.north = 0; lotMsg = 'Found. Drag the lot so the house sits where it really is.';
       // The house's outline from the overhead map lines the lot and photo up with the house
-      if (L.auto.house) { houseFromMap(); lotMsg = 'Found. The house is traced from the overhead map: drag its corners and sides over the photo to fix any bump-out it missed.'; }
+      if (L.auto.house) { houseFromMap(); lotMsg = 'Found. The house is traced from the overhead map: drag its corners and sides over the photo to fix any bump-out it missed.'; setTimeout(readRoof, 0); }
       else if (STEP === 'house') lotMsg = 'Found the lot. The overhead map has no outline of this house: turn the photo with North on the Plot plan if needed, then draw the house over it.';
       commit();
     } catch (e) { lotMsg = e.message || 'The lot could not be looked up.'; }
@@ -3381,6 +3384,33 @@
     h.outline = pts; applyOutline(h);
     A.rot = rot; L.north = rot; A.ox = dx + (h.outline[0][0] - ref[0]); A.oz = dz + (h.outline[0][1] - ref[1]); A.photo = true;
     return true;
+  }
+  // The roof read from the overhead photo (api/_roof.js): the main roof's style, the roof over
+  // each bump-out on the back wall and any gable over the back wall. Runs on its own after the
+  // house is found; the pitch is not read (it cannot be seen from above).
+  let roofBusy = false, roofMsg = '';
+  async function readRoof() {
+    const A = S.lot?.auto, img = A?.house?.roofImage, h = S.house; if (!img?.url || !h || roofBusy) return;
+    roofBusy = true; roofMsg = ''; renderProps();
+    try {
+      const token = await authToken(), c = Math.cos(rad(A.rot || 0)), s2 = Math.sin(rad(A.rot || 0));
+      const back = (Math.atan2(s2, -c) * 180 / Math.PI + 360) % 360;      // the compass way the plan's yard side faces
+      let x = 0; const bumps = [];
+      (h.segments || []).forEach((g, i) => { const w = Number(g.widthFt) || 0, o = Number(g.outFt) || 0; if (o > 0.5) bumps.push({ index: i, fromLeftFt: x, widthFt: w, outFt: o }); x += w; });
+      const r = await fetch('/api/ai-chat?task=roof', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ imageUrl: img.url, sizeFt: img.sizeFt, back, wallWidthFt: h.wallWidthFt || 44, bumps }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.roof) throw new Error(d.error || `The roof could not be read (${r.status}).`);
+      const R = d.roof, H2 = S.house; if (!H2) return;
+      H2.roofStyle = R.roofStyle; if (H2.roofStyle !== 'gable-side') H2.split = '';
+      R.segments.forEach(sg => { const g = H2.segments?.[sg.index]; if (g && (Number(g.outFt) || 0) > 0.5) g.roof = sg.roof; });
+      H2.crossGables = R.roofStyle === 'gable-front' ? [] : R.crossGables;
+      const STY = { 'gable-side': 'a gable roof with its ridge along the back', 'gable-front': 'a gable roof facing the yard', hip: 'a hip roof' };
+      const bumpsSaid = R.segments.filter(sg => (Number(H2.segments?.[sg.index]?.outFt) || 0) > 0.5).map(sg => `${sg.roof === 'main' ? 'the main roof' : `a ${sg.roof} roof`} over the ${Math.round(H2.segments[sg.index].widthFt)}′ bump-out`);
+      roofMsg = `Roof read from the overhead photo: ${STY[R.roofStyle]}${bumpsSaid.length ? `, ${bumpsSaid.join(', ')}` : ''}${R.crossGables.length ? `, ${R.crossGables.length} gable${R.crossGables.length > 1 ? 's' : ''} over the back wall` : ''}. Check it against the photo; set the pitch below.${R.notes ? ' ' + R.notes : ''}`;
+      commit(); changed();
+    } catch (e) { roofMsg = e.message || 'The roof could not be read.'; }
+    roofBusy = false; renderProps();
   }
   // Line the photo (and the lot with it) up with the drawing: turn it about the house's middle
   // (so the house stays under the outline), or move it a foot at a time.

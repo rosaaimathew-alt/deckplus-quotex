@@ -17,7 +17,8 @@
  * plotHandler(req, res) for ?task=plot.
  * Body: { address: '123 Maple Lane, Waxhaw, NC 28173' }
  *   → { address, parcel: { id, siteAddress, county, acres }, lot: [[eastFt, northFt], …], image: { url, sizeFt },
- *       house: { pts: [[eastFt, northFt], …], sqft } | null (FEMA's outline of the house on the lot),
+ *       house: { pts: [[eastFt, northFt], …], sqft, roofImage: { url, sizeFt } } | null (FEMA's outline of the house
+ *         on the lot, and a close-up of it from the photo for reading the roof),
  *       street: [eastFt, northFt] (the address's point on the street: the front of the house faces it) }
  */
 import { requireAuth } from './_auth.js'
@@ -127,7 +128,15 @@ export async function plotHandler(req, res) {
     const q = await getJson(`${STRUCTURES}?geometry=${Math.min(...xs)},${Math.min(...ys)},${Math.max(...xs)},${Math.max(...ys)}&geometryType=esriGeometryEnvelope&inSR=4326`
       + `&spatialRel=esriSpatialRelIntersects&outFields=SQFEET&outSR=4326&returnGeometry=true&f=json`, 12000)
     const h = pickHouse(q?.features, ring)
-    if (h) house = { pts: h.pts.map(feetFrom(lon0, lat0)), sqft: Math.round(h.size) }
+    if (h) {
+      house = { pts: h.pts.map(feetFrom(lon0, lat0)), sqft: Math.round(h.size) }
+      // a close-up of the house from the same photo, for reading its roof (api/_roof.js)
+      const hx = h.pts.reduce((a, p) => a + p[0], 0) / h.pts.length, hy = h.pts.reduce((a, p) => a + p[1], 0) / h.pts.length
+      const ext = Math.max(...house.pts.map(p => Math.max(Math.abs(p[0] - house.pts[0][0]), Math.abs(p[1] - house.pts[0][1]))))
+      const sz = Math.round(Math.min(220, Math.max(90, ext * 1.8))), cx = hx * Math.PI / 180 * EARTH_M, cy = Math.log(Math.tan(Math.PI / 4 + hy * Math.PI / 360)) * EARTH_M
+      const hh = sz * 0.3048 / 2 / Math.cos(hy * Math.PI / 180)
+      house.roofImage = { url: `${AERIAL}?bbox=${cx - hh},${cy - hh},${cx + hh},${cy + hh}&bboxSR=3857&imageSR=3857&size=1024,1024&format=jpg&f=image`, sizeFt: sz }
+    }
   } catch { /* the lot and photo still come back */ }
   const reach = Math.max(...pts.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1]))))
   const sizeFt = Math.round(Math.min(1200, Math.max(220, reach * 2 * 1.5)))
