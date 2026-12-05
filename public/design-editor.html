@@ -1572,6 +1572,24 @@
     });
     svg.appendChild(frameLayer);
     svg.appendChild(dimLayer);
+    // Bump-outs and bay windows stay grabbable where a deck or porch is drawn over them (a bay
+    // usually looks out onto the deck), and a bay is grabbed by itself, not by one of its
+    // windows: a dashed outline on top to drag it by, and the knob that pulls its front out.
+    // In the House step too, where the house is drawn as an outline with only corner handles.
+    if (S.house && !CUSTOMER && !EXPORT && !(HO && S.house.outline?.length >= 3 && !(S.house.segments || []).length)) {
+      const W2 = S.house.wallWidthFt || 44; let x = -W2 / 2;
+      (S.house.segments || []).forEach((g, si) => {
+        const w = Number(g.widthFt) || 0, out = Number(g.outFt) || 0;
+        // a bay always (its windows are part of it and move with it); a bump-out when something covers it
+        const covered = () => S.els.some(e => { if (hidGreen(e) || e.type === 'yard') return false; const q = e.type === 'stairs' ? stairFootprint(e) : polyOf(e); return q.some(v => v[1] < out + 0.5) && Math.max(...q.map(v => v[0])) > x && Math.min(...q.map(v => v[0])) < x + w; });
+        if (out > 0.5 && (HO || g.shape === 'bay' || covered())) {   // in the House step the house is an outline: every bump-out gets one
+          const o = g.shape === 'bay' ? Math.max(0.5, Math.min(out, w / 2 - 1)) : 0;
+          el('polygon', { points: ptsAttr([[x, 0], [x + o, out], [x + w - o, out], [x + w, 0]]), fill: 'rgba(238,241,244,.55)', stroke: '#1a1c38', 'stroke-width': P * 1.5, 'stroke-dasharray': `${P * 4} ${P * 3}`, 'data-hd': `seg:${si}`, style: 'cursor:ew-resize' });
+          el('rect', { x: x + w / 2 - P * 9, y: out - P * 3.5, width: P * 18, height: P * 7, rx: P * 3, fill: '#1d758b', stroke: '#fff', 'stroke-width': P, 'data-hd': `segout:${si}`, style: 'cursor:ns-resize' });
+        }
+        x += w;
+      });
+    }
     const kc = $('keyc'); if (kc) kc.hidden = !((FRAME && postNo > 0) || (ROOF && S.els.some(x => x.type === 'porch')));
     if (kc && !kc.dataset.wired) {
       kc.dataset.wired = '1';
@@ -2169,13 +2187,18 @@
       if (!H.outline) { H.outline = outlineFromSpec(H); H.outlineKey = houseKey(H); }
       hsel = null; sel = null; drag = { kind: 'house', what, i, x0: x, z0: z, snap0: JSON.stringify(H) }; return;
     }
+    let carry = [];
     if (what === 'seg') {
       // a bump-out moves between main-wall sections: make sure there is one on each side
       const segs = H.segments, W = H.wallWidthFt || 44, main = (w = 0) => ({ widthFt: w, outFt: 0, stories: H.stories || 1, roof: 'main', shape: 'box' });
       if (i === 0 || (Number(segs[i - 1].outFt) || 0) > 0.5) { segs.splice(i, 0, main()); i++; }
       if (i === segs.length - 1 || (Number(segs[i + 1].outFt) || 0) > 0.5) segs.splice(i + 1, 0, main(Math.max(0, W - segs.reduce((a, g) => a + (Number(g.widthFt) || 0), 0))));
+      // the windows on it go with it (a bay's three windows)
+      let a = 0; for (let j = 0; j < i; j++) a += Number(segs[j].widthFt) || 0;
+      const b = a + (Number(segs[i].widthFt) || 0), st = segs[i].stories || 1;
+      carry = (H.windows || []).map((w, wi) => ({ wi, at: w.center * W })).filter(({ wi, at }) => at > a && at < b && (H.windows[wi].story ?? 1) <= st).map(c => c.wi);
     }
-    drag = { kind: 'house', what, i, x0: x, z0: z, snap0: JSON.stringify(H) };
+    drag = { kind: 'house', what, i, x0: x, z0: z, snap0: JSON.stringify(H), carry };
     // what was grabbed is now the picked piece of the house: its settings show on the right
     const ref = what === 'pt' || what === 'side' ? null : what === 'win' ? H.windows[i] : what === 'door' ? H.doors[i] : what === 'cg' ? H.crossGables[i] : H.segments[i];
     hsel = ref ? { what: what === 'segout' ? 'seg' : what, ref } : null; sel = null;
@@ -2196,6 +2219,7 @@
     else if (drag.what === 'seg') {
       const a = Number(o.segments[i - 1].widthFt) || 0, b = Number(o.segments[i + 1].widthFt) || 0, d = Math.max(-a, Math.min(b, dx));
       H.segments[i - 1].widthFt = a + d; H.segments[i + 1].widthFt = b - d;
+      (drag.carry || []).forEach(wi => { if (H.windows[wi] && o.windows[wi]) H.windows[wi].center = c01((o.windows[wi].center * W + d) / W); });
     }
   }
   const endDrag = () => { if (!drag) return;
