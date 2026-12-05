@@ -411,26 +411,34 @@ export default async function handler(req, res) {
     // links on proposals they can see.
     if (token === 'pdata-batch') {
       if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
-      const tokens = [...new Set((req.body?.tokens || []).map(String).filter(t => /^[\w-]{8,80}$/.test(t)))].slice(0, 500)
-      const recs = await Promise.all(tokens.map(t => kv.get(`pview:${t}`).catch(() => null)))
+      const clean = (list) => [...new Set((list || []).map(String).filter(t => /^[\w-]{8,80}$/.test(t)))].slice(0, 500)
+      // tokens: proposal links; drawTokens: drawing-only links (/d/), read the same way
+      const tokens = clean(req.body?.tokens), drawTokens = clean(req.body?.drawTokens)
+      const [recs, drawRecs] = await Promise.all([
+        Promise.all(tokens.map(t => kv.get(`pview:${t}`).catch(() => null))),
+        Promise.all(drawTokens.map(t => kv.get(`dview:${t}`).catch(() => null))),
+      ])
       const role = await staffRole(bearer, staff)
       let allowed = null   // null = every one (office, admin, PM)
       if (role !== 'office' && role !== 'admin' && role !== 'pm') {
         allowed = new Set()
-        const ids = [...new Set(recs.map(r => r?.proposalId).filter(id => id != null).map(String))]
+        const ids = [...new Set([...recs, ...drawRecs].map(r => r?.proposalId).filter(id => id != null).map(String))]
         const sb = role === 'rep' ? asUser(bearer) : null
         if (sb && ids.length) {
           const { data } = await sb.from('proposals').select('id').in('id', ids)
           for (const row of data || []) allowed.add(String(row.id))
         }
       }
-      const opens = {}
-      tokens.forEach((t, i) => {
-        const rec = recs[i]
-        if (!rec || (allowed && !allowed.has(String(rec.proposalId)))) return
-        opens[t] = (rec.opens || []).map(o => ({ at: o.at }))
-      })
-      return res.json({ opens })
+      const timesOf = (list, rs) => {
+        const out = {}
+        list.forEach((t, i) => {
+          const rec = rs[i]
+          if (!rec || (allowed && !allowed.has(String(rec.proposalId)))) return
+          out[t] = (rec.opens || []).map(o => ({ at: o.at }))
+        })
+        return out
+      }
+      return res.json({ opens: timesOf(tokens, recs), drawOpens: timesOf(drawTokens, drawRecs) })
     }
 
     if (token.startsWith('pdata-')) {

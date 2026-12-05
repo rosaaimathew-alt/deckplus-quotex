@@ -92,7 +92,7 @@ export async function drawingSnapshot(p, branding = {}) {
   }
 }
 
-// Make (or refresh) the drawing-only link for a proposal: its URL. Throws with a message the person can act on.
+// Make (or refresh) the drawing-only link for a proposal: { url, token }. Throws with a message the person can act on.
 export async function makeDrawingLink(proposal, branding) {
   const snapshot = await drawingSnapshot(proposal, branding)
   if (!snapshot) throw new Error('Open the design and save it first.')
@@ -102,5 +102,5 @@ export async function makeDrawingLink(proposal, branding) {
   })
   const d = await r.json().catch(() => ({}))
   if (!r.ok || !d.url) throw new Error(d.error || 'Could not make the link')
-  return d.url
+  return { url: d.url, token: d.token || null }
 }

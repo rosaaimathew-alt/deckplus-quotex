@@ -568,6 +568,13 @@ export const useStore = create(
             p.id === id ? { ...p, viewToken } : p
           ),
         })),
+      // The drawing-only link (/d/:token): kept so its opens show in Sales › Opens.
+      setProposalDrawToken: (id, drawToken) =>
+        set((s) => ({
+          proposals: s.proposals.map((p) =>
+            p.id === id && p.drawToken !== drawToken ? { ...p, drawToken } : p
+          ),
+        })),
 
       updateProposalStatus: (id, status) =>
         set((s) => {

@@ -11,6 +11,7 @@ import { designShareState, makeDrawingLink } from '../lib/designSnapshot'
 // without it the button always shows and says so if there is nothing saved.
 export default function DrawingLinkButton({ proposal, check = true, className = '' }) {
   const branding = useStore(s => s.branding)
+  const setProposalDrawToken = useStore(s => s.setProposalDrawToken)
   const [has, setHas] = useState(!check)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
@@ -27,7 +28,8 @@ export default function DrawingLinkButton({ proposal, check = true, className = 
     e.stopPropagation()
     setBusy(true); setErr('')
     try {
-      const url = await makeDrawingLink(proposal, branding)
+      const { url, token } = await makeDrawingLink(proposal, branding)
+      if (token && proposal.drawToken !== token) setProposalDrawToken(proposal.id, token)   // its opens show in Sales › Opens
       try { await navigator.clipboard.writeText(url); setDone(true); setTimeout(() => setDone(false), 2000) }
       catch { window.prompt('Copy the drawing link:', url) }
     } catch (x) { setErr(x.message) }

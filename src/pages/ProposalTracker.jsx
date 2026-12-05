@@ -22,7 +22,7 @@ import {
   DollarSign, FileText, Plus, ChevronDown, ChevronUp, MessageSquare,
   Phone, Mail, Send, Users, BarChart2, Columns, List, Award, ThumbsDown,
   Eye, Copy, GitBranch, FileSignature, ShoppingCart,
-  GitMerge, Unlink, Search, MoreHorizontal, Link2, Archive, ReceiptText, ArrowUpDown,
+  GitMerge, Unlink, Search, MoreHorizontal, Link2, Archive, ReceiptText, ArrowUpDown, PenTool,
 } from 'lucide-react'
 import JobPriceList from '../components/JobPriceList'
 import { getPeriodRange, shiftPeriod } from '../periodUtils'
@@ -42,27 +42,33 @@ function versionLabelFor(p, group) {
 }
 
 // Fetch and flatten open events for a set of proposals that have tracked links.
-// Each event: { at, proposalId, client, versionLabel, contractNum }. Only hits
-// proposals that were actually shared (have a viewToken), so it stays light.
-// All of them in ONE request (pdata-batch), not one per link: a request per
-// link (a hundred-plus) left the list loading for minutes.
+// Each event: { at, proposalId, client, versionLabel, contractNum, drawing }.
+// Only hits proposals that were actually shared (a proposal link, viewToken, or
+// a drawing-only link, drawToken), so it stays light. All of them in ONE
+// request (pdata-batch), not one per link: a request per link (a hundred-plus)
+// left the list loading for minutes.
 async function gatherOpenEvents(proposals, groupProposals) {
-  const tracked = proposals.filter(p => p.viewToken)
+  const tracked = proposals.filter(p => p.viewToken || p.drawToken)
   if (!tracked.length) return []
-  let byToken = {}
+  let byToken = {}, byDraw = {}
   try {
-    const r = await fetch('/api/sign/pdata-batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tokens: tracked.map(p => p.viewToken) }) })
-    if (r.ok) byToken = (await r.json()).opens || {}
+    const r = await fetch('/api/sign/pdata-batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tokens: tracked.filter(p => p.viewToken).map(p => p.viewToken), drawTokens: tracked.filter(p => p.drawToken).map(p => p.drawToken) }) })
+    if (r.ok) { const d = await r.json(); byToken = d.opens || {}; byDraw = d.drawOpens || {} }
   } catch { /* no opens shown */ }
   const lists = tracked.map((p) => {
       const contractNum = p.contractDraft?.contractNum || contractNumberFor(p.id)
-      return (byToken[p.viewToken] || []).map(o => ({
+      const ev = (o, drawing) => ({
         at: o.at,
         proposalId: p.id,
         client: p.client || 'No name',
         versionLabel: versionLabelFor(p, groupProposals || proposals),
         contractNum,
-      }))
+        drawing,
+      })
+      return [
+        ...(p.viewToken ? byToken[p.viewToken] || [] : []).map(o => ev(o, false)),
+        ...(p.drawToken ? byDraw[p.drawToken] || [] : []).map(o => ev(o, true)),
+      ]
   })
   return lists.flat().sort((a, b) => b.at - a.at)
 }
@@ -73,13 +79,13 @@ function OpenEventRow({ e, showClient = true }) {
   const d = new Date(e.at)
   return (
     <div className="flex gap-3 py-2.5 border-b border-gray-50 last:border-b-0">
-      <Eye size={13} className="text-blue-500 mt-0.5 shrink-0" />
+      {e.drawing ? <PenTool size={13} className="text-blue-500 mt-0.5 shrink-0" /> : <Eye size={13} className="text-blue-500 mt-0.5 shrink-0" />}
       <div className="min-w-0">
         <p className="text-xs font-semibold text-gray-700">
           {d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}, {d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
         </p>
         {showClient && <p className="text-xs text-gray-600">{e.client}{e.contractNum ? ` · ${e.contractNum}` : ''}</p>}
-        <p className="text-xs text-gray-500">Opened {e.versionLabel}</p>
+        <p className="text-xs text-gray-500">Opened {e.drawing ? `the drawing${e.versionLabel === 'Proposal' ? '' : ` (${e.versionLabel})`}` : e.versionLabel}</p>
       </div>
     </div>
   )
@@ -88,25 +94,46 @@ function OpenEventRow({ e, showClient = true }) {
 // Global chronological feed of every proposal open across all customers.
 function ActivityView({ proposals }) {
   const [events, setEvents] = useState(null)
+  const [kind, setKind] = useState('all')   // all | proposals | designs (drawing-only links)
+  const [who, setWho] = useState('')       // one customer's opens ('' = everyone)
   // Refetch only when the set of tracked links changes — not on every edit to
   // any proposal.
-  const tokensKey = proposals.map(p => p.viewToken || '').filter(Boolean).join(',')
+  const tokensKey = proposals.map(p => [p.viewToken, p.drawToken].filter(Boolean).join('+')).filter(Boolean).join(',')
   useEffect(() => {
     let alive = true
     gatherOpenEvents(proposals).then(ev => { if (alive) setEvents(ev) })
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tokensKey])
+  const ofKind = (events || []).filter(e => kind === 'all' || (kind === 'designs') === !!e.drawing)
+  const shown = who ? ofKind.filter(e => e.client === who) : ofKind
+  // Customers with opens (of the kind picked), the latest opened first, with how many
+  const customers = []
+  for (const e of ofKind) {
+    const c = customers.find(x => x.value === e.client)
+    if (c) c.count++
+    else customers.push({ value: e.client, label: e.client, count: 1 })
+  }
+  const byKind = (list) => (who ? list.filter(e => e.client === who) : list)
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6 max-w-2xl">
-      <p className="text-sm font-semibold text-gray-800 mb-4">Opened by customers, newest first</p>
+      <p className="text-sm font-semibold text-gray-800 mb-2">Opened by customers, newest first</p>
+      <div className="flex items-center gap-x-5 flex-wrap border-b border-gray-200 mb-2">
+        <MenuChip label="Customer" placeholder="Everyone" value={who || null} active={!!who} onChange={v => setWho(v || '')}
+          options={[{ value: '', label: 'Everyone', count: ofKind.length }, ...customers]} />
+        <QuickPicks value={kind} onChange={setKind} options={[
+          { value: 'all', label: 'All', count: events && byKind(events).length },
+          { value: 'proposals', label: 'Proposals', count: events && byKind(events.filter(e => !e.drawing)).length },
+          { value: 'designs', label: 'Designs', count: events && byKind(events.filter(e => e.drawing)).length },
+        ]} />
+      </div>
       {events === null ? (
         <p className="text-xs text-gray-400 italic py-6 text-center">Loading activity…</p>
-      ) : events.length === 0 ? (
-        <p className="text-xs text-gray-400 italic py-6 text-center">No opens yet. Once customers open the links you send, they'll show here.</p>
+      ) : shown.length === 0 ? (
+        <p className="text-xs text-gray-400 italic py-6 text-center">{kind === 'designs' ? 'No drawing links opened yet.' : 'No opens yet. Once customers open the links you send, they\'ll show here.'}</p>
       ) : (
-        <div>{events.map((e, i) => <OpenEventRow key={i} e={e} />)}</div>
+        <div>{shown.map((e, i) => <OpenEventRow key={i} e={e} />)}</div>
       )}
     </div>
   )
@@ -313,9 +340,9 @@ function ActivityLog({ proposal, groupProposals }) {
   // Pull open history for the WHOLE customer group (main + every alternative),
   // so this shows which version they opened and when — read-only.
   const group = groupProposals && groupProposals.length ? groupProposals : [proposal]
-  const tokensKey = group.map(p => p.viewToken || '').join(',')
+  const tokensKey = group.map(p => `${p.viewToken || ''}+${p.drawToken || ''}`).join(',')
   useEffect(() => {
-    if (!group.some(p => p.viewToken)) { setEvents([]); return }
+    if (!group.some(p => p.viewToken || p.drawToken)) { setEvents([]); return }
     let alive = true
     gatherOpenEvents(group, group).then(ev => { if (alive) setEvents(ev) })
     return () => { alive = false }
@@ -358,7 +385,7 @@ function ActivityLog({ proposal, groupProposals }) {
         </button>
       </div>
       {/* Open tracking — the whole customer group (main + alternatives), vertical, newest first */}
-      {group.some(p => p.viewToken) && (
+      {group.some(p => p.viewToken || p.drawToken) && (
         <div className="bg-white rounded-lg px-3 py-2.5 border border-blue-100 mb-2">
           <div className="flex items-center gap-2 mb-1">
             <Eye size={13} className="text-blue-500 shrink-0" />
