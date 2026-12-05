@@ -2639,16 +2639,8 @@
     // Trace it over the county's overhead photo: find the lot by its address, the house's outline comes with it
     { const L = S.lot, A = L?.auto, addr = String(lotAddr ?? L?.address ?? DESIGN?.address ?? '').replace(/"/g, '&quot;');
       out += grp('From the overhead map', `<label class="wide">Address<input type="text" id="lot-addr" value="${addr}" placeholder="123 Maple Ln, Waxhaw, NC 28173"></label>`
-        + `<button type="button" class="ghost-btn" id="lot-find"${lotBusy ? ' disabled' : ''}>${lotBusy ? 'Looking it up…' : A ? 'Look it up again' : 'Find the house'}</button>`
-        + (A?.house ? `<label>Roof overhang (ft)<input type="number" id="h-inset" step="0.5" min="0" max="3" value="${houseInset}"></label><button type="button" class="ghost-btn" id="h-map">Use the map's outline</button>` : '')
-        + (A?.house?.roofImage && S.house ? `<button type="button" class="ghost-btn" id="h-roof"${roofBusy ? ' disabled' : ''}>${roofBusy ? 'Reading the roof…' : 'Read the roof again'}</button>` : '')
-        + (roofMsg ? `<span class="ro">${roofMsg}</span>` : '')
-        + (A?.img ? `<label class="chk"><input type="checkbox" id="h-photo-on"${A.photo !== false ? ' checked' : ''}> Photo under the house</label>` : '')
-        + (A?.img && A.photo !== false ? `<span class="hrow nudge" title="Line the photo up with the drawing: turn it until the house in it is square, then move it under the outline">`
-          + `<span class="ro">Line up the photo</span>`
-          + [['quarter', 1, '⟳ ¼ turn'], ['rot', -1, '⟲ 1°'], ['rot', 1, '⟳ 1°'], ['x', -1, '← 1′'], ['x', 1, '→ 1′'], ['z', -1, '↑ 1′'], ['z', 1, '↓ 1′']].map(([k, v, t]) => `<button type="button" class="ghost-btn" data-nudge="${k}:${v}">${t}</button>`).join('')
-          + `<label>Turned (°)<input type="number" id="h-photo-rot" step="0.5" value="${+(+(A.rot || 0)).toFixed(1)}"></label></span>` : '')
-        + (lotMsg ? `<span class="ro">${lotMsg}</span>` : ''));
+        + `<button type="button" class="ghost-btn" id="lot-find"${lotBusy || roofBusy ? ' disabled' : ''}>${lotBusy ? 'Generating the house…' : roofBusy ? 'Reading the roof…' : 'Generate house and roof'}</button>`
+        + (lotMsg ? `<span class="ro">${lotMsg}</span>` : '') + (roofMsg ? `<span class="ro">${roofMsg}</span>` : ''));
     }
     // the window, door, bump-out or gable picked on the plan: its own few settings, first
     { const i = hselIndex(), W0 = h.wallWidthFt || 44;
@@ -2816,12 +2808,6 @@
     $('lot-addr')?.addEventListener('input', (ev) => { lotAddr = ev.target.value; });
     $('lot-addr')?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); findLot(); } });
     $('lot-find')?.addEventListener('click', findLot);
-    $('h-inset')?.addEventListener('change', (ev) => { const v = parseFloat(ev.target.value); if (Number.isFinite(v)) houseInset = Math.max(0, Math.min(3, v)); });
-    $('h-map')?.addEventListener('click', () => { if (houseFromMap()) { lotMsg = 'Traced from the overhead map: drag its corners and sides over the photo to fix any bump-out it missed.'; commit(); changed(); fitPlan?.(); } });
-    $('h-roof')?.addEventListener('click', readRoof);
-    p.querySelectorAll('[data-nudge]').forEach(b => b.addEventListener('click', () => { const [k, v] = b.dataset.nudge.split(':'); nudgePhoto(k, +v); }));
-    $('h-photo-rot')?.addEventListener('change', (ev) => { const v = parseFloat(ev.target.value), A2 = S.lot?.auto; if (A2 && Number.isFinite(v)) nudgePhoto('rot', v - (A2.rot || 0)); });
-    $('h-photo-on')?.addEventListener('change', (ev) => { const A2 = S.lot?.auto; if (A2) { A2.photo = ev.target.checked; commit(); changed(false); } });
     $('h-known')?.addEventListener('change', (ev) => { const v = parseFloat(ev.target.value); houseKnownW = v > 0 ? v : 0; if (houseKnownW && S.house) { S.house.wallWidthFt = houseKnownW; commit(); changed(); } });
     $('h-file')?.addEventListener('change', (ev) => { const f = ev.target.files?.[0]; if (f) matchHouse(f); });
     $('h-clear')?.addEventListener('click', () => { S.house = null; houseMsg = ''; commit(); changed(); });
@@ -3325,7 +3311,7 @@
   let lotBusy = false, lotMsg = '', lotAddr = null;
   async function findLot() {
     const address = String($('lot-addr')?.value || '').trim(); if (!address || lotBusy) return;
-    lotBusy = true; lotMsg = ''; renderProps();
+    lotBusy = true; lotMsg = ''; roofMsg = ''; renderProps();
     try {
       const token = await authToken();
       const r = await fetch('/api/ai-chat?task=plot', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ address }) });
@@ -3340,9 +3326,10 @@
         street: Array.isArray(d.street) ? d.street : null };
       L.address = address; L.north = 0; lotMsg = 'Found. Drag the lot so the house sits where it really is.';
       // The house's outline from the overhead map lines the lot and photo up with the house
-      if (L.auto.house?.solar) { houseFromMap(); applySolar(); lotMsg = `Found with Google's 3D measurements${L.auto.house.solar.date ? ` (${L.auto.house.solar.date})` : ''}: the outline, roof, pitch and stories are measured. Check them against the photo.`; }
+      if (STEP !== 'house' && PLAN === 'plot') { /* the Plot plan: the lot only */ }
+      else if (L.auto.house?.solar) { houseFromMap(); applySolar(); lotMsg = `Found with Google's 3D measurements${L.auto.house.solar.date ? ` (${L.auto.house.solar.date})` : ''}: the outline, roof, pitch and stories are measured. Check them against the photo.`; }
       else if (L.auto.house) { houseFromMap(); lotMsg = `Found. The house is traced from the overhead map: drag its corners and sides over the photo to fix any bump-out it missed.${d.solarNote ? ` (Google's 3D measurements were not used: ${String(d.solarNote).replace(/[.\s]+$/, '')}.)` : ''}`; setTimeout(readRoof, 0); }
-      else if (STEP === 'house') lotMsg = 'Found the lot. The overhead map has no outline of this house: turn the photo with North on the Plot plan if needed, then draw the house over it.';
+      else if (STEP === 'house') lotMsg = `Found the lot, but no outline of this house on the maps${d.solarNote ? ` (Google: ${String(d.solarNote).replace(/[.\s]+$/, '')})` : ''}: draw the house over the photo with Draw house.`;
       commit();
     } catch (e) { lotMsg = e.message || 'The lot could not be looked up.'; }
     lotBusy = false; changed(false); if (lotOf().auto) { if (PLAN === 'plot') fitLot(); else fitPlan(); }
