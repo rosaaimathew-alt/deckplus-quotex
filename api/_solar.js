@@ -1,4 +1,4 @@
-/* global process */
+/* global process, Buffer */
 /**
  * The house from Google's Solar API: its outline, roof planes and heights, measured from
  * Google's 3D aerial survey (far better than an outline traced from a photo).
@@ -15,6 +15,10 @@
  * (and the county outline is used) when Google has no data for the spot or does not answer.
  * Points come back in feet east / north of the lot's middle (the plot lookup's frame).
  * The outline is the roof's edge (eaves included): the editor pulls it in by the overhang.
+ *
+ * What Google sent (the building's planes and the two map files cut down to the house) comes
+ * back in note.raw, compact enough to save: api/_plot.js keeps it per lot, so a house is asked
+ * of Google once and can be rebuilt from it later (solarHouse({ raw })).
  */
 import { fromArrayBuffer } from 'geotiff'
 import proj4 from 'proj4'
@@ -36,24 +40,63 @@ async function getJson(url, ms, doFetch) {
   return r.json()
 }
 
-// A GeoTIFF from the Solar API → its pixels and how to go between a pixel and lon/lat
-export async function readTiff(buf) {
+// The map projection of a Solar API file: UTM (what Google sends), else plain lon/lat. When the
+// file names none, metres-sized coordinates mean UTM, its zone taken from where the house is.
+function projOf(code, x0, hint) {
+  if (code >= 32601 && code <= 32660) return `+proj=utm +zone=${code - 32600} +datum=WGS84 +units=m +no_defs`
+  if (code >= 32701 && code <= 32760) return `+proj=utm +zone=${code - 32700} +south +datum=WGS84 +units=m +no_defs`
+  if (Math.abs(x0) <= 360 && (!code || code === 4326 || code === 32767)) return null
+  if ((!code || code === 4326 || code === 32767) && hint) return `+proj=utm +zone=${Math.floor((hint[0] + 180) / 6) + 1}${hint[1] < 0 ? ' +south' : ''} +datum=WGS84 +units=m +no_defs`
+  throw new Error(`map file in an unexpected projection (${code})`)
+}
+
+// A GeoTIFF's first band and where it sits: { w, h, x0, y0, rx, ry, code, data }
+async function tiffRaw(buf) {
   const tiff = await fromArrayBuffer(buf), img = await tiff.getImage()
-  const [x0, y0] = img.getOrigin(), [rx, ry] = img.getResolution(), w = img.getWidth(), h = img.getHeight()
-  const data = (await img.readRasters())[0]
-  const keys = img.getGeoKeys() || {}, code = Number(keys.ProjectedCSTypeGeoKey) || 0
-  let def = null
-  if (code >= 32601 && code <= 32660) def = `+proj=utm +zone=${code - 32600} +datum=WGS84 +units=m +no_defs`
-  else if (code >= 32701 && code <= 32760) def = `+proj=utm +zone=${code - 32700} +south +datum=WGS84 +units=m +no_defs`
-  else if (code && code !== 4326) throw new Error(`map file in an unexpected projection (${code})`)
+  const [x0, y0] = img.getOrigin(), [rx, ry] = img.getResolution()
+  const keys = img.getGeoKeys() || {}
+  return { w: img.getWidth(), h: img.getHeight(), x0, y0, rx, ry, code: Number(keys.ProjectedCSTypeGeoKey) || Number(keys.GeographicTypeGeoKey) || 0, data: (await img.readRasters())[0] }
+}
+
+// pixels ↔ lon/lat for a grid
+export function gridOf(g, hint) {
+  const def = projOf(g.code, g.x0, hint)
   const toLonLat = def ? (x, y) => proj4(def, 'WGS84', [x, y]) : (x, y) => [x, y]
   const fromLonLat = def ? (lon, lat) => proj4('WGS84', def, [lon, lat]) : (lon, lat) => [lon, lat]
   return {
-    w, h, data, metres: def ? Math.abs(rx) : Math.abs(rx) * 111320,
+    w: g.w, h: g.h, data: g.data, metres: def ? Math.abs(g.rx) : Math.abs(g.rx) * 111320,
     // pixel (column, row) ↔ lon/lat (the pixel's middle)
-    lonLat: (c, r) => toLonLat(x0 + (c + 0.5) * rx, y0 + (r + 0.5) * ry),
-    pixel: (lon, lat) => { const [x, y] = fromLonLat(lon, lat); return [Math.floor((x - x0) / rx), Math.floor((y - y0) / ry)] },
+    lonLat: (c, r) => toLonLat(g.x0 + (c + 0.5) * g.rx, g.y0 + (r + 0.5) * g.ry),
+    pixel: (lon, lat) => { const [x, y] = fromLonLat(lon, lat); return [Math.floor((x - g.x0) / g.rx), Math.floor((y - g.y0) / g.ry)] },
   }
+}
+export async function readTiff(buf, hint) { return gridOf(await tiffRaw(buf), hint) }
+
+// A grid cut down to a square of half-side halfM around its middle (Google centres the files on the building)
+function crop(g, halfM, hint) {
+  const m = gridOf(g, hint).metres, hp = Math.ceil(halfM / m)
+  const c0 = Math.max(0, Math.floor(g.w / 2 - hp)), c1 = Math.min(g.w, Math.ceil(g.w / 2 + hp))
+  const r0 = Math.max(0, Math.floor(g.h / 2 - hp)), r1 = Math.min(g.h, Math.ceil(g.h / 2 + hp))
+  const w = c1 - c0, h = r1 - r0, data = new g.data.constructor(w * h)
+  for (let r = 0; r < h; r++) data.set(g.data.subarray((r + r0) * g.w + c0, (r + r0) * g.w + c1), r * w)
+  return { ...g, w, h, x0: g.x0 + c0 * g.rx, y0: g.y0 + r0 * g.ry, data }
+}
+// Saved form: the mask as bytes, the surface model in whole centimetres above its lowest point
+const b64 = (ta) => Buffer.from(ta.buffer, ta.byteOffset, ta.byteLength).toString('base64')
+const unb64 = (s, T) => { const b = Buffer.from(s, 'base64'); return new T(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)) }
+function packGrid(g, heights) {
+  const { data, ...rest } = g
+  if (!heights) return { ...rest, mask: b64(Uint8Array.from(data, v => (v > 0 ? 1 : 0))) }
+  let lo = Infinity; for (const v of data) if (Number.isFinite(v) && v > -1000 && v < lo) lo = v
+  if (!Number.isFinite(lo)) lo = 0
+  return { ...rest, base: lo, cm: b64(Int16Array.from(data, v => (Number.isFinite(v) && v > -1000 ? Math.min(32767, Math.round((v - lo) * 100)) : -32768))) }
+}
+function unpackGrid(p) {
+  const { mask, cm, base, ...rest } = p
+  if (mask) return { ...rest, data: unb64(mask, Uint8Array) }
+  const i16 = unb64(cm, Int16Array), data = new Float32Array(i16.length)
+  i16.forEach((v, i) => { data[i] = v === -32768 ? NaN : base + v / 100 })
+  return { ...rest, data }
 }
 
 // The piece of roof (4-connected mask pixels) under or nearest the seed pixel
@@ -77,6 +120,42 @@ export function roofPiece(m, seed, reach) {
     }
   }
   return { inside, pixels: out }
+}
+
+// The house's roof: of the pieces of roof inside Google's box for the building (± 2 m), the one
+// with the most roof in it. Without the box (or when it falls off the file), the middle 24 m.
+export function housePiece(m, box, center) {
+  let c0, c1, r0, r1
+  const pad = Math.round(2 / m.metres)
+  if (box) {
+    const a = m.pixel(box.sw.longitude, box.sw.latitude), b = m.pixel(box.ne.longitude, box.ne.latitude)
+    c0 = Math.min(a[0], b[0]) - pad; c1 = Math.max(a[0], b[0]) + pad; r0 = Math.min(a[1], b[1]) - pad; r1 = Math.max(a[1], b[1]) + pad
+  }
+  if (!box || c1 < 0 || r1 < 0 || c0 >= m.w || r0 >= m.h) {
+    const [cc, rc] = center && m.pixel(...center).every((v, i) => v >= 0 && v < (i ? m.h : m.w)) ? m.pixel(...center) : [m.w >> 1, m.h >> 1]
+    const hp = Math.round(12 / m.metres); c0 = cc - hp; c1 = cc + hp; r0 = rc - hp; r1 = rc + hp
+  }
+  c0 = Math.max(0, c0); r0 = Math.max(0, r0); c1 = Math.min(m.w - 1, c1); r1 = Math.min(m.h - 1, r1)
+  const label = new Int32Array(m.w * m.h), at = (c, r) => m.data[r * m.w + c] > 0
+  let best = null, n = 0
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+    if (!at(c, r) || label[r * m.w + c]) continue
+    const id = ++n, list = [[c, r]], pixels = []; let within = 0
+    label[r * m.w + c] = id
+    while (list.length && pixels.length < 400000) {
+      const [x, y] = list.pop(); pixels.push([x, y])
+      if (x >= c0 && x <= c1 && y >= r0 && y <= r1) within++
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const x2 = x + dx, y2 = y + dy
+        if (x2 >= 0 && y2 >= 0 && x2 < m.w && y2 < m.h && at(x2, y2) && !label[y2 * m.w + x2]) { label[y2 * m.w + x2] = id; list.push([x2, y2]) }
+      }
+    }
+    if (!best || within > best.within) best = { id, within, pixels }
+  }
+  if (!best) return null
+  const inside = new Uint8Array(m.w * m.h)
+  best.pixels.forEach(([c, r]) => { inside[r * m.w + c] = 1 })
+  return { inside, pixels: best.pixels }
 }
 
 // The piece's outer edge, walking the pixel corners clockwise (a closed ring of corner points)
@@ -144,19 +223,25 @@ export function squareUp(pts) {
 }
 
 // The house at (lon, lat) → { outline, segments, eaveFt, ridgeFt, groundSidesFt, quality, date, sqft } or null;
-// when null, note.why says why (shown to the rep and written to the server log)
+// when null, note.why says why (shown to the rep and written to the server log). note.raw is
+// what Google sent (to save; pass it back as raw to build the house again without asking Google).
 export async function solarHouse(args) {
   const note = args.note || {}
   try {
-    const out = await measure(args, note)
-    if (!out && !note.why) note.why = 'Google has no 3D data for this house'
-    return out
+    const raw = args.raw?.v === 2 ? args.raw : await fetchRaw(args, note)
+    if (!raw) { if (!note.why) note.why = 'Google has no 3D data for this house'; return null }
+    note.raw = raw
+    return buildHouse(raw, args.toFeet, note)
   } catch (err) {
     note.why = String(err?.name === 'TimeoutError' ? 'Google took too long to answer' : err?.message || err).slice(0, 240)
     return null
   }
 }
-async function measure({ lon, lat, toFeet, key = process.env.GOOGLE_SOLAR_KEY, doFetch = fetch, budgetMs = 30000 }, note) {
+
+const keepSeg = (sg) => ({ pitchDegrees: sg.pitchDegrees, azimuthDegrees: sg.azimuthDegrees, center: sg.center, boundingBox: sg.boundingBox,
+  planeHeightAtCenterMeters: sg.planeHeightAtCenterMeters, groundAreaMeters2: sg.stats?.groundAreaMeters2, areaMeters2: sg.stats?.areaMeters2 })
+
+async function fetchRaw({ lon, lat, key = process.env.GOOGLE_SOLAR_KEY, doFetch = fetch, budgetMs = 30000 }, note) {
   if (!key) { note.why = 'no Google key on the server'; return null }
   const until = Date.now() + budgetMs, left = (cap) => Math.max(1000, Math.min(cap, until - Date.now()))
   const loc = `location.latitude=${lat.toFixed(7)}&location.longitude=${lon.toFixed(7)}`
@@ -174,15 +259,31 @@ async function measure({ lon, lat, toFeet, key = process.env.GOOGLE_SOLAR_KEY, d
   const layers = await getJson(`${BASE}/dataLayers:get?location.latitude=${bc[1].toFixed(7)}&location.longitude=${bc[0].toFixed(7)}&radiusMeters=${radius}`
     + `&view=IMAGERY_LAYERS&requiredQuality=${quality}&pixelSizeMeters=${PX}&key=${encodeURIComponent(key)}`, left(10000), doFetch)
   if (!layers?.maskUrl || !layers?.dsmUrl) { note.why = 'Google has no height map for this house'; return null }
-  const tif = async (u) => { const r = await doFetch(`${u}${u.includes('?') ? '&' : '?'}key=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(left(12000)) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return readTiff(await r.arrayBuffer()) }
+  const tif = async (u) => { const r = await doFetch(`${u}${u.includes('?') ? '&' : '?'}key=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(left(12000)) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return tiffRaw(await r.arrayBuffer()) }
   const [mask, dsm] = await Promise.all([tif(layers.maskUrl), tif(layers.dsmUrl)])
+  const keep = Math.max(15, half + 7)                     // the building and 5–7 m round it (for the ground)
+  const d = ins.imageryDate
+  return {
+    v: 2, quality, radius, at: [lon, lat],
+    date: d ? `${d.year}-${String(d.month).padStart(2, '0')}` : '',
+    insights: { center: ins.center, boundingBox: ins.boundingBox || null, segs: (ins.solarPotential?.roofSegmentStats || []).map(keepSeg) },
+    mask: packGrid(crop(mask, keep, bc), false), dsm: packGrid(crop(dsm, keep, bc), true),
+  }
+}
 
-  const piece = roofPiece(mask, mask.pixel(bc[0], bc[1]), Math.round(6 / mask.metres))
+function buildHouse(raw, toFeet, note) {
+  const ins = raw.insights, bc = [ins.center.longitude, ins.center.latitude], k = Math.cos(bc[1] * Math.PI / 180)
+  const mask = gridOf(unpackGrid(raw.mask), bc), dsm = gridOf(unpackGrid(raw.dsm), bc)
+  let roofPx = 0; for (const v of mask.data) if (v > 0) roofPx++
+  note.debug = { maskCode: raw.mask.code, maskSize: `${mask.w}x${mask.h}`, metres: mask.metres, roofPx, centerPx: mask.pixel(...bc) }
+  if (!(mask.metres > 0.01 && mask.metres < 5)) { note.why = 'Google\'s map file could not be read'; return null }
+  const piece = housePiece(mask, ins.boundingBox, bc)
+  note.debug.piecePx = piece?.pixels.length || 0
   if (!piece || piece.pixels.length * mask.metres ** 2 < 25) { note.why = 'no roof found on Google\'s map at this house'; return null }   // under ~270 sq ft: not a house
-  // the outline: the piece's edge, in feet, simplified and squared up
+  // the outline: the piece's edge, in feet, simplified (no corner moved more than 25 cm, so a 1 ft jog stays) and squared up
   const ring = outerRing(mask.w, mask.h, piece.inside)
   const cornerLonLat = ([c, r]) => mask.lonLat(c - 0.5, r - 0.5)
-  let outline = simplify(ring.map(p => toFeet(cornerLonLat(p))), 0.4 * FT)
+  let outline = simplify(ring.map(p => toFeet(cornerLonLat(p))), 0.25 * FT)
   outline = squareUp(outline).map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10])
   if (outline.length < 3) { note.why = 'the roof outline could not be traced'; return null }
 
@@ -212,14 +313,12 @@ async function measure({ lon, lat, toFeet, key = process.env.GOOGLE_SOLAR_KEY, d
   const ft = (m) => Number.isFinite(m) ? Math.round(m * FT * 10) / 10 : null
   const sides = Object.fromEntries(['n', 'e', 's', 'w'].map(s => [s, ground[s].length > 20 ? ft(pct(ground[s], 0.25) - g) : null]))
 
-  const segs = (ins.solarPotential?.roofSegmentStats || []).filter(sg => sg.center && Number.isFinite(sg.pitchDegrees)).map(sg => {
+  const segs = ins.segs.filter(sg => sg.center && Number.isFinite(sg.pitchDegrees)).map(sg => {
     const [e, n] = toFeet([sg.center.longitude, sg.center.latitude])
-    return { e, n, az: Math.round(Number(sg.azimuthDegrees) || 0), pitch: Math.round(sg.pitchDegrees * 10) / 10, areaFt2: Math.round((sg.stats?.groundAreaMeters2 || sg.stats?.areaMeters2 || 0) * FT * FT) }
+    return { e, n, az: Math.round(Number(sg.azimuthDegrees) || 0), pitch: Math.round(sg.pitchDegrees * 10) / 10, areaFt2: Math.round((sg.groundAreaMeters2 || sg.areaMeters2 || 0) * FT * FT) }
   })
-  const d = ins.imageryDate
   return {
-    source: 'google', quality,
-    date: d ? `${d.year}-${String(d.month).padStart(2, '0')}` : '',
+    source: 'google', quality: raw.quality, date: raw.date,
     outline, segments: segs,
     eaveFt: ft(eave - g), ridgeFt: ft(ridge - g), groundSidesFt: sides,
     sqft: Math.round(piece.pixels.length * mask.metres ** 2 * FT * FT),

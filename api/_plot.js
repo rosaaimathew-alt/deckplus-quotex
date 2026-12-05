@@ -26,6 +26,7 @@
  */
 import { requireAuth } from './_auth.js'
 import { solarHouse } from './_solar.js'
+import { db } from './_round-robin.js'
 
 const GEOCODER = 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress'
 const PARCELS = 'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1/query'
@@ -146,16 +147,25 @@ export async function plotHandler(req, res) {
   } catch { /* the lot and photo still come back */ }
   // Google's measured house (api/_solar.js), when the key is set: its outline, roof planes and
   // heights, looked up at FEMA's house (else the lot's middle). Nothing back: FEMA's outline stays.
+  // What Google sent is saved per lot (app_kv solar:<parcel>): the house is asked of Google once,
+  // later lookups build it from what was saved.
   let solar = null
-  const solarNote = {}
+  const solarNote = {}, parno = String(f.attributes?.parno || '').trim(), saveKey = parno ? `solar:${parno}` : null
+  let saved = null
+  try { if (saveKey) saved = (await db().from('app_kv').select('value').eq('key', saveKey).maybeSingle()).data?.value || null } catch { /* not saved */ }
   try {
     const ring = f.geometry.rings[0]
     const at = houseAt || [ring.reduce((a, p) => a + p[0], 0) / ring.length, ring.reduce((a, p) => a + p[1], 0) / ring.length]
     const budget = 52000 - (Date.now() - t0)
-    if (budget > 8000) solar = await solarHouse({ lon: at[0], lat: at[1], toFeet: feetFrom(lon0, lat0), budgetMs: budget, note: solarNote })
+    if (saved?.raw?.v === 2 || budget > 8000) solar = await solarHouse({ lon: at[0], lat: at[1], toFeet: feetFrom(lon0, lat0), budgetMs: budget, note: solarNote, raw: saved?.raw })
     else solarNote.why = 'no time left to ask Google'
   } catch (err) { solarNote.why = String(err?.message || err).slice(0, 200) }
-  if (!solar && solarNote.why) console.warn('solar: not used:', solarNote.why)
+  if (!solar && solarNote.why) console.warn('solar: not used:', solarNote.why, JSON.stringify(solarNote.debug || {}))
+  if (saveKey && (solarNote.raw !== saved?.raw || !solar)) {
+    try {
+      await db().from('app_kv').upsert({ key: saveKey, value: { address, when: new Date().toISOString(), raw: solarNote.raw || saved?.raw || null, why: solar ? null : solarNote.why || null, debug: solarNote.debug || null } })
+    } catch (err) { console.warn('solar: not saved:', String(err?.message || err).slice(0, 200)) }
+  }
   const reach = Math.max(...pts.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1]))))
   const sizeFt = Math.round(Math.min(1200, Math.max(220, reach * 2 * 1.5)))
   // a square of that many feet on the ground, in the map's own projection (Web Mercator)
