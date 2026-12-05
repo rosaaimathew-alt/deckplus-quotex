@@ -6,15 +6,16 @@
  * sends a close-up of the house from that photo. Claude looks down on the roof and says how
  * it is built: the main roof (gable with the ridge along the back wall, gable facing the
  * yard, or hip), the roof over each bump-out on the back wall (shed, gable or hip) and any
- * gable rising from the back wall. The pitch cannot be seen from straight above, so it is
- * not read here (it stays as set, or comes from a photo of the house).
+ * gable rising from the back wall. The pitch cannot be measured from straight above: it comes
+ * back as an estimate (from how the planes are lit, shadows and the kind of house), which the
+ * editor uses only when no photo of the house has given one.
  *
  * Needs ANTHROPIC_API_KEY on the server; HOUSE_MODEL picks the model, as for api/_house.js.
  * Not its own serverless function (Vercel Hobby allows 12): api/ai-chat.js calls
  * roofHandler(req, res) for ?task=roof.
  * Body: { imageUrl: <the close-up from api/_plot.js (NC OneMap)>, back: 'SSW', sizeFt,
  *         wallWidthFt, bumps: [{ index, fromLeftFt, widthFt, outFt }] }
- *   → { roof: { roofStyle, segments: [{ index, roof }], crossGables: [{ center, widthFt }], notes } }
+ *   → { roof: { roofStyle, pitch (an estimate), segments: [{ index, roof }], crossGables: [{ center, widthFt }], notes } }
  */
 import Anthropic from '@anthropic-ai/sdk'
 import { requireAuth } from './_auth.js'
@@ -27,11 +28,12 @@ const DIRS = ['north', 'north-northeast', 'northeast', 'east-northeast', 'east',
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['observations', 'found', 'roofStyle', 'segments', 'crossGables', 'notes'],
+  required: ['observations', 'found', 'roofStyle', 'pitch', 'segments', 'crossGables', 'notes'],
   properties: {
     observations: { type: 'string', description: 'Look first: find the house in the middle of the photo, then trace its roof. Where do the ridges run, where are the hips (sloped corners) and the gable ends (flat triangular ends), which parts are lower roofs over bump-outs on the back. A few short lines.' },
     found: { type: 'boolean', description: 'false if no house roof can be made out near the middle of the photo (trees, cloud, blur)' },
     roofStyle: { type: 'string', enum: ['gable-side', 'gable-front', 'hip'], description: 'The main roof, seen from the backyard: gable-side = its ridge runs along the back wall (a long eave over the back wall, gable ends at the left and right); gable-front = its ridge runs from front to back (a gable end over the back wall); hip = it slopes down on all four sides (hips at the corners, no gable ends)' },
+    pitch: { type: 'number', description: 'Best estimate of the main roof pitch (rise per 12 in of run, e.g. 6 for 6/12). It cannot be measured from straight above: judge it from how differently the sun lights the roof planes (steeper roofs show a stronger light/dark difference between opposite planes), the length of the shadow the ridge and eaves cast, and what is usual for this kind of house (most homes here are 6 to 9; ranches 4 to 6; two-story homes with steep gables 8 to 12).' },
     segments: {
       type: 'array',
       description: 'One entry for each bump-out you were told about that you can see, by its index',
@@ -106,6 +108,7 @@ export async function roofHandler(req, res) {
     return res.status(200).json({
       roof: {
         roofStyle: ['gable-side', 'gable-front', 'hip'].includes(out.roofStyle) ? out.roofStyle : 'gable-side',
+        pitch: Math.round(n(out.pitch, 3, 14, 6) * 2) / 2,           // an estimate: the editor says so
         segments: (out.segments || []).filter(s => known.has(s.index) && ['main', 'shed', 'gable', 'hip'].includes(s.roof)).map(s => ({ index: s.index, roof: s.roof })),
         crossGables: (out.crossGables || []).slice(0, 4).map(c => ({ center: n(c.centerFt / W, 0, 1, 0.5), widthFt: n(c.widthFt, 4, 40, 12) })),
         notes: String(out.notes || '').slice(0, 200),

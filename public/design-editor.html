@@ -2726,7 +2726,7 @@
       const r = await fetch('/api/ai-chat?task=house', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ image, mediaType: 'image/jpeg', widthFt: houseKnownW || undefined }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.house) throw new Error(d.house ? '' : (/messages required/i.test(d.error || '') ? 'House matching is not switched on yet.' : d.error || `Could not match the house (${r.status}).`));
-      S.house = d.house;
+      S.house = { ...d.house, pitchFrom: 'photo' };      // its pitch was seen from the side: the overhead estimate leaves it
       // Porch trim follows the house trim when one of ours is close.
       if (OPTS?.trims?.length) {
         const rgb = (x) => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16)), t = rgb(d.house.trimColor);
@@ -2834,7 +2834,7 @@
       else if (k === 'shutters') h.shutters = !!inp.value;
       else if (inp.type === 'number') {
         const v = parseFloat(inp.value); if (!Number.isFinite(v)) return;
-        if (k === 'roofPitch') h.roofPitch = Math.min(14, Math.max(3, v));
+        if (k === 'roofPitch') { h.roofPitch = Math.min(14, Math.max(3, v)); h.pitchFrom = 'photo'; }   // set by hand: the overhead estimate leaves it
         else if (k === 'lowerHeightFt') h.lowerHeightFt = Math.min(12, Math.max(1, v));
         else if (k === 'chimneyAtFt') h.chimneyAt = Math.min(1, Math.max(0, v / (h.wallWidthFt || 44)));
         else if (k === 'depthFt') h.depthFt = Math.min(60, Math.max(16, v));
@@ -3405,9 +3405,11 @@
       H2.roofStyle = R.roofStyle; if (H2.roofStyle !== 'gable-side') H2.split = '';
       R.segments.forEach(sg => { const g = H2.segments?.[sg.index]; if (g && (Number(g.outFt) || 0) > 0.5) g.roof = sg.roof; });
       H2.crossGables = R.roofStyle === 'gable-front' ? [] : R.crossGables;
+      // the pitch: an estimate from above, kept only when no photo of the house has given one
+      const est = Number(R.pitch) > 0 && H2.pitchFrom !== 'photo'; if (est) { H2.roofPitch = R.pitch; H2.pitchFrom = 'overhead'; }
       const STY = { 'gable-side': 'a gable roof with its ridge along the back', 'gable-front': 'a gable roof facing the yard', hip: 'a hip roof' };
       const bumpsSaid = R.segments.filter(sg => (Number(H2.segments?.[sg.index]?.outFt) || 0) > 0.5).map(sg => `${sg.roof === 'main' ? 'the main roof' : `a ${sg.roof} roof`} over the ${Math.round(H2.segments[sg.index].widthFt)}′ bump-out`);
-      roofMsg = `Roof read from the overhead photo: ${STY[R.roofStyle]}${bumpsSaid.length ? `, ${bumpsSaid.join(', ')}` : ''}${R.crossGables.length ? `, ${R.crossGables.length} gable${R.crossGables.length > 1 ? 's' : ''} over the back wall` : ''}. Check it against the photo; set the pitch below.${R.notes ? ' ' + R.notes : ''}`;
+      roofMsg = `Roof read from the overhead photo: ${STY[R.roofStyle]}${bumpsSaid.length ? `, ${bumpsSaid.join(', ')}` : ''}${R.crossGables.length ? `, ${R.crossGables.length} gable${R.crossGables.length > 1 ? 's' : ''} over the back wall` : ''}. ${est ? ` Pitch estimated at about ${R.pitch}/12 (it can't be measured from above: check it, or use Match from a photo).` : ' Pitch kept as set.'} Check it against the photo.${R.notes ? ' ' + R.notes : ''}`;
       commit(); changed();
     } catch (e) { roofMsg = e.message || 'The roof could not be read.'; }
     roofBusy = false; renderProps();
