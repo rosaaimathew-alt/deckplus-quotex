@@ -5,6 +5,7 @@ import { useStore } from '../store'
 import { buildProposalSnapshot } from '../proposalSnapshot'
 import { withSavedDesign } from '../lib/designSnapshot'
 import DesignShareToggle from '../components/DesignShareToggle'
+import DrawingLinkButton from '../components/DrawingLinkButton'
 import { DEFAULT_BRAND_COLOR } from '../brand'
 import { customerLines, discountOf } from '../lib/hiddenLines'
 import { priceRangeOf, rangeText, depositPctOf } from '../lib/priceRange'
@@ -54,7 +55,7 @@ export default function ProposalView() {
   const [data, setData] = useState(null)
   const [copied, setCopied] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
-  const [choosing, setChoosing] = useState(false)   // the "Send to customer" choice: email, text or copy link
+  const [choosing, setChoosing] = useState(false)   // the "Send to customer" choice: email, text or copy link ({ pid } while open)
   const [textTo, setTextTo] = useState(null)   // "Text it": { href, phone } once the link is ready
   const [gettingLink, setGettingLink] = useState(false)
 
@@ -383,6 +384,7 @@ export default function ProposalView() {
                 </button>
               ))}
               {gettingLink && <p className="text-xs text-gray-500 flex items-center gap-1.5"><Loader size={12} className="animate-spin" /> Making the link…</p>}
+              {choosing.pid != null && <DrawingLinkButton proposal={{ ...data, id: choosing.pid }} className="w-full justify-center flex-wrap py-1" />}
               <button onClick={() => setChoosing(false)} className="w-full min-h-[44px] rounded-xl text-sm text-gray-600">Cancel</button>
             </div>
           </div>
@@ -402,7 +404,7 @@ export default function ProposalView() {
           </div>
         )}
         <button
-          onClick={() => setChoosing(true)}
+          onClick={() => setChoosing({ pid: proposalIdRef.current ?? data?.id ?? null })}
           className="flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-4 py-1.5 bg-[var(--brand-600)] text-white rounded-lg text-sm font-medium hover:bg-[var(--brand-700)]"
         >
           <Send size={14} /> Send to customer

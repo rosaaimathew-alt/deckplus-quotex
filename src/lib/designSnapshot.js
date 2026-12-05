@@ -38,14 +38,16 @@ async function designRow(proposalId) {
 }
 const designFor = async (proposalId) => (await designRow(proposalId))?.data || null
 
+// Only the drawing itself: shapes, heights, angles, porch/patio options, finishes and
+// the customer's house as matched from a photo (numbers and colors; no photo).
+const drawingOf = (d) => ({ els: d.els, color: d.color || null, build: d.build || null, nextId: d.nextId || d.els.length + 1, house: d.house || null })
+
 export async function withSavedDesign(snapshot, proposalId) {
   if (!supabase || proposalId == null) return snapshot
   try {
     const d = await designFor(proposalId)
     if (!shown(d)) return snapshot
-    // Only the drawing itself: shapes, heights, angles, porch/patio options, finishes and
-    // the customer's house as matched from a photo (numbers and colors; no photo).
-    return { ...snapshot, design: { els: d.els, color: d.color || null, build: d.build || null, nextId: d.nextId || d.els.length + 1, house: d.house || null } }
+    return { ...snapshot, design: drawingOf(d) }
   } catch {
     return snapshot      // never block sending a proposal over the drawing
   }
@@ -70,4 +72,35 @@ export async function setDesignShare(proposalId, share) {
   if (!row?.data) throw new Error('No saved design')
   const { error: e2 } = await supabase.from('proposal_designs').update({ data: { ...row.data, share: !!share } }).eq('proposal_id', String(row.proposal_id))
   if (e2) throw new Error(e2.message)
+}
+
+// ── The drawing on its own (the drawing-only link, /d/:token) ───────────────
+// The saved design with the customer's name and address and the company's logo:
+// no scope, no prices, nothing to sign. It goes out whether or not the design
+// is ticked to show on the proposal. null when nothing has been saved.
+export async function drawingSnapshot(p, branding = {}) {
+  if (!supabase || p?.id == null) return null
+  const d = await designFor(p.id)
+  if (!usable(d)) return null
+  return {
+    client:       p.client || '',
+    address:      p.address || '',
+    companyName:  branding?.companyName || '',
+    logo:         branding?.logo || null,
+    primaryColor: branding?.primaryColor || null,
+    design:       drawingOf(d),
+  }
+}
+
+// Make (or refresh) the drawing-only link for a proposal: its URL. Throws with a message the person can act on.
+export async function makeDrawingLink(proposal, branding) {
+  const snapshot = await drawingSnapshot(proposal, branding)
+  if (!snapshot) throw new Error('Open the design and save it first.')
+  const r = await fetch('/api/sign/dcreate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ proposalId: proposal.id, snapshot }),
+  })
+  const d = await r.json().catch(() => ({}))
+  if (!r.ok || !d.url) throw new Error(d.error || 'Could not make the link')
+  return d.url
 }

@@ -15,6 +15,7 @@ import { useScopedProposals } from '../lib/proposalScope'
 import { QuickPicks, RepToggle, SearchLine } from '../components/FilterBar'
 import { designParts, designSummary, editorUrl, hasDesign } from '../lib/designLink'
 import { openDesignEditor } from '../lib/designEditor'
+import DrawingLinkButton from '../components/DrawingLinkButton'
 
 const STATUS_TONE = {
   Won: 'bg-emerald-50 text-emerald-700', Lost: 'bg-gray-100 text-gray-500',
@@ -140,8 +141,10 @@ export default function Designs() {
 }
 
 // One drawing: its little plan, the client and what's on it. Opens the design editor.
+// The corner link sends the customer the drawing on its own (no prices).
 function DesignCard({ p, label }) {
   return (
+    <div className="relative">
     <button type="button" onClick={() => openDesignEditor(editorUrl(p))}
       title="Open the design: floor plan and 3D in one place, saved on this proposal"
       className="w-full text-left bg-white border border-gray-200 rounded-xl overflow-hidden hover:border-[var(--brand-300)] hover:shadow-sm transition-all">
@@ -154,5 +157,7 @@ function DesignCard({ p, label }) {
         <span className="block text-xs text-gray-500 truncate mt-0.5">{designSummary(p)}</span>
       </span>
     </button>
+    <DrawingLinkButton proposal={p} check={false} className="absolute top-2 left-2 max-w-[85%] rounded-lg bg-white/95 border border-gray-200 px-2 py-0.5 shadow-sm" />
+    </div>
   )
 }

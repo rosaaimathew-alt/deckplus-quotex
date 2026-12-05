@@ -54,6 +54,7 @@ const SignPage = lazy(fresh(() => import('./pages/SignPage')))
 const COSignPage = lazy(fresh(() => import('./pages/COSignPage')))
 const ContractViewFull = lazy(fresh(() => import('./pages/ContractViewFull')))
 const PublicProposal = lazy(fresh(() => import('./pages/PublicProposal')))
+const PublicDrawing = lazy(fresh(() => import('./pages/PublicDrawing')))
 const Legal = lazy(fresh(() => import('./pages/Legal')))
 
 // Shown for the moment a part of the app is still arriving.
@@ -178,6 +179,7 @@ export default function Root() {
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/sign/:token" element={<SignBoundary><SignPage /></SignBoundary>} />
           <Route path="/p/:token"    element={<PublicProposal />} />
+          <Route path="/d/:token"    element={<PublicDrawing />} />
           <Route path="/legal"       element={<Legal />} />
           <Route path="/legal/:doc"  element={<Legal />} />
           <Route path="/co/:token"   element={<SignBoundary><COSignPage /></SignBoundary>} />

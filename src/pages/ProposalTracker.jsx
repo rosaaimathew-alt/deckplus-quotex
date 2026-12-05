@@ -12,6 +12,7 @@ import { contractStatusOf } from '../lib/attention'
 import { buildProposalSnapshot } from '../proposalSnapshot'
 import { withSavedDesign } from '../lib/designSnapshot'
 import DesignShareToggle from '../components/DesignShareToggle'
+import DrawingLinkButton from '../components/DrawingLinkButton'
 import {
   useStore, PROPOSAL_STATUSES, WIN_REASONS, LOSS_REASONS, ACTIVITY_TYPES,
   contractNumberFor, canDeleteProposal, clientKeepsAnother,
@@ -398,6 +399,7 @@ function ActivityLog({ proposal, groupProposals }) {
             </button>
           </div>
         )}
+        <DrawingLinkButton proposal={proposal} className="mt-1.5" />
       </div>
       {/* Activity list */}
       <div className="space-y-1.5 max-h-48 overflow-y-auto">
