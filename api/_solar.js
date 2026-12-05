@@ -28,7 +28,11 @@ const pct = (arr, p) => { if (!arr.length) return NaN; const a = Float64Array.fr
 async function getJson(url, ms, doFetch) {
   const r = await doFetch(url, { signal: AbortSignal.timeout(ms) })
   if (r.status === 404) return null                       // no data for this spot (not billed)
-  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  if (!r.ok) {                                            // Google's own reason (billing off, key not allowed, …); never the key
+    let why = ''
+    try { const j = await r.json(); why = String(j?.error?.message || j?.error?.status || '').replace(/key=[^&\s]+/gi, 'key=…').slice(0, 200) } catch { /* no body */ }
+    throw new Error(`Google answered ${r.status}${why ? `: ${why}` : ''}`)
+  }
   return r.json()
 }
 
@@ -139,9 +143,21 @@ export function squareUp(pts) {
   return tidy.map(([x, y]) => [x * c - y * s, x * s + y * c])
 }
 
-// The house at (lon, lat) → { outline, segments, eaveFt, ridgeFt, groundSidesFt, quality, date, sqft } or null
-export async function solarHouse({ lon, lat, toFeet, key = process.env.GOOGLE_SOLAR_KEY, doFetch = fetch, budgetMs = 30000 }) {
-  if (!key) return null
+// The house at (lon, lat) → { outline, segments, eaveFt, ridgeFt, groundSidesFt, quality, date, sqft } or null;
+// when null, note.why says why (shown to the rep and written to the server log)
+export async function solarHouse(args) {
+  const note = args.note || {}
+  try {
+    const out = await measure(args, note)
+    if (!out && !note.why) note.why = 'Google has no 3D data for this house'
+    return out
+  } catch (err) {
+    note.why = String(err?.name === 'TimeoutError' ? 'Google took too long to answer' : err?.message || err).slice(0, 240)
+    return null
+  }
+}
+async function measure({ lon, lat, toFeet, key = process.env.GOOGLE_SOLAR_KEY, doFetch = fetch, budgetMs = 30000 }, note) {
+  if (!key) { note.why = 'no Google key on the server'; return null }
   const until = Date.now() + budgetMs, left = (cap) => Math.max(1000, Math.min(cap, until - Date.now()))
   const loc = `location.latitude=${lat.toFixed(7)}&location.longitude=${lon.toFixed(7)}`
   let ins = null, quality = 'HIGH'
@@ -149,26 +165,26 @@ export async function solarHouse({ lon, lat, toFeet, key = process.env.GOOGLE_SO
     ins = await getJson(`${BASE}/buildingInsights:findClosest?${loc}&requiredQuality=${q}&key=${encodeURIComponent(key)}`, left(8000), doFetch)
     if (ins) { quality = q; break }
   }
-  if (!ins?.center) return null
+  if (!ins?.center) { note.why = 'Google has no 3D data for this house'; return null }
   // the closest building must be this house, not a neighbour's
   const bc = [ins.center.longitude, ins.center.latitude], k = Math.cos(lat * Math.PI / 180)
-  if (Math.hypot((bc[0] - lon) * k, bc[1] - lat) * 111320 > 35) return null
+  if (Math.hypot((bc[0] - lon) * k, bc[1] - lat) * 111320 > 35) { note.why = 'the nearest building Google has is not this house'; return null }
   const bb = ins.boundingBox, half = bb ? Math.hypot((bb.ne.longitude - bb.sw.longitude) * k, bb.ne.latitude - bb.sw.latitude) * 111320 / 2 : 20
   const radius = Math.round(Math.min(60, Math.max(15, half + 8)))
   const layers = await getJson(`${BASE}/dataLayers:get?location.latitude=${bc[1].toFixed(7)}&location.longitude=${bc[0].toFixed(7)}&radiusMeters=${radius}`
     + `&view=IMAGERY_LAYERS&requiredQuality=${quality}&pixelSizeMeters=${PX}&key=${encodeURIComponent(key)}`, left(10000), doFetch)
-  if (!layers?.maskUrl || !layers?.dsmUrl) return null
+  if (!layers?.maskUrl || !layers?.dsmUrl) { note.why = 'Google has no height map for this house'; return null }
   const tif = async (u) => { const r = await doFetch(`${u}${u.includes('?') ? '&' : '?'}key=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(left(12000)) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return readTiff(await r.arrayBuffer()) }
   const [mask, dsm] = await Promise.all([tif(layers.maskUrl), tif(layers.dsmUrl)])
 
   const piece = roofPiece(mask, mask.pixel(bc[0], bc[1]), Math.round(6 / mask.metres))
-  if (!piece || piece.pixels.length * mask.metres ** 2 < 25) return null          // under ~270 sq ft: not a house
+  if (!piece || piece.pixels.length * mask.metres ** 2 < 25) { note.why = 'no roof found on Google\'s map at this house'; return null }   // under ~270 sq ft: not a house
   // the outline: the piece's edge, in feet, simplified and squared up
   const ring = outerRing(mask.w, mask.h, piece.inside)
   const cornerLonLat = ([c, r]) => mask.lonLat(c - 0.5, r - 0.5)
   let outline = simplify(ring.map(p => toFeet(cornerLonLat(p))), 0.4 * FT)
   outline = squareUp(outline).map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10])
-  if (outline.length < 3) return null
+  if (outline.length < 3) { note.why = 'the roof outline could not be traced'; return null }
 
   // heights from the surface model: the ground 1.5–5 m out from the roof (not roof, lowest
   // fifth, so bushes and trees count less), the eaves (the roof's edge) and the ridge (its top)

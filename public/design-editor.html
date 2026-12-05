@@ -3341,7 +3341,7 @@
       L.address = address; L.north = 0; lotMsg = 'Found. Drag the lot so the house sits where it really is.';
       // The house's outline from the overhead map lines the lot and photo up with the house
       if (L.auto.house?.solar) { houseFromMap(); applySolar(); lotMsg = `Found with Google's 3D measurements${L.auto.house.solar.date ? ` (${L.auto.house.solar.date})` : ''}: the outline, roof, pitch and stories are measured. Check them against the photo.`; }
-      else if (L.auto.house) { houseFromMap(); lotMsg = 'Found. The house is traced from the overhead map: drag its corners and sides over the photo to fix any bump-out it missed.'; setTimeout(readRoof, 0); }
+      else if (L.auto.house) { houseFromMap(); lotMsg = `Found. The house is traced from the overhead map: drag its corners and sides over the photo to fix any bump-out it missed.${d.solarNote ? ` (Google's 3D measurements were not used: ${String(d.solarNote).replace(/[.\s]+$/, '')}.)` : ''}`; setTimeout(readRoof, 0); }
       else if (STEP === 'house') lotMsg = 'Found the lot. The overhead map has no outline of this house: turn the photo with North on the Plot plan if needed, then draw the house over it.';
       commit();
     } catch (e) { lotMsg = e.message || 'The lot could not be looked up.'; }
@@ -3482,9 +3482,9 @@
     const back = (x) => { let z = null; edges(O).forEach(([a, b]) => { if ((a[0] <= x && b[0] > x) || (b[0] <= x && a[0] > x)) { const v = a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1]); if (z == null || v > z) z = v; } }); return z; };
     S.els.filter(e => (e.type === 'deck' || e.type === 'patio') && Array.isArray(e.pts)).forEach(e => {
       const xs = e.pts.map(q => q[0]), zs = e.pts.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs);
-      if (Math.abs(z0) > 0.5) return;                                   // not against the house
-      let face = 0; for (let k = 0; k <= 8; k++) { const v = back(x0 + 0.2 + (x1 - x0 - 0.4) * k / 8); if (v != null && v > face) face = v; }
-      if (face < 0.5) return;
+      let face = null; for (let k = 0; k <= 8; k++) { const v = back(x0 + 0.2 + (x1 - x0 - 0.4) * k / 8); if (v != null && (face == null || v > face)) face = v; }
+      // against the house or reaching into it: its side nearest the house goes to the house's back face
+      if (face == null || z0 < -3 || z0 > face + 0.5 || Math.abs(face - z0) < 0.3) return;
       const move = Math.round((face - z0) * 4) / 4;
       [e, ...S.els.filter(o => o !== e && o.type !== 'porch' && !(o.type === 'yard' && ['tree', 'shrub', 'bed'].includes(o.kind)) && (() => {
         const q = o.type === 'stairs' ? stairFootprint(o) : polyOf(o), ox = q.map(v => v[0]), oz = q.map(v => v[1]);
