@@ -147,12 +147,15 @@ export async function plotHandler(req, res) {
   // Google's measured house (api/_solar.js), when the key is set: its outline, roof planes and
   // heights, looked up at FEMA's house (else the lot's middle). Nothing back: FEMA's outline stays.
   let solar = null
+  const solarNote = {}
   try {
     const ring = f.geometry.rings[0]
     const at = houseAt || [ring.reduce((a, p) => a + p[0], 0) / ring.length, ring.reduce((a, p) => a + p[1], 0) / ring.length]
     const budget = 52000 - (Date.now() - t0)
-    if (at && budget > 8000) solar = await solarHouse({ lon: at[0], lat: at[1], toFeet: feetFrom(lon0, lat0), budgetMs: budget })
-  } catch { /* Google did not answer: FEMA's outline stays */ }
+    if (budget > 8000) solar = await solarHouse({ lon: at[0], lat: at[1], toFeet: feetFrom(lon0, lat0), budgetMs: budget, note: solarNote })
+    else solarNote.why = 'no time left to ask Google'
+  } catch (err) { solarNote.why = String(err?.message || err).slice(0, 200) }
+  if (!solar && solarNote.why) console.warn('solar: not used:', solarNote.why)
   const reach = Math.max(...pts.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1]))))
   const sizeFt = Math.round(Math.min(1200, Math.max(220, reach * 2 * 1.5)))
   // a square of that many feet on the ground, in the map's own projection (Web Mercator)
@@ -165,6 +168,7 @@ export async function plotHandler(req, res) {
     lot: pts,
     house,                                              // { pts: [[eastFt, northFt], …], sqft } or null
     solar,                                              // Google's measured house (api/_solar.js) or null
+    solarNote: solar ? null : solarNote.why || null,    // why Google's house was not used
     street: feetFrom(lon0, lat0)([lon, lat]),           // where the address sits on the street
     image: { url: `${AERIAL}?bbox=${mx - half},${my - half},${mx + half},${my + half}&bboxSR=3857&imageSR=3857&size=1400,1400&format=jpg&f=image`, sizeFt },
   })
