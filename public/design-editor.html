@@ -1128,14 +1128,17 @@
     if (!EXPORT) for (let z = Math.floor(vb.z); z <= vb.z + h; z++) el('line', { x1: vb.x, y1: z, x2: vb.x + vb.w, y2: z, stroke: z % 5 ? 'var(--grid)' : 'var(--grid2)', 'stroke-width': P * (z % 5 ? 1 : 1.4) }, g);
     // house
     const HO = houseShape();      // the house as a shape (drawn, or being worked on in the House step); else the wall line
+    // The House step over the county's overhead photo (found on the Plot plan): trace the house on it
+    const TRACE = STEP === 'house' && !CUSTOMER && !EXPORT && PLAN !== 'plot' && S.lot?.auto?.img?.url && S.lot.auto.photo !== false ? S.lot.auto : null;
+    if (TRACE) { const G = TRACE.img.sizeFt; el('image', { href: TRACE.img.url, x: -G / 2, y: -G / 2, width: G, height: G, preserveAspectRatio: 'none', opacity: 0.95, transform: `translate(${TRACE.ox} ${TRACE.oz}) rotate(${TRACE.rot || 0})`, 'pointer-events': 'none' }); }
     if (!HO) el('rect', { x: vb.x, y: Math.min(vb.z, -40), width: vb.w, height: Math.max(0, -Math.min(vb.z, -40)), fill: '#ffffff' });
     { const d0 = el('defs', {}), pat = el('pattern', { id: 'hatch', patternUnits: 'userSpaceOnUse', width: P * 7, height: P * 7, patternTransform: 'rotate(45)' }, d0);
       el('line', { x1: 0, y1: 0, x2: 0, y2: P * 7, stroke: '#94a3b8', 'stroke-width': P * 1.2 }, pat); }
     if (!HO) { el('rect', { x: vb.x, y: -0.75, width: vb.w, height: 0.75, fill: 'url(#hatch)' });
       el('line', { x1: vb.x, y1: -0.75, x2: vb.x + vb.w, y2: -0.75, stroke: '#475569', 'stroke-width': P * 1.2 });
       el('line', { x1: vb.x, y1: 0, x2: vb.x + vb.w, y2: 0, stroke: '#111827', 'stroke-width': P * 3 }); }
-    else { el('polygon', { points: ptsAttr(HO), fill: '#ffffff', stroke: '#111827', 'stroke-width': P * 3, 'stroke-linejoin': 'round' });
-      el('polygon', { points: ptsAttr(HO), fill: 'url(#hatch)', opacity: 0.45, 'pointer-events': 'none' }); }
+    else { el('polygon', { points: ptsAttr(HO), fill: TRACE ? 'rgba(255,255,255,.12)' : '#ffffff', stroke: TRACE ? '#ff3b30' : '#111827', 'stroke-width': P * 3, 'stroke-linejoin': 'round' });
+      if (!TRACE) el('polygon', { points: ptsAttr(HO), fill: 'url(#hatch)', opacity: 0.45, 'pointer-events': 'none' }); }
     if (!S.house && !HO) [-1, 1].forEach(sd => el('line', { x1: sd * 22, y1: -40, x2: sd * 22, y2: 0, stroke: '#8e8c86', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 6} ${P * 4}` }));   // stock house corners
     if (S.house) {
       const H = S.house, W = H.wallWidthFt || 44;
@@ -2633,6 +2636,18 @@
       ${houseMsg || h.notes ? `<span class="ro">${houseMsg || h.notes}</span>` : ''}</span>`;
     // One group per part of the house, in the order you'd describe it
     const grp = (title, inner) => `<div class="pgrp"><h4>${title}</h4>${inner}</div>`;
+    // Trace it over the county's overhead photo: find the lot by its address, the house's outline comes with it
+    { const L = S.lot, A = L?.auto, addr = String(lotAddr ?? L?.address ?? DESIGN?.address ?? '').replace(/"/g, '&quot;');
+      out += grp('From the overhead map', `<label class="wide">Address<input type="text" id="lot-addr" value="${addr}" placeholder="123 Maple Ln, Waxhaw, NC 28173"></label>`
+        + `<button type="button" class="ghost-btn" id="lot-find"${lotBusy ? ' disabled' : ''}>${lotBusy ? 'Looking it up…' : A ? 'Look it up again' : 'Find the house'}</button>`
+        + (A?.house ? `<label>Roof overhang (ft)<input type="number" id="h-inset" step="0.5" min="0" max="3" value="${houseInset}"></label><button type="button" class="ghost-btn" id="h-map">Use the map's outline</button>` : '')
+        + (A?.img ? `<label class="chk"><input type="checkbox" id="h-photo-on"${A.photo !== false ? ' checked' : ''}> Photo under the house</label>` : '')
+        + (A?.img && A.photo !== false ? `<span class="hrow nudge" title="Line the photo up with the drawing: turn it until the house in it is square, then move it under the outline">`
+          + `<span class="ro">Line up the photo</span>`
+          + [['quarter', 1, '⟳ ¼ turn'], ['rot', -1, '⟲ 1°'], ['rot', 1, '⟳ 1°'], ['x', -1, '← 1′'], ['x', 1, '→ 1′'], ['z', -1, '↑ 1′'], ['z', 1, '↓ 1′']].map(([k, v, t]) => `<button type="button" class="ghost-btn" data-nudge="${k}:${v}">${t}</button>`).join('')
+          + `<label>Turned (°)<input type="number" id="h-photo-rot" step="0.5" value="${+(+(A.rot || 0)).toFixed(1)}"></label></span>` : '')
+        + (lotMsg ? `<span class="ro">${lotMsg}</span>` : ''));
+    }
     // the window, door, bump-out or gable picked on the plan: its own few settings, first
     { const i = hselIndex(), W0 = h.wallWidthFt || 44;
       const nf = (attr, label, v, step = 0.5) => `<label>${label}<input type="number" ${attr} step="${step}" min="0" value="${+(+v).toFixed(2)}"></label>`;
@@ -2796,6 +2811,14 @@
       commit(); changed();
     }));
     $('h-photo')?.addEventListener('click', () => $('h-file').click());
+    $('lot-addr')?.addEventListener('input', (ev) => { lotAddr = ev.target.value; });
+    $('lot-addr')?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); findLot(); } });
+    $('lot-find')?.addEventListener('click', findLot);
+    $('h-inset')?.addEventListener('change', (ev) => { const v = parseFloat(ev.target.value); if (Number.isFinite(v)) houseInset = Math.max(0, Math.min(3, v)); });
+    $('h-map')?.addEventListener('click', () => { if (houseFromMap()) { lotMsg = 'Traced from the overhead map: drag its corners and sides over the photo to fix any bump-out it missed.'; commit(); changed(); fitPlan?.(); } });
+    p.querySelectorAll('[data-nudge]').forEach(b => b.addEventListener('click', () => { const [k, v] = b.dataset.nudge.split(':'); nudgePhoto(k, +v); }));
+    $('h-photo-rot')?.addEventListener('change', (ev) => { const v = parseFloat(ev.target.value), A2 = S.lot?.auto; if (A2 && Number.isFinite(v)) nudgePhoto('rot', v - (A2.rot || 0)); });
+    $('h-photo-on')?.addEventListener('change', (ev) => { const A2 = S.lot?.auto; if (A2) { A2.photo = ev.target.checked; commit(); changed(false); } });
     $('h-known')?.addEventListener('change', (ev) => { const v = parseFloat(ev.target.value); houseKnownW = v > 0 ? v : 0; if (houseKnownW && S.house) { S.house.wallWidthFt = houseKnownW; commit(); changed(); } });
     $('h-file')?.addEventListener('change', (ev) => { const f = ev.target.files?.[0]; if (f) matchHouse(f); });
     $('h-clear')?.addEventListener('click', () => { S.house = null; houseMsg = ''; commit(); changed(); });
@@ -3005,7 +3028,7 @@
       }
       commit(); changed();
     }));
-    p.querySelectorAll('input:not([data-hk]):not([type=file]):not(#h-known):not([data-seg]):not([data-win]):not([data-cg])').forEach(inp => inp.addEventListener('change', () => {
+    p.querySelectorAll('input:not([data-hk]):not([type=file]):not(#h-known):not(#h-inset):not(#lot-addr):not(#h-photo-on):not(#h-photo-rot):not([data-seg]):not([data-win]):not([data-cg])').forEach(inp => inp.addEventListener('change', () => {
       const v = parseFloat(inp.value); if (!Number.isFinite(v)) return;
       if (inp.dataset.k === 'dw' || inp.dataset.k === 'dd') {     // stretch the deck: house side and left side stay put
         const i = inp.dataset.k === 'dw' ? 0 : 1, vs = e.pts.map(q => q[i]), lo = Math.min(...vs), span = Math.max(...vs) - lo;
@@ -3307,11 +3330,90 @@
       if (!r.ok || !Array.isArray(d.lot) || d.lot.length < 3) throw new Error(d.error || `The lot could not be looked up (${r.status}).`);
       const L = lotOf(), HD = Number(S.house?.depthFt) || 28;
       // the lot's middle starts on the house; the rep drags it to where the house really sits
-      L.auto = { pts: d.lot, ox: 0, oz: -HD / 2, rot: 0, img: d.image || null, photo: true, site: d.parcel?.siteAddress || '', county: d.parcel?.county || '', parcel: d.parcel?.id || '', acres: d.parcel?.acres || 0 };
+      L.auto = { pts: d.lot, ox: 0, oz: -HD / 2, rot: 0, img: d.image || null, photo: true, site: d.parcel?.siteAddress || '', county: d.parcel?.county || '', parcel: d.parcel?.id || '', acres: d.parcel?.acres || 0,
+        house: Array.isArray(d.house?.pts) && d.house.pts.length >= 3 ? d.house : null, street: Array.isArray(d.street) ? d.street : null };
       L.address = address; L.north = 0; lotMsg = 'Found. Drag the lot so the house sits where it really is.';
+      // The house's outline from the overhead map lines the lot and photo up with the house
+      if (L.auto.house) { houseFromMap(); lotMsg = 'Found. The house is traced from the overhead map: drag its corners and sides over the photo to fix any bump-out it missed.'; }
+      else if (STEP === 'house') lotMsg = 'Found the lot. The overhead map has no outline of this house: turn the photo with North on the Plot plan if needed, then draw the house over it.';
       commit();
     } catch (e) { lotMsg = e.message || 'The lot could not be looked up.'; }
-    lotBusy = false; changed(false); if (lotOf().auto) fitLot();
+    lotBusy = false; changed(false); if (lotOf().auto) { if (PLAN === 'plot') fitLot(); else fitPlan(); }
+  }
+  // ── The house traced from the overhead map ───────────────────────────────
+  // FEMA's outline of the house (api/_plot.js), in feet east / north of the lot's middle, made
+  // the drawing's house: turned so its walls run square to the plan and its front faces the
+  // street (the back, where the decks go, faces the yard), its sides straightened, pulled in
+  // by the roof overhang (the outline is the roof's edge, not the walls), and the lot and photo
+  // turned and moved with it so the photo sits under the house. A starting shape: it can miss
+  // a bump-out or a wing, which the rep drags out over the photo in the House step.
+  let houseInset = 1;
+  function houseFromMap() {
+    const L = lotOf(), A = L.auto, H = A?.house?.pts; if (!H || H.length < 3) return false;
+    // which way the walls run: the long sides' direction, a quarter turn either way being the same
+    let sx = 0, sy = 0;
+    edges(H).forEach(([a, b]) => { const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), t = Math.atan2(dy, dx) * 4; sx += len * Math.cos(t); sy += len * Math.sin(t); });
+    const phi = Math.atan2(sy, sx) / 4 * 180 / Math.PI, [hx, hy] = centroid(H);
+    // the back (down the plan, where the decks go) toward the deepest part of the lot behind the
+    // house: the backyard. The street's side, when the lot is no deeper one way than another.
+    const st = A.street || null;
+    let rot = phi, best = -Infinity;
+    for (let k = 0; k < 4; k++) {
+      const r = phi + 90 * k, c = Math.cos(rad(r)), s2 = Math.sin(rad(r)), z = ([e, n]) => e * s2 - n * c;
+      const behind = Math.max(...A.pts.map(z)) - Math.max(...H.map(z)), toStreet = st ? -(z(st) - z([hx, hy])) : 0;
+      const score = behind + toStreet * 0.05;
+      if (score > best) { best = score; rot = r; }
+    }
+    rot = ((rot % 360) + 360) % 360;
+    const c = Math.cos(rad(rot)), s2 = Math.sin(rad(rot));
+    let pts = H.map(([e, n]) => [e * c + n * s2, e * s2 - n * c]);
+    // straighten: a side within 6° of square is made square
+    const near = Math.sin(6 * Math.PI / 180);
+    for (const pass of ['z', 'x']) edges(pts).forEach(([a, b]) => { const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      if (pass === 'z' && Math.abs(b[1] - a[1]) / len < near) { const v = (a[1] + b[1]) / 2; a[1] = v; b[1] = v; }
+      if (pass === 'x' && Math.abs(b[0] - a[0]) / len < near) { const v = (a[0] + b[0]) / 2; a[0] = v; b[0] = v; } });
+    pts = insetPts(pts, Math.max(0, Math.min(3, Number(houseInset) || 0)));
+    const t = { pts }; tidyPts(t); pts = t.pts.map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]);
+    // the house centred on the plan with its back near the wall line; applyOutline puts the main wall exactly on it
+    const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]), dx = -(Math.min(...xs) + Math.max(...xs)) / 2, dz = -Math.max(...zs);
+    pts.forEach(q => { q[0] += dx; q[1] += dz; });
+    const h = ownHouse(), ref = [pts[0][0], pts[0][1]];
+    h.outline = pts; applyOutline(h);
+    A.rot = rot; L.north = rot; A.ox = dx + (h.outline[0][0] - ref[0]); A.oz = dz + (h.outline[0][1] - ref[1]); A.photo = true;
+    return true;
+  }
+  // Line the photo (and the lot with it) up with the drawing: turn it about the house's middle
+  // (so the house stays under the outline), or move it a foot at a time.
+  function nudgePhoto(k, v) {
+    const L = lotOf(), A = L.auto; if (!A) return;
+    if (k === 'quarter') {                       // the house came in facing the wrong way: turn it and the photo a quarter
+      const h = S.house; if (h?.outline) {
+        const O = h.outline, [cx, cz] = centroid(O);
+        h.outline = O.map(([x, z]) => [cx - (z - cz), cz + (x - cx)]);
+        const x = A.ox - cx, z = A.oz - cz; A.ox = cx - z; A.oz = cz + x; A.rot = (((A.rot || 0) + 90) % 360 + 360) % 360; L.north = A.rot;
+        const ref = [h.outline[0][0], h.outline[0][1]]; applyOutline(h); A.ox += h.outline[0][0] - ref[0]; A.oz += h.outline[0][1] - ref[1];
+      }
+      commit(); changed(); return;
+    }
+    if (k === 'x') A.ox = Math.round((A.ox + v) * 10) / 10;
+    else if (k === 'z') A.oz = Math.round((A.oz + v) * 10) / 10;
+    else {
+      const O = houseShape() || [[0, 0]], [cx, cz] = centroid(O), d = rad(v), c = Math.cos(d), s2 = Math.sin(d), x = A.ox - cx, z = A.oz - cz;
+      A.ox = cx + x * c - z * s2; A.oz = cz + x * s2 + z * c;
+      A.rot = (((A.rot || 0) + v) % 360 + 360) % 360; L.north = A.rot;
+    }
+    commit(); changed(false);
+  }
+  // A shape moved in by d feet on every side (each corner where its two moved sides meet)
+  function insetPts(pts, d) {
+    if (!d || pts.length < 3) return pts.map(q => [q[0], q[1]]);
+    const area = pts.reduce((a, q, i) => { const r = pts[(i + 1) % pts.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0) / 2, sg = area > 0 ? 1 : -1;
+    const nrm = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [sg * -(b[1] - a[1]) / L, sg * (b[0] - a[0]) / L]; };
+    return pts.map((q, i) => {
+      const pv = pts[(i + pts.length - 1) % pts.length], nx = pts[(i + 1) % pts.length], n1 = nrm(pv, q), n2 = nrm(q, nx), dot = n1[0] * n2[0] + n1[1] * n2[1];
+      if (dot < -0.9) return [q[0] + n1[0] * d, q[1] + n1[1] * d];        // a spike: just move it in
+      const k = d / (1 + dot); return [q[0] + (n1[0] + n2[0]) * k, q[1] + (n1[1] + n2[1]) * k];
+    });
   }
   function fitLot() {
     const r = svg.getBoundingClientRect(); if (!r.width || !r.height) return;
