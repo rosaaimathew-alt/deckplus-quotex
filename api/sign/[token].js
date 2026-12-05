@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 import { uploadToDrive } from '../_google-drive.js'
 import { verifyToken, verifyStaff, canSeeRecord, staffMembership, asUser, staffRole } from '../_auth.js'
-import { alertMakerOfOpen, looksLikeBot } from '../_push.js'
+import { alertMakerOfOpen, alertSalesOfSigned, looksLikeBot } from '../_push.js'
 import { getKV } from '../_kv.js'
 import { CONSENT_TEXT, docHashOf, requestContext, logEventSafe, otpRequired, otpStatus, otpSend, otpVerify, maskEmail, buildSignature, buildCompanySignature, verifyRecord } from '../_esign.js'
 import { sendWelcomeEmail } from '../_welcome.js'
@@ -103,7 +103,7 @@ export default async function handler(req, res) {
 
   // Admin actions (create links / recover links / look up by contract number)
   // require a signed-in operator. Client signing via role tokens stays public.
-  const isAdminAction = token === 'create' || token === 'pcreate' || token.startsWith('recover-') || token.startsWith('lookup-') || token.startsWith('record-') || token.startsWith('pdata-') || token.startsWith('verify-')
+  const isAdminAction = token === 'create' || token === 'pcreate' || token === 'dcreate' || token.startsWith('recover-') || token.startsWith('lookup-') || token.startsWith('record-') || token.startsWith('pdata-') || token.startsWith('verify-')
   const header = req.headers.authorization || ''
   const bearer = header.startsWith('Bearer ') ? header.slice(7) : (req.headers['x-qx-token'] || null)
   let staff = null
@@ -281,6 +281,44 @@ export default async function handler(req, res) {
       return res.json({ token: viewToken, url: `${proto}://${host}/p/${viewToken}` })
     }
 
+    // ── CREATE a drawing-only link (auth) ─────────────────────────────
+    // Just the saved design with the customer's name and the company's logo:
+    // no scope, no prices, nothing to sign (/d/:token). One link per proposal,
+    // refreshed when it is made again; a link never moves to another customer.
+    if (token === 'dcreate') {
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+      const { proposalId, snapshot } = req.body || {}
+      if (!Array.isArray(snapshot?.design?.els) || !snapshot.design.els.length) return res.status(400).json({ error: 'No saved design' })
+      // Only what the page shows, whatever was sent
+      const s = { client: String(snapshot.client || ''), address: String(snapshot.address || ''), companyName: String(snapshot.companyName || ''), logo: snapshot.logo || null, primaryColor: snapshot.primaryColor || null, design: snapshot.design }
+      const who = (x) => String(x?.client || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+      let drawToken = proposalId != null ? await kv.get(`dview-by-proposal:${proposalId}`) : null
+      const existing = drawToken ? await kv.get(`dview:${drawToken}`) : null
+      if (existing && (!who(existing.snapshot) || who(existing.snapshot) === who(s))) {
+        await kv.set(`dview:${drawToken}`, { ...existing, snapshot: s, updatedAt: Date.now() })
+      } else {
+        drawToken = crypto.randomUUID()
+        await kv.set(`dview:${drawToken}`, { proposalId: proposalId ?? null, snapshot: s, opens: [], createdAt: Date.now() })
+        if (proposalId != null) await kv.set(`dview-by-proposal:${proposalId}`, drawToken)
+      }
+      return res.json({ token: drawToken, url: `${originOf(req)}/d/${drawToken}` })
+    }
+
+    // ── PUBLIC: open a drawing-only link — records the view ───────────
+    if (token.startsWith('dopen-')) {
+      if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+      const drawToken = token.slice('dopen-'.length)
+      const rec = await kv.get(`dview:${drawToken}`)
+      if (!rec) return res.status(404).json({ error: 'Drawing not found' })
+      const ua = req.headers['user-agent'] || ''
+      if (!looksLikeBot(ua)) {
+        const opens = [...(rec.opens || []), { at: Date.now(), ua: ua.slice(0, 200), ip: (req.headers['x-forwarded-for'] || '').split(',')[0].trim() }].slice(-1000)
+        await kv.set(`dview:${drawToken}`, { ...rec, opens })
+        if (rec.proposalId != null) await alertMakerOfOpen({ kind: 'drawing', proposalId: rec.proposalId, client: rec.snapshot?.client, origin: originOf(req), quietKey: `notify:open:d:${drawToken}`, kv })
+      }
+      return res.json({ snapshot: rec.snapshot || null })
+    }
+
     // ── PUBLIC: open a tracked proposal — records the view ────────────
     if (token.startsWith('popen-')) {
       if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
@@ -373,26 +411,34 @@ export default async function handler(req, res) {
     // links on proposals they can see.
     if (token === 'pdata-batch') {
       if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
-      const tokens = [...new Set((req.body?.tokens || []).map(String).filter(t => /^[\w-]{8,80}$/.test(t)))].slice(0, 500)
-      const recs = await Promise.all(tokens.map(t => kv.get(`pview:${t}`).catch(() => null)))
+      const clean = (list) => [...new Set((list || []).map(String).filter(t => /^[\w-]{8,80}$/.test(t)))].slice(0, 500)
+      // tokens: proposal links; drawTokens: drawing-only links (/d/), read the same way
+      const tokens = clean(req.body?.tokens), drawTokens = clean(req.body?.drawTokens)
+      const [recs, drawRecs] = await Promise.all([
+        Promise.all(tokens.map(t => kv.get(`pview:${t}`).catch(() => null))),
+        Promise.all(drawTokens.map(t => kv.get(`dview:${t}`).catch(() => null))),
+      ])
       const role = await staffRole(bearer, staff)
       let allowed = null   // null = every one (office, admin, PM)
       if (role !== 'office' && role !== 'admin' && role !== 'pm') {
         allowed = new Set()
-        const ids = [...new Set(recs.map(r => r?.proposalId).filter(id => id != null).map(String))]
+        const ids = [...new Set([...recs, ...drawRecs].map(r => r?.proposalId).filter(id => id != null).map(String))]
         const sb = role === 'rep' ? asUser(bearer) : null
         if (sb && ids.length) {
           const { data } = await sb.from('proposals').select('id').in('id', ids)
           for (const row of data || []) allowed.add(String(row.id))
         }
       }
-      const opens = {}
-      tokens.forEach((t, i) => {
-        const rec = recs[i]
-        if (!rec || (allowed && !allowed.has(String(rec.proposalId)))) return
-        opens[t] = (rec.opens || []).map(o => ({ at: o.at }))
-      })
-      return res.json({ opens })
+      const timesOf = (list, rs) => {
+        const out = {}
+        list.forEach((t, i) => {
+          const rec = rs[i]
+          if (!rec || (allowed && !allowed.has(String(rec.proposalId)))) return
+          out[t] = (rec.opens || []).map(o => ({ at: o.at }))
+        })
+        return out
+      }
+      return res.json({ opens: timesOf(tokens, recs), drawOpens: timesOf(drawTokens, drawRecs) })
     }
 
     if (token.startsWith('pdata-')) {
@@ -600,6 +646,16 @@ export default async function handler(req, res) {
         signatures,
         status: allSigned ? 'signed' : 'partial',
       })
+      // The customer signed: every salesperson gets a pop-up (api/_push.js)
+      if (link.role === 'client') {
+        try {
+          const sb = db()
+          const pid = record.contractData?.proposalId
+          const { data: row } = pid != null ? await sb.from('proposals').select('org_id').eq('id', pid).maybeSingle() : { data: null }
+          await alertSalesOfSigned({ orgId: row?.org_id || null, client: record.contractData?.dp?.values?.clientName || record.contractData?.client,
+            contractNum: record.contractNum, origin: originOf(req), quietKey: `notify:csigned:${recordId}`, kv, sb })
+        } catch (err) { console.error('Signed alert:', err.message) }
+      }
       if (allSigned) {
         await logEventSafe(built.ctx, { recordType: 'contract', recordId, event: 'completed', docHash })
         const host = req.headers['x-forwarded-host'] || req.headers.host || process.env.PUBLIC_HOST || 'localhost:5173'

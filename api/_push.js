@@ -144,10 +144,12 @@ export async function pushToEmails(emails, payload, { lookup = (list) => rpc('pu
 const BOTS = /bot|crawler|spider|preview|scanner|facebookexternalhit|slackbot|whatsapp|telegram|proofpoint|mimecast|barracuda|googleimageproxy|bingpreview|linkpreview|curl|wget|python-requests|headless/i
 export const looksLikeBot = (ua) => BOTS.test(String(ua || ''))
 
-// What the pop-up says. kind: 'proposal' | 'contract'
+// What the pop-up says. kind: 'proposal' | 'contract' | 'contract_signed' | 'drawing' | 'signed' | 'choice'
 export function openAlert(kind, { client, contractNum, origin, pkg }) {
   const who = String(client || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Your customer'
   if (kind === 'signed') return { title: 'Proposal signed', body: `${who} signed their proposal.`, url: `${origin}/sales?tab=proposals` }
+  if (kind === 'contract_signed') return { title: 'Contract signed', body: `${who} signed contract ${String(contractNum || '').slice(0, 30)}`.replace(/ $/, '') + '.', url: `${origin}/contracts` }
+  if (kind === 'drawing') return { title: 'Drawing opened', body: `${who} just opened their drawing.`, url: `${origin}/sales?tab=proposals` }
   if (kind === 'choice') return { title: 'Package chosen', body: `${who} chose the ${String(pkg || '').slice(0, 20)} package.`, url: `${origin}/sales?tab=proposals` }
   return kind === 'contract'
     ? { title: 'Contract opened', body: `${who} just opened contract ${String(contractNum || '').slice(0, 30)}`.trim() + '.', url: `${origin}/contracts` }
@@ -166,6 +168,28 @@ export async function alertMakerOfOpen({ kind, email = null, proposalId = null, 
     return send([to], openAlert(kind, { client, contractNum, origin, pkg }))
   })()
   try { return await Promise.race([work, new Promise(resolve => setTimeout(() => resolve({ pushed: 0, slow: true }), 3000))]) } catch { return { pushed: 0 } }
+}
+
+// ── A customer signed their contract: every salesperson is told ─────────────
+// A pop-up to each salesperson who turned alerts on: everyone with the Sales
+// rep role, and everyone in the lead rotation (Booking: the owner sells too).
+// Pop-ups only, like the other customer alerts: no email goes out through
+// anyone's mailbox. Once per contract; never holds up the signing.
+export async function alertSalesOfSigned({ orgId, client, contractNum, origin, quietKey, kv, sb, send = pushToEmails }) {
+  const work = (async () => {
+    if (kv && quietKey) {
+      if (await kv.get(quietKey)) return { pushed: 0, quiet: true }
+      await kv.set(quietKey, { at: Date.now() }, { ex: 86400 })
+    }
+    const [{ data: reps }, { data: rotation }] = await Promise.all([
+      orgId ? sb.from('org_members').select('email').eq('org_id', orgId).eq('role', 'rep') : Promise.resolve({ data: [] }),
+      sb.from('rr_reps').select('email').eq('active', true),
+    ])
+    const to = [...new Set([...(reps || []), ...(rotation || [])].map(r => String(r?.email || '').toLowerCase()).filter(Boolean))]
+    if (!to.length) return { pushed: 0 }
+    return send(to, openAlert('contract_signed', { client, contractNum, origin }))
+  })()
+  try { return await Promise.race([work, new Promise(resolve => setTimeout(() => resolve({ pushed: 0, slow: true }), 4000))]) } catch { return { pushed: 0 } }
 }
 
 // ── "Alert emails" switched off (Settings › Team › Access) ──────────────────

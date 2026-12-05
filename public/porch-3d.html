@@ -944,11 +944,7 @@
       box(xa, 0, xb, r.z1, 'house'); line(side === 'left' ? xb : xa, 0, side === 'left' ? xb : xa, r.z1, 'wall'); line(xa, r.z1, xb, r.z1, 'wall');
     }));
     att.forEach(a => {
-      if (a.kind === 'deck') {      // sliding door: two panels, arrow
-        const w = 6, x0 = a.x - w / 2;
-        line(x0, 0, x0 + w, 0, 'opening');
-        line(x0, -0.12, x0 + w * 0.55, -0.12, 'slider'); line(x0 + w * 0.45, 0.12, x0 + w, 0.12, 'slider');
-        text(a.x, -ft(6), 'EXIST. SLIDER', 'note');
+      if (a.kind === 'deck') {      // no made-up sliding door behind a deck
       } else {                     // swing door into the house
         const w = 3, hx = a.x - w / 2;
         line(hx, 0, hx + w, 0, 'opening');
@@ -2815,11 +2811,10 @@
     }
     [-1, 1].forEach(sd => { const x = hx + sd * (HW / 2 + 0.5), g2 = gy + (sd === split ? RISE : 0); B(0.22, g2 - 0.4, 0.18, M.gutter(), x, (g2 + 0.4) / 2, 1.3); B(0.22, 0.2, 0.9, M.gutter(), x, 0.2, 1.75); });
 
-    // Doors behind each attached section, windows in the gaps.
-    const slide = (o, half) => Math.max(-half, Math.min(half, Number(o) || 0));                 // the door stays behind its porch or deck
-    const doors = [...att.map(s => ({ x: s.x + slide(s.hdoor, s.w / 2 - 2.5), w: s.kind === 'deck' ? 6 : 3, y: s.kind === 'porch' && s.floor === 'patio' ? 0.33 : FF, kind: s.kind })),
-      ...freeAt.filter(p => !att.some(s => rect(s).x0 < (p.houseSpan[0] + p.houseSpan[1]) / 2 && rect(s).x1 > (p.houseSpan[0] + p.houseSpan[1]) / 2))
-        .map(p => ({ x: (p.houseSpan[0] + p.houseSpan[1]) / 2 + slide(p.hdoor, (p.houseSpan[1] - p.houseSpan[0]) / 2 - 3.5), w: 6, y: p.h, kind: 'deck' }))];
+    // A door into each porch, windows in the gaps. A deck or landing gets no made-up door: a
+    // sliding door shows only where the rep put one on the house (or the photo showed one).
+    const slide = (o, half) => Math.max(-half, Math.min(half, Number(o) || 0));                 // the door stays behind its porch
+    const doors = att.filter(s => s.kind === 'porch').map(s => ({ x: s.x + slide(s.hdoor, s.w / 2 - 2.5), w: 3, y: s.floor === 'patio' ? 0.33 : FF, kind: s.kind }));
     // A house matched from a photo has its own doors where the photo shows them (not made-up ones).
     if (hs && Array.isArray(hs.doors) && hs.doors.length) {
       const wW = Math.min(HW, hs.wallWidthFt);
