@@ -3334,10 +3334,14 @@
       const L = lotOf(), HD = Number(S.house?.depthFt) || 28;
       // the lot's middle starts on the house; the rep drags it to where the house really sits
       L.auto = { pts: d.lot, ox: 0, oz: -HD / 2, rot: 0, img: d.image || null, photo: true, site: d.parcel?.siteAddress || '', county: d.parcel?.county || '', parcel: d.parcel?.id || '', acres: d.parcel?.acres || 0,
-        house: Array.isArray(d.house?.pts) && d.house.pts.length >= 3 ? d.house : null, street: Array.isArray(d.street) ? d.street : null };
+        // Google's measured house when there is one (api/_solar.js), else FEMA's outline
+        house: Array.isArray(d.solar?.outline) && d.solar.outline.length >= 3 ? { pts: d.solar.outline, sqft: d.solar.sqft, roofImage: d.house?.roofImage || null, solar: d.solar }
+          : Array.isArray(d.house?.pts) && d.house.pts.length >= 3 ? d.house : null,
+        street: Array.isArray(d.street) ? d.street : null };
       L.address = address; L.north = 0; lotMsg = 'Found. Drag the lot so the house sits where it really is.';
       // The house's outline from the overhead map lines the lot and photo up with the house
-      if (L.auto.house) { houseFromMap(); lotMsg = 'Found. The house is traced from the overhead map: drag its corners and sides over the photo to fix any bump-out it missed.'; setTimeout(readRoof, 0); }
+      if (L.auto.house?.solar) { houseFromMap(); applySolar(); lotMsg = `Found with Google's 3D measurements${L.auto.house.solar.date ? ` (${L.auto.house.solar.date})` : ''}: the outline, roof, pitch and stories are measured. Check them against the photo.`; }
+      else if (L.auto.house) { houseFromMap(); lotMsg = 'Found. The house is traced from the overhead map: drag its corners and sides over the photo to fix any bump-out it missed.'; setTimeout(readRoof, 0); }
       else if (STEP === 'house') lotMsg = 'Found the lot. The overhead map has no outline of this house: turn the photo with North on the Plot plan if needed, then draw the house over it.';
       commit();
     } catch (e) { lotMsg = e.message || 'The lot could not be looked up.'; }
@@ -3383,7 +3387,41 @@
     const h = ownHouse(), ref = [pts[0][0], pts[0][1]];
     h.outline = pts; applyOutline(h);
     A.rot = rot; L.north = rot; A.ox = dx + (h.outline[0][0] - ref[0]); A.oz = dz + (h.outline[0][1] - ref[1]); A.photo = true;
+    clearOfHouse(h.outline);
     return true;
+  }
+  // The house as Google measured it (api/_solar.js): the roof from its planes, the pitch, the
+  // stories from how high the eaves are over the ground at the front, a walkout when the ground
+  // at the back is much lower. Each plane's middle and the way it faces are turned onto the plan
+  // with the lot; planes behind the back wall are the main roof, the ones over a bump-out its roof.
+  function applySolar() {
+    const L = lotOf(), A = L.auto, G = A?.house?.solar, h = S.house; if (!G || !h) return;
+    const c = Math.cos(rad(A.rot || 0)), s2 = Math.sin(rad(A.rot || 0));
+    const toPlan = ([e, n]) => [A.ox + e * c + n * s2, A.oz + e * s2 - n * c];
+    const facing = (az) => { const e = Math.sin(rad(az)), n = Math.cos(rad(az)), x = e * c + n * s2, z = e * s2 - n * c; return Math.abs(z) >= Math.abs(x) ? (z > 0 ? 'back' : 'front') : (x > 0 ? 'right' : 'left'); };
+    let x = -(h.wallWidthFt || 44) / 2; const bumps = (h.segments || []).map(g => { const r = { g, x0: x, x1: x + (Number(g.widthFt) || 0), out: Number(g.outFt) || 0, faces: {} }; x = r.x1; return r; });
+    const main = {}; let mainArea = 0, pitchSum = 0;
+    (G.segments || []).forEach(sg => {
+      const [px, pz] = toPlan([sg.e, sg.n]), f = facing(sg.az), a = sg.areaFt2 || 1;
+      const b = pz > 0.5 ? bumps.find(r => r.out > 0.5 && px > r.x0 && px < r.x1 && pz < r.out + 2) : null;
+      if (b) b.faces[f] = (b.faces[f] || 0) + a;
+      else if (pz <= 0.5) { main[f] = (main[f] || 0) + a; mainArea += a; pitchSum += sg.pitch * a; }
+    });
+    if (mainArea > 0) {
+      const big = (k) => (main[k] || 0) >= mainArea * 0.08, fb = (main.front || 0) + (main.back || 0), lr = (main.left || 0) + (main.right || 0);
+      h.roofStyle = big('front') && big('back') && big('left') && big('right') ? 'hip' : fb >= lr ? 'gable-side' : 'gable-front';
+      if (h.roofStyle !== 'gable-side') h.split = '';
+      if (h.pitchFrom !== 'photo') { h.roofPitch = Math.max(3, Math.min(14, Math.round(12 * Math.tan(rad(pitchSum / mainArea)) * 2) / 2)); h.pitchFrom = 'google'; }
+    }
+    bumps.forEach(r => { if (r.out <= 0.5) return; const F = r.faces;
+      r.g.roof = F.left && F.right ? (F.back ? 'hip' : 'gable') : F.back ? 'shed' : 'main'; });
+    h.crossGables = [];
+    // stories: the eaves' height over the ground at the front (the back can be a walkout)
+    const back = (Math.atan2(s2, -c) * 180 / Math.PI + 360) % 360, side = (deg) => ['n', 'e', 's', 'w'][Math.round(((deg % 360) + 360) % 360 / 90) % 4];
+    const gs = G.groundSidesFt || {}, front = gs[side(back + 180)], rear = gs[side(back)];
+    if (Number.isFinite(G.eaveFt)) { const up = G.eaveFt - (Number.isFinite(front) ? front : 0); h.stories = up < 14 ? 1 : up < 23 ? 2 : 3; }
+    h.walkout = Number.isFinite(front) && Number.isFinite(rear) && front - rear > 6;
+    if (h.outline) (h.segments || []).forEach(g => { g.stories = h.stories; });
   }
   // The roof read from the overhead photo (api/_roof.js): the main roof's style, the roof over
   // each bump-out on the back wall and any gable over the back wall. Runs on its own after the
@@ -3435,6 +3473,24 @@
       A.rot = (((A.rot || 0) + v) % 360 + 360) % 360; L.north = A.rot;
     }
     commit(); changed(false);
+  }
+  // A deck or patio that was against the old back wall but now sits inside the new house (a
+  // bump-out across it) moves out to the house's back face there, with everything laid out in
+  // front of it (its stairs, a patio or landing at their foot), so nothing ends up overlapping.
+  function clearOfHouse(O) {
+    const moved = new Set();
+    const back = (x) => { let z = null; edges(O).forEach(([a, b]) => { if ((a[0] <= x && b[0] > x) || (b[0] <= x && a[0] > x)) { const v = a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1]); if (z == null || v > z) z = v; } }); return z; };
+    S.els.filter(e => (e.type === 'deck' || e.type === 'patio') && Array.isArray(e.pts)).forEach(e => {
+      const xs = e.pts.map(q => q[0]), zs = e.pts.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs);
+      if (Math.abs(z0) > 0.5) return;                                   // not against the house
+      let face = 0; for (let k = 0; k <= 8; k++) { const v = back(x0 + 0.2 + (x1 - x0 - 0.4) * k / 8); if (v != null && v > face) face = v; }
+      if (face < 0.5) return;
+      const move = Math.round((face - z0) * 4) / 4;
+      [e, ...S.els.filter(o => o !== e && o.type !== 'porch' && !(o.type === 'yard' && ['tree', 'shrub', 'bed'].includes(o.kind)) && (() => {
+        const q = o.type === 'stairs' ? stairFootprint(o) : polyOf(o), ox = q.map(v => v[0]), oz = q.map(v => v[1]);
+        return Math.max(...ox) > x0 - 1 && Math.min(...ox) < x1 + 1 && Math.min(...oz) >= z0 + 0.5;
+      })())].forEach(o => { if (moved.has(o)) return; moved.add(o); if (Array.isArray(o.pts)) o.pts = o.pts.map(q => [q[0], q[1] + move]); else if (typeof o.z === 'number') o.z += move; });
+    });
   }
   // A shape moved in by d feet on every side (each corner where its two moved sides meet)
   function insetPts(pts, d) {
