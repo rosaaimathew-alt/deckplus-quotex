@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 import { uploadToDrive } from '../_google-drive.js'
 import { verifyToken, verifyStaff, canSeeRecord, staffMembership, asUser, staffRole } from '../_auth.js'
-import { alertMakerOfOpen, looksLikeBot } from '../_push.js'
+import { alertMakerOfOpen, alertSalesOfSigned, looksLikeBot } from '../_push.js'
 import { getKV } from '../_kv.js'
 import { CONSENT_TEXT, docHashOf, requestContext, logEventSafe, otpRequired, otpStatus, otpSend, otpVerify, maskEmail, buildSignature, buildCompanySignature, verifyRecord } from '../_esign.js'
 import { sendWelcomeEmail } from '../_welcome.js'
@@ -646,6 +646,16 @@ export default async function handler(req, res) {
         signatures,
         status: allSigned ? 'signed' : 'partial',
       })
+      // The customer signed: every salesperson gets a pop-up (api/_push.js)
+      if (link.role === 'client') {
+        try {
+          const sb = db()
+          const pid = record.contractData?.proposalId
+          const { data: row } = pid != null ? await sb.from('proposals').select('org_id').eq('id', pid).maybeSingle() : { data: null }
+          await alertSalesOfSigned({ orgId: row?.org_id || null, client: record.contractData?.dp?.values?.clientName || record.contractData?.client,
+            contractNum: record.contractNum, origin: originOf(req), quietKey: `notify:csigned:${recordId}`, kv, sb })
+        } catch (err) { console.error('Signed alert:', err.message) }
+      }
       if (allSigned) {
         await logEventSafe(built.ctx, { recordType: 'contract', recordId, event: 'completed', docHash })
         const host = req.headers['x-forwarded-host'] || req.headers.host || process.env.PUBLIC_HOST || 'localhost:5173'
