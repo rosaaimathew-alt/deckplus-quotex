@@ -2507,9 +2507,10 @@
     return want / W; };
   const doorsUsed = (h) => (h.doors || []).map(d => [d.center * (h.wallWidthFt || 44), d.kind === 'slider' ? 3 : 1.5]);
   const windowsUsed = (h) => (h.windows || []).filter(w => (w.story ?? 1) === 1).map(w => [w.center * (h.wallWidthFt || 44), (Number(w.widthFt) || 3) / 2]);
-  // The doors the drawing shows until the rep places one: a slider on each deck, a door into each porch.
+  // The doors the drawing shows until the rep places one: a door into each porch (never a
+  // made-up sliding door behind a deck or landing).
   const seedDoors = (h) => { const W = h.wallWidthFt || 44, c01 = (v) => Math.max(0.04, Math.min(0.96, v));
-    return S.els.filter(e => (e.type === 'deck' && e.pts.some(q => Math.abs(q[1]) < 0.05)) || (e.type === 'porch' && e.tie !== 'free')).map(e => {
+    return S.els.filter(e => e.type === 'porch' && e.tie !== 'free').map(e => {
       const xs = polyOf(e).filter(q => Math.abs(q[1]) < 0.3).map(q => q[0]); if (!xs.length) return null;
       return { center: c01(((Math.min(...xs) + Math.max(...xs)) / 2 + (Number(e.hdoor) || 0) + W / 2) / W), kind: e.type === 'deck' ? 'slider' : 'entry' }; }).filter(Boolean); };
   function houseAdd(kind) {
@@ -2944,7 +2945,6 @@
       const pts = e.pts, area = Math.abs(pts.reduce((a, q, i) => { const r = pts[(i + 1) % pts.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0) / 2);
       const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]);
       h = `<b class="ptitle">Deck</b>` + grp('Size', `${num('h', 'Height (ft)', e.h, 0.25)}${num('dw', 'Width', Math.max(...xs) - Math.min(...xs), 0.5, 3)}${num('dd', 'Depth', Math.max(...zs) - Math.min(...zs), 0.5, 3)}<label>Size<span class="ro">${Math.round(area)} SF · ${pts.length} corners</span></label>`, 'drag a side or corner on the plan to reshape')
-        + (pts.some(q => Math.abs(q[1]) < 0.05) ? grp('House door', num('hdoor', 'From the middle of the deck (ft)', e.hdoor || 0, 0.5, -60), 'slides the door on the house behind this deck') : '')
         + grp('Shape', `<button type="button" class="ghost-btn" data-shape="bump">+ Add bump-out</button>`, 'Add point (A) in the toolbar · double-click a point to remove it')
         + grp('Decking', pick('border', 'Picture-frame border', [['none', 'None'], ['1', '1 board'], ['2', '2 boards']], e.border || 'none')
           + pick('trans', 'Transition boards', [['auto', `Auto (runs over ${BOARD_MAX}′)`], ['none', 'None'], ['center', 'One, centered'], ['two', 'Two']], e.trans || 'auto')
