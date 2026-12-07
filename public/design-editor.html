@@ -303,6 +303,8 @@
       <button type="button" data-add="deck" title="Add a deck"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 9h16M4 13h16M4 17h16"/></svg><span>Deck</span></button>
       <button type="button" data-add="porch" title="Add a porch or sunroom"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-6 9 6"/><path d="M5 10v10M19 10v10M9 20v-6h6v6M3 20h18"/></svg><span>Porch</span></button>
       <button type="button" data-add="yard:pool" title="Add an in-ground pool: on the patio when there is one, then drag its corner to size it"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="4"/><path d="M6 11c1.500-1.500 3-1.500 4.500 0s3 1.500 4.500 0 2-1 3-.5M6 14.500c1.500-1.500 3-1.500 4.500 0s3 1.500 4.500 0 2-1 3-.5"/></svg><span>Pool</span></button>
+      <button type="button" data-add="yard:kitchen" title="Add an outdoor kitchen: on the deck, patio or porch you picked, else in the yard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="8" rx="1"/><path d="M3 14h18"/><circle cx="8" cy="8" r="2"/><path d="M14 9h5M14 7h5"/></svg><span>Kitchen</span></button>
+      <button type="button" data-add="fireplace" title="Add a fireplace: with a porch picked, a gas fireplace on its wall; else an outdoor fireplace in the yard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V9l8-5 8 5v12z"/><path d="M12 19c-2 0-3-1.300-3-3 0-2 2-3 2-5 1.500 1 4 3 4 5 0 1.700-1 3-3 3z"/></svg><span>Fireplace</span></button>
       <button type="button" data-add="patio" title="Add a patio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="12" rx="1"/><path d="M3 11h18M3 15h18M9 7v4M15 11v4M9 15v4"/></svg><span>Patio</span></button>
       <button type="button" data-add="stairs" title="Add stairs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4v-4h4v-4h4V8h4"/><path d="M4 20V4"/></svg><span>Stairs</span></button>
       <button type="button" data-add="landing" title="Add a landing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/><path d="M12 18v3M9 21h6"/></svg><span>Landing</span></button>
@@ -2267,6 +2269,13 @@
   }));
   function viewCentre() { return [snapV(vb.x + vb.w / 2, 1), Math.max(2, snapV(vb.z + vbH() / 2, 1))]; }
   function addPiece(t) {
+    // A fireplace with a porch picked is that porch's own (gas, on its front wall: wall, place and
+    // stone in its settings); otherwise an outdoor fireplace out in the yard.
+    if (t === 'fireplace' || t === 'yard:fireplace') {
+      const po = byId(sel)
+      if (po?.type === 'porch') { if (!po.fireplace) Object.assign(po, { fireplace: 'gas', fireWall: po.fireWall || 'front', firePos: 0 }); setTool('select'); commit(); changed(); return }
+      t = 'yard:fireplace'
+    }
     const [cx, cz] = viewCentre(); let e;
     if (t === 'deck') e = { id: nextId++, type: 'deck', h: 3, pts: [[cx - 6, cz - 5], [cx + 6, cz - 5], [cx + 6, cz + 5], [cx - 6, cz + 5]] };
     if (t === 'landing') e = { id: nextId++, type: 'landing', h: 1.5, x: cx, z: cz, w: LANDING_DEF, d: LANDING_DEF, rot: 0 };
@@ -2287,8 +2296,20 @@
       // Not on top of what is already drawn: a deck or porch goes beside it on the house, a
       // landing or patio out in the yard past it.
       const box = (o) => { const q = polyOf(o), xs = q.map(v => v[0]), zs = q.map(v => v[1]); return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]; };
-      // (a yard piece may sit on a patio or among other yard pieces: a fire pit on the pavers)
-      const onFloor = e.type === 'yard' && ['sofa', 'chair', 'coffee', 'dining', 'grill'].includes(e.kind);
+      // (a yard piece may sit on a patio or among other yard pieces: a fire pit on the pavers;
+      // furniture, a grill and an outdoor kitchen may sit on a deck or porch too)
+      const onFloor = e.type === 'yard' && ['sofa', 'chair', 'coffee', 'dining', 'grill', 'kitchen'].includes(e.kind);
+      // An outdoor kitchen added with a deck, porch or patio picked goes on it: along its outer edge, in the middle
+      const host = e.type === 'yard' && e.kind === 'kitchen' ? byId(sel) : null
+      if (host && (host.type === 'deck' || host.type === 'porch' || host.type === 'patio')) {
+        const q = polyOf(host), xs = q.map(v => v[0]), zs = q.map(v => v[1]), cxh = (Math.min(...xs) + Math.max(...xs)) / 2
+        const spanW = Math.max(...xs) - Math.min(...xs), spanD = Math.max(...zs) - Math.min(...zs)
+        if (spanW < e.w + 1 && spanD >= e.w + 1) e.rot = 90           // a narrow, deep deck: along its side instead
+        const along = e.rot ? e.d : e.w, across = e.rot ? e.w : e.d
+        e.x = snapV(e.rot ? Math.max(...xs) - along / 2 - 0.5 : cxh, 0.5)
+        e.z = snapV(e.rot ? (Math.min(...zs) + Math.max(...zs)) / 2 : Math.max(...zs) - across / 2 - 0.5, 0.5)
+        if (!inPoly(e.x, e.z, q)) { const [ccx, ccz] = centroid(q); e.x = snapV(ccx, 0.5); e.z = snapV(ccz, 0.5) }   // an odd shape: its middle
+      }
       const a = box(e), others = S.els.filter(o => !(e.type === 'yard' && (o.type === 'patio' || o.type === 'yard' || (onFloor && (o.type === 'deck' || o.type === 'porch'))))).map(box);
       if (others.some(b => a[0] < b[2] - 0.05 && b[0] < a[2] - 0.05 && a[1] < b[3] - 0.05 && b[1] < a[3] - 0.05)) {
         const right = Math.max(...others.map(b => b[2])), out = Math.max(...others.map(b => b[3]));
