@@ -48,7 +48,7 @@ function countOf(t, phrase) {
 // ── Which tool a clause is about ─────────────────────────────────────────────
 const ANCHORS = [
   ['underdeck',  /\b(under ?deck|under the deck|underneath the deck|dry ?deck|ceiling under)/],
-  ['conversion', /\b(convert|conversion|retrofit|enclose (the |an |my )?existing|existing (screen(ed)? )?porch)/],
+  ['conversion', /\b(convert|conversion|retrofit|porch remodel|remodel (the |an |my )?(existing )?porch|enclose (the |an |my )?existing|existing (screen(ed)? )?porch)/],
   ['porch',      /\b(sun ?room|screen(ed)? ?porch|screen ?eze|screened in|eze[ -]?breeze|3[ -]season|4[ -]season|porch|pavilion)\b/],
   ['hardscape',  /\b(patio|paver|pavers|flagstone|travertine|retaining wall|sitting wall|seat wall|fire ?pit|firepit|outdoor kitchen|french drain|downspout|planter|stone column|bench|granite|hardscape|concrete pad|slab)\b/],
   ['deck',       /\b(re-?deck|resurface|deck|decking)\b/],
@@ -204,6 +204,7 @@ function readConversion(t) {
   if (wallIn) out.wallHeight = num(wallIn[1]); else if (wallFt) out.wallHeight = Math.round(num(wallFt[1]) * 12)
   const doors = t.match(/(\d+)\s+doors?/); if (doors) out.doors = Number(doors[1]); else if (has(t, /\bno doors?\b/)) out.doors = 0
   out.sides = wallsOf(t)
+  out.kind = has(t, /sun ?room|4[ -]season/) ? 'sunroom' : has(t, /eze[ -]?breeze|3[ -]season|windows?/) ? 'ezebreeze' : has(t, /screen/) ? 'screen' : undefined
   return out
 }
 

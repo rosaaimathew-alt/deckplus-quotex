@@ -12,7 +12,10 @@
 //                they collect, notes
 //
 // Only jobs where Deck Plus does the paint are shown: a job is skipped when
-// its contract marks painting as the client's responsibility.
+// its contract marks painting as the client's responsibility, unless a PM
+// booked paint on it. A PM's paint booking (Subs tab: the Paint crew, a
+// painting sub, or a paint / stain service) puts the job in Ready to start,
+// like paint being next on the checklist (lib/paintRequests.js).
 //
 // Data (all on the job, so the office sees it too):
 //   jobData.stageDates.paint      paint date (same as the PM calendar)
@@ -43,6 +46,7 @@ import TimeClock from '../sub/TimeClock'
 import CrewHours from './CrewHours'
 import SubNotice from '../sub/SubNotice'
 import { isJob, isJobClosed } from '../lib/attention'
+import { paintBookingsOf, touchUpAsk } from '../lib/paintRequests'
 import { jobFinancials } from '../lib/finance'
 import {
   todayStr, addDays, dayLabel, mapsUrl, telUrl, smsUrl, describeJob,
@@ -62,16 +66,26 @@ function clientPaints(p) {
 function usePaintJobs() {
   const proposals = useStore(s => s.proposals)
   const subTasks = useStore(s => s.subTasks)
+  const subs = useStore(s => s.subcontractors)
   return useMemo(() => proposals
-    .filter(p => isJob(p) && !clientPaints(p))
-    .map(p => describeJob(p, null))
-    // Jobs with a paint step, and every closed job (most of the closed ones came
-    // over from Knowify with no checklist): warranty work can come up on any.
-    .filter(j => j.stages.some(s => s.key === 'paint') || isJobClosed(j.p))
+    .filter(isJob)
+    .map(p => ({ p, booked: paintBookingsOf(subTasks, subs, p.id) }))
+    .filter(({ p, booked }) => booked.length > 0 || !clientPaints(p))
+    .map(({ p, booked }) => ({ ...describeJob(p, null), booked }))
+    // Jobs with a paint step, jobs a PM booked paint on, and every closed job (most
+    // of the closed ones came over from Knowify with no checklist): warranty work can come up on any.
+    .filter(j => j.stages.some(s => s.key === 'paint') || j.booked.length > 0 || isJobClosed(j.p))
     .map(j => {
       const jd = j.p.jobData || {}
+      const painted = j.done.has('paint')
+      const ask = !painted ? j.booked[0] || null : null   // the PM's latest paint booking
       return {
         ...j,
+        // A PM booked paint: it's ready, on the date they booked unless the paint PM set one
+        ...(ask && j.paintIndex !== 0 ? { paintIndex: 0 } : {}),
+        paintDate: j.paintDate || ask?.startDate || null,
+        ask,
+        touchUpAsk: touchUpAsk(j.p, j.booked),
         painted: j.done.has('paint'),
         closed: isJobClosed(j.p),
         followUp: jd.paint?.followUp?.kind ? jd.paint.followUp : null,
@@ -81,7 +95,7 @@ function usePaintJobs() {
         painters: (subTasks || []).filter(t => t && t.paint && t.crewName && String(t.proposalId) === String(j.p.id)),
       }
     })
-    .sort((a, b) => (a.p.client || '').localeCompare(b.p.client || '')), [proposals, subTasks])
+    .sort((a, b) => (a.p.client || '').localeCompare(b.p.client || '')), [proposals, subTasks, subs])
 }
 
 // A painter on the job has started, or the PM ticked Painting on the checklist.
@@ -97,6 +111,8 @@ function paintStatus(j) {
   return j.paintIndex === 0 ? 'ready' : 'queue'
 }
 const shortDay = (iso) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '')
+// What the PM booked: "PM booked Paint/stain · Dec 2 · Mike"
+const bookedLine = (t) => ['PM booked ' + (t.title || 'paint'), t.startDate ? shortDay(`${t.startDate}T12:00:00`) : null, t.bookedBy || null].filter(Boolean).join(' · ')
 
 // Every painter put on the job has tapped Completed (and there is at least one).
 const paintersDone = (painters) => (painters || []).length > 0 && painters.every(t => statusKey(t) === 'done')
@@ -140,6 +156,7 @@ function PaintRow({ j, sub, tone, onUp, onDown }) {
         <p className="text-base font-semibold text-gray-900 truncate">{j.p.client || 'Unnamed job'}</p>
         {j.p.address && <p className="text-sm text-gray-500 truncate">{j.p.address}</p>}
         <p className="text-sm font-medium text-gray-800 truncate">{sub}</p>
+        {(j.ask || j.touchUpAsk) && <p className="text-sm text-[var(--brand-700)] truncate">{bookedLine(j.ask || j.touchUpAsk)}</p>}
         {(j.painters || []).length > 0 && (
           <p className="text-sm text-gray-600 truncate">{j.painters.map(t => `${t.crewName} · ${statusLabel(t)}`).join(', ')}</p>
         )}
@@ -182,12 +199,12 @@ const whenLine = (j) => [
 export function PaintQueue() {
   const all = usePaintJobs()
   // Back for touch-ups and warranty work: their own lists, next to Active
-  const touchups = all.filter(j => j.followUp?.kind === 'touchup' && !j.closed)
+  const touchups = all.filter(j => (j.followUp?.kind === 'touchup' && !j.closed) || (j.touchUpAsk && !j.followUp))
   const warranty = all.filter(j => j.followUp?.kind === 'warranty')
   const jobs = all.filter(j => !j.closed && !j.painted && !j.followUp)
   // Ongoing: a painter on the job has started. Ready to start: paint is the
   // next step. In queue: one to three steps before paint.
-  const followLine = (j) => [`Since ${shortDay(j.followUp.at)}`, j.touchUps.length ? `${j.touchUps.length} touch-up${j.touchUps.length === 1 ? '' : 's'} open` : null].filter(Boolean).join(' · ')
+  const followLine = (j) => !j.followUp ? 'Booked by the PM: tap to take it back for touch-ups' : [`Since ${shortDay(j.followUp.at)}`, j.touchUps.length ? `${j.touchUps.length} touch-up${j.touchUps.length === 1 ? '' : 's'} open` : null].filter(Boolean).join(' · ')
   const ongoing = inOrder(jobs.filter(started))
   const ready = inOrder(jobs.filter(j => !started(j) && j.paintIndex === 0))
   const queue = inOrder(jobs.filter(j => !started(j) && j.paintIndex > 0 && j.paintIndex <= 3)
@@ -377,6 +394,7 @@ export function PaintJob() {
   const updateJobData = useStore(s => s.updateJobData)
   const allProposals = useStore(s => s.proposals)
   const subTasks = useStore(s => s.subTasks)
+  const subs = useStore(s => s.subcontractors)
   const me = useStore(s => s.me)
   const [toast, showToast] = useUndo()
 
@@ -390,6 +408,8 @@ export function PaintJob() {
   const painted = (jd.completedStages || []).includes('paint')
   // The painters put on this job (PaintersOnJob below)
   const onJob = (subTasks || []).filter(t => t && t.paint && t.crewName && String(t.proposalId) === String(proposal.id))
+  // What the job's PM booked for paint (Subs tab)
+  const booked = paintBookingsOf(subTasks, subs, proposal.id)
   const setPaint = (changes) => updateJobData(proposal.id, { paint: { ...paint, ...changes } })
   const closed = (jd.completedStages || []).includes('closed')
   const followUp = paint.followUp?.kind ? paint.followUp : null
@@ -433,6 +453,20 @@ export function PaintJob() {
         <QuickAction href={proposal.phone ? smsUrl(proposal.phone) : null} icon={MessageSquare} label="Text" />
         <QuickAction href={proposal.address ? mapsUrl(proposal.address) : null} icon={Navigation} label="Directions" external />
       </div>
+
+      {/* What the PM booked for paint */}
+      {booked.length > 0 && (
+        <Card className="p-4 space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Booked by the PM</p>
+          {booked.map(t => (
+            <div key={t.id} className="text-base text-gray-900">
+              <p className="font-semibold">{[t.title || 'Paint', t.startDate ? shortDay(`${t.startDate}T12:00:00`) : null, t.endDate && t.endDate !== t.startDate ? `to ${shortDay(`${t.endDate}T12:00:00`)}` : null].filter(Boolean).join(' · ')}</p>
+              {t.bookedBy && <p className="text-sm text-gray-500">{t.bookedBy}{t.createdAt ? `, ${shortDay(t.createdAt)}` : ''}</p>}
+              {t.notes && <p className="text-sm text-gray-700 whitespace-pre-line">{t.notes}</p>}
+            </div>
+          ))}
+        </Card>
+      )}
 
       {/* Date, crew, done */}
       <Card className="p-4 space-y-3">

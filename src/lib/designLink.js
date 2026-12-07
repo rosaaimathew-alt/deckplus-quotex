@@ -28,9 +28,9 @@ export function designParts(lines = []) {
       continue
     }
     const st = l.builder?.state
-    // Eze-Breeze porch conversion (an existing open porch enclosed): front + sides from the quote.
+    // Porch remodel (an existing open porch enclosed: screen, Eze-Breeze or sunroom): front + sides from the quote.
     if (l.builder?.tool === 'porch' && st && n(st.width) > 0 && n(st.depth) > 0) {
-      porches.push({ name: l.name || '', type: 'ezebreeze', width: n(st.width), depth: n(st.depth), tie: 'wall', roof: 'shed', floor: 'patio',
+      porches.push({ name: l.name || '', type: ['screen', 'sunroom'].includes(st.kind) ? st.kind : 'ezebreeze', width: n(st.width), depth: n(st.depth), tie: 'wall', roof: 'shed', floor: 'patio',
         wallHeightIn: n(st.wallH) || 96, sides: st.sides || 'Front + 2 sides', conversion: true })
       continue
     }

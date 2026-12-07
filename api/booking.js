@@ -220,6 +220,27 @@ function blockedLead(lead) {
     || BLOCKED_NAMES.test(`${lead.first_name} ${lead.last_name} ${lead.notes}`)
 }
 
+// ── No appointments in Tega Cay, SC (owner's rule) ───────────────────────────
+// The city or street saying Tega Cay is enough. Tega Cay shares ZIP 29708 with
+// Fort Mill and many of its homes give "Fort Mill" as the city, so a 29708
+// address is also looked up in the Census map of city limits (when the Census
+// geocoder knows the address; it doesn't know every one, and if it can't
+// answer the booking goes ahead).
+const TEGA_CAY = /\btega\s*cay\b/i
+const TEGA_CAY_MESSAGE = "Sorry, we aren't taking appointments in Tega Cay."
+export async function inTegaCay(lead) {
+  if (TEGA_CAY.test(lead.city) || TEGA_CAY.test(lead.street)) return true
+  if (lead.state !== 'SC' || !lead.zip.startsWith('29708')) return false
+  try {
+    const q = new URLSearchParams({ address: `${lead.street}, ${lead.city}, SC ${lead.zip}`, benchmark: 'Public_AR_Current', vintage: 'Current_Current', layers: 'Incorporated Places', format: 'json' })
+    const r = await fetch(`https://geocoding.geo.census.gov/geocoder/geographies/onelineaddress?${q}`, { signal: AbortSignal.timeout(5000) })
+    if (!r.ok) return false
+    const d = await r.json()
+    const places = d?.result?.addressMatches?.[0]?.geographies?.['Incorporated Places'] || []
+    return places.some(p => TEGA_CAY.test(p?.NAME || ''))
+  } catch { return false }
+}
+
 async function book(req, res) {
   const body = req.body || {}
   if (body.website) return res.status(200).json({ ok: true })   // honeypot: bots fill every field
@@ -231,6 +252,10 @@ async function book(req, res) {
   if (blockedLead(lead)) {
     await refused(body, 'Blocked by the Reach United filter (their email domain or name).')
     return res.status(400).json({ error: "We couldn't book that time online. Please call us to schedule." })
+  }
+  if (await inTegaCay(lead)) {
+    await refused(body, 'Tega Cay address: no appointments are taken in Tega Cay, so nothing was booked.')
+    return res.status(400).json({ error: TEGA_CAY_MESSAGE, fields: { city: TEGA_CAY_MESSAGE } })
   }
   const name = `${lead.first_name} ${lead.last_name}`
   const { email, phone } = lead

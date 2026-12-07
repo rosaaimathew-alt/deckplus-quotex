@@ -113,7 +113,9 @@ export default function ProposalView() {
       // A revision belongs under its parent only if it's the same customer.
       const parent = parsed.parentId ? useStore.getState().proposals.find(p => p.id === parsed.parentId) : null
       if (parsed.fromBuilder && parent && !sameClient(parent.client, parsed.client)) parsed.parentId = null
-      if (parsed.fromBuilder && existing && (existing.status || 'Draft') === 'Draft') {
+      // Previewing saves the quote: a Draft (or a proposal opened with Edit, whatever
+      // its status) is updated in place; its status stays as it is.
+      if (parsed.fromBuilder && existing && ((existing.status || 'Draft') === 'Draft' || parsed.editInPlace)) {
         saveProposal({
           id: existing.id,
           client: parsed.client, email: parsed.email, phone: parsed.phone, address: parsed.address,
@@ -124,7 +126,7 @@ export default function ProposalView() {
           margin: parsed.margin, projectTypes: parsed.projectTypes || [], projectSummary: parsed.projectSummary || '',
         })
         proposalIdRef.current = existing.id
-      } else if (!parsed.proposalId || (parsed.fromBuilder && !existing) || (parsed.fromBuilder && existing && existing.status !== 'Draft')) {
+      } else if (!parsed.proposalId || (parsed.fromBuilder && !existing) || (parsed.fromBuilder && existing && existing.status !== 'Draft' && !parsed.editInPlace)) {
         const id = saveProposal({
           client: parsed.client,
           email: parsed.email,

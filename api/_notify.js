@@ -36,11 +36,12 @@ import { verifyToken, asUser, staffMembership } from './_auth.js'
 import { sendMail } from './_mailer.js'
 import { sendSms, smsConfigured } from './_sms.js'
 import { pushToEmails, alertEmailsOff } from './_push.js'
+import { db } from './_round-robin.js'
 import { getKV } from './_kv.js'
 
 const TEAL = '#1d758b'
 const ORANGE = '#ea7a24'
-export const KINDS = ['booked', 'changed', 'inspection', 'inspection_result', 'assigned', 'done', 'invoice_submitted', 'invoice_decision', 'message', 'todo_assigned', 'photos', 'job_inspection', 'job_ready']
+export const KINDS = ['booked', 'changed', 'inspection', 'inspection_result', 'assigned', 'done', 'invoice_submitted', 'invoice_decision', 'message', 'todo_assigned', 'photos', 'job_inspection', 'job_ready', 'paint_booked', 'paint_ready']
 const CHAT_QUIET_SECONDS = 300   // a back-and-forth emails each side at most once every five minutes per job
 const QUIET_SECONDS = 60   // the same alert about the same booking is not repeated inside a minute
 const PHOTO_QUIET_SECONDS = 600   // new photos on a booking: one alert per 10 minutes, however many batches
@@ -237,6 +238,32 @@ export function messageFor(info) {
         path: `/field/job/${encodeURIComponent(j.id || '')}`, cta: 'Open the job',
       }
     }
+    // A PM booked paint on a job (Subs tab): the paint PM takes it from here
+    case 'paint_booked': {
+      const j = info.job || {}
+      const client = tidy(j.client, 60) || 'a job'
+      const what = tidy(t.title, 60) || 'paint'
+      const notes = tidy(t.notes, 300)
+      return {
+        subject: `Paint booked: ${client}`,
+        en: `${by} booked ${what} at ${[tidy(j.client), tidy(j.address)].filter(Boolean).join(', ') || 'a job'}. ${whenText(t)}${notes ? ` Notes: ${notes}` : ''}`.replace(/\s+/g, ' ').trim(),
+        es: null,
+        sms: `Deck Plus: ${by} booked ${tidy(what, 40)}, ${client}. ${whenText(t)}`.trim(),
+        path: `/field/job/${encodeURIComponent(j.id || '')}`, cta: 'Open the job',
+      }
+    }
+    // The PM's checklist made paint the job's next step
+    case 'paint_ready': {
+      const j = info.job || {}
+      const client = tidy(j.client, 60) || 'A job'
+      return {
+        subject: `Ready for paint: ${client}`,
+        en: `${by} updated the checklist for ${[tidy(j.client), tidy(j.address)].filter(Boolean).join(', ') || 'a job'}: paint is next. Set the paint date and crew.`,
+        es: null,
+        sms: `Deck Plus: ${client} is ready for paint.`,
+        path: `/field/job/${encodeURIComponent(j.id || '')}`, cta: 'Open the job',
+      }
+    }
     // A task one person in the office gave another (To-do › Shared)
     case 'todo_assigned': {
       const what = tidy(info.todo?.text, 400)
@@ -343,7 +370,9 @@ export async function sendNotification(req, res, body) {
   if (!KINDS.includes(kind) || !id) return res.status(400).json({ error: 'Unknown alert.' })
 
   // Who is told, and about what: the database decides, as the signed-in person.
-  const { data: info, error } = kind === 'job_inspection' || kind === 'job_ready'
+  const { data: info, error } = PAINT_KINDS.includes(kind)
+    ? await paintTargets(token, user, kind, id).then(data => ({ data, error: null }), err => ({ data: null, error: err }))
+    : kind === 'job_inspection' || kind === 'job_ready'
     ? await asUser(token).rpc('job_inspection_targets', { p_id: id })
     : await asUser(token).rpc('notify_targets', { p_kind: kind, p_id: id })
   if (error) return res.status(500).json({ sent: false, error: 'Could not look up who to tell.' })
@@ -376,6 +405,12 @@ export async function deliverAlert({ kind, id, info, host, orgIdOf = async () =>
     const kv = await getKV(), key = `notify:jobready:${id}`
     if (await kv.get(key)) return { status: 200, body: { sent: false, reason: 'Already told.' } }
     await kv.set(key, { at: Date.now() }, { ex: 365 * 86400 })
+  } catch { /* storage hiccup: better a repeat than no alert */ }
+  // Ready for paint: once a week per job at most (a box unticked and ticked again doesn't repeat it)
+  if (kind === 'paint_ready') try {
+    const kv = await getKV(), key = `notify:paintready:${id}`
+    if (await kv.get(key)) return { status: 200, body: { sent: false, reason: 'Already told.' } }
+    await kv.set(key, { at: Date.now() }, { ex: 7 * 86400 })
   } catch { /* storage hiccup: better a repeat than no alert */ }
   if (kind !== 'job_inspection' && kind !== 'job_ready') try {
     const kv = await getKV()
@@ -425,6 +460,41 @@ export async function deliverAlert({ kind, id, info, host, orgIdOf = async () =>
   }
   if (errors.length) console.error('notify:', kind, id, errors.join(' | '))
   return { status: 200, body: { sent: emailed + texted + pushed > 0, emailed, texted, pushed, ...(errors.length && !emailed ? { error: errors[0] } : {}) } }
+}
+
+// ── The paint PM hears when a job reaches paint ─────────────────────────────
+// paint_booked (id: the booking) and paint_ready (id: the job), sent by staff
+// (src/lib/paintRequests.js). The booking and the job are read as the person
+// sending, so they must be able to see them; the paint PMs are the company's
+// members with the paint role (never the sender).
+export const PAINT_KINDS = ['paint_booked', 'paint_ready']
+export async function paintTargets(token, user, kind, id, { sb = asUser(token), admin = db, membership = () => staffMembership(token, user) } = {}) {
+  const mem = await membership()
+  if (!mem?.org_id || !['pm', 'office', 'admin', 'rep', 'paint'].includes(mem.role)) return null
+  let task = null, jobId = id
+  if (kind === 'paint_booked') {
+    const { data: t } = await sb.from('sub_tasks').select('id, data').eq('id', id).is('deleted_at', null).maybeSingle()
+    if (!t) return null
+    const d = t.data || {}
+    task = { id: t.id, proposalId: txt(d.proposalId), title: txt(d.title), notes: txt(d.notes), startDate: txt(d.startDate), endDate: txt(d.endDate), client: txt(d.client), address: txt(d.address) }
+    jobId = d.proposalId
+  }
+  if (jobId == null) return null
+  const { data: job } = await sb.from('proposals').select('id, data').eq('id', String(jobId)).is('deleted_at', null).maybeSingle()
+  if (!job) return null
+  const members = admin().from('org_members').select('user_id, display_name, email, phone').eq('org_id', mem.org_id)
+  const [{ data: painters }, { data: me }] = await Promise.all([
+    members.eq('role', 'paint'),
+    admin().from('org_members').select('user_id, display_name, email, phone').eq('org_id', mem.org_id).eq('user_id', user.sub).maybeSingle(),
+  ])
+  const recipients = (painters || []).filter(p => p?.email && p.user_id !== user.sub).map(p => ({ name: p.display_name, email: p.email, phone: p.phone }))
+  const sender = me ? { id: me.user_id, name: me.display_name, email: me.email, phone: me.phone } : {}
+  return {
+    kind, by: { id: me?.user_id, name: me?.display_name, email: me?.email }, sender, senderIsStaff: true,
+    job: { id: job.id, client: txt(job.data?.client), address: txt(job.data?.address) },
+    ...(task ? { task } : {}),
+    recipients,
+  }
 }
 
 // ── The same alerts from the server's county check ───────────────────────────

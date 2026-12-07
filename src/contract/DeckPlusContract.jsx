@@ -58,7 +58,7 @@ function Inline({ text, ctx }) {
 }
 
 // Builds the placeholder renderer from the hooks the host page supplies.
-function makeCtx({ values, checks, editable, onValue, onCheck, renderSig, renderSigDate, renderInit }) {
+function makeCtx({ values, checks, editable, onValue, onCheck, renderSig, renderSigDate, renderInit, answerChecks, onAnswer }) {
   const blank = (name, opts = {}) => {
     const val = values?.[name] ?? ''
     if (editable && onValue) {
@@ -69,6 +69,12 @@ function makeCtx({ values, checks, editable, onValue, onCheck, renderSig, render
   }
   const check = (id) => {
     const on = !!checks?.[id]
+    // A box the signer answers while signing (the Septic YES / NO on the Processing Form)
+    if (onAnswer && answerChecks?.includes(id)) {
+      const open = !answerChecks.some(a => checks?.[a])
+      return <span id={`answer-${id}`} className={`dp-box${on ? ' on' : ''} clickable dp-answer${open ? ' open' : ''}`} role="checkbox" aria-checked={on} aria-label={id}
+        tabIndex={0} onClick={() => onAnswer(id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAnswer(id) } }}>{on ? '✗' : ''}</span>
+    }
     const cls = `dp-box${on ? ' on' : ''}${editable && onCheck ? ' clickable' : ''}`
     return <span className={cls} role={editable && onCheck ? 'checkbox' : undefined} aria-checked={on} aria-label={id}
       onClick={editable && onCheck ? () => onCheck(id, !on) : undefined}>{on ? '✗' : ''}</span>
@@ -485,12 +491,12 @@ function DrawingPage({ values, drawing, ctx }) {
 export default function DeckPlusContract({
   values = {}, checks = {}, packet = [],
   scopeLines = [], projectSummary = '', total = 0, payments = [],
-  editable = false, onValue, onCheck, renderSig, renderSigDate, renderInit,
+  editable = false, onValue, onCheck, renderSig, renderSigDate, renderInit, answerChecks, onAnswer,
   scopeSlot = null, renderBold, includeScope = true, showPaymentPct = false,
   formsOnly = false, sheets = null, drawing = [],
   innerRef, className = '', style,
 }) {
-  const ctx = makeCtx({ values, checks, editable, onValue, onCheck, renderSig, renderSigDate, renderInit })
+  const ctx = makeCtx({ values, checks, editable, onValue, onCheck, renderSig, renderSigDate, renderInit, answerChecks, onAnswer })
   const drawingPage = packet.includes(DRAWING_KEY) && drawing?.length > 0
     ? <><PageBreak /><DrawingPage values={values} drawing={drawing} ctx={ctx} /></>
     : null
