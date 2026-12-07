@@ -1,5 +1,6 @@
 import DeckPlusContract from '../contract/DeckPlusContract'
 import { fmtShortDate, ROLE_LABELS, effectivePacket } from '../contract/contractFields'
+import { septicChecks } from '../contract/septic'
 
 // ── A signed (or partly signed) Deck Plus contract, as printed ───────────────
 // The packet exactly as it was sent, with every party's signatures and initials
@@ -19,7 +20,7 @@ export default function SignedContractDoc({ record, formsOnly = false }) {
   return (
     <DeckPlusContract
       className="bg-white shadow-lg rounded-sm overflow-hidden"
-      values={dp.values} checks={dp.checks} packet={effectivePacket(dp)}
+      values={dp.values} checks={{ ...dp.checks, ...septicChecks(signatures?.client?.answers) }} packet={effectivePacket(dp)}
       scopeLines={d?.scopeLines || []} projectSummary={d?.projectSummary || ''} total={Number(d?.total) || 0} payments={d?.payments || []}
       renderSig={renderSig} renderSigDate={renderSigDate} renderInit={renderInit}
       formsOnly={formsOnly} drawing={dp.drawing}

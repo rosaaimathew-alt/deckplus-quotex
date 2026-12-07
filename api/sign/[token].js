@@ -634,7 +634,14 @@ export default async function handler(req, res) {
       const signatures = record.signatures || {}
       if (signatures[link.role]) return res.status(409).json({ error: `Already signed as ${link.role}` })
 
-      const built = await buildSignature(kv, req, { token, recordType: 'contract', recordId, role: link.role, doc: record.contractData, storedDocHash: record.docHash, emailOnFile })
+      // The homeowner answers Septic YES / NO on the Processing Form when they sign.
+      let answers = null
+      if (link.role === 'client' && record.contractData?.dp) {
+        const septic = body.answers?.septic
+        if (septic !== 'yes' && septic !== 'no') return res.status(400).json({ error: 'Mark Septic YES or NO on the Processing Form before signing.' })
+        answers = { septic }
+      }
+      const built = await buildSignature(kv, req, { token, recordType: 'contract', recordId, role: link.role, doc: record.contractData, storedDocHash: record.docHash, emailOnFile, answers })
       if (built.error) return res.status(built.status).json({ error: built.error })
       signatures[link.role] = built.entry
 

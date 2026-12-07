@@ -221,7 +221,9 @@ function escapeHtml(s) {
 // ── The signing gate ─────────────────────────────────────────────────────────
 // Checks every guardrail for a signature POST and, if they all pass, returns the
 // sealed signature entry to store. Returns { error, status } otherwise.
-export async function buildSignature(kv, req, { token, recordType, recordId, role, doc, storedDocHash, emailOnFile }) {
+// `answers`: what the signer filled in on the document (e.g. the Septic YES / NO
+// box), sealed with their signature.
+export async function buildSignature(kv, req, { token, recordType, recordId, role, doc, storedDocHash, emailOnFile, answers = null }) {
   const b = req.body || {}
   const ctx = requestContext(req, b.device)
   const logBase = { recordType, recordId, role }
@@ -278,6 +280,7 @@ export async function buildSignature(kv, req, { token, recordType, recordId, rol
       ? { method: 'email code', email: otp.email, emailMatchesFile: !!otp.emailMatchesFile, verifiedAt: otp.verifiedAt }
       : { method: 'none', reason: needOtp ? 'required' : 'email sending not configured' },
     emailOnFile: emailOnFile || null,
+    ...(answers ? { answers } : {}),
   }
   const sealed = seal(evidence)
   const signedEv = await logEvent(ctx, { ...logBase, event: 'signed', signerName: printedName, signerEmail: verified ? otp.email : null, docHash: currentHash,
@@ -295,6 +298,7 @@ export async function buildSignature(kv, req, { token, recordType, recordId, rol
       esignConsent: true,
       esignConsentAt: signedAt,
       agreementAgreedAt: b.agreementAgreedAt || null,
+      ...(answers ? { answers } : {}),
       evidence,
       seal: sealed,
       eventHash: signedEv?.event_hash || null,

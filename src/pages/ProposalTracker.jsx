@@ -1453,7 +1453,6 @@ export default function ProposalTracker({ view, initialStatus, initialQuery = ''
       lines,
       projectTypes: proposal.projectTypes || [],
       projectSummary: proposal.projectSummary || '',
-      septic: proposal.septic || '',
       isAlaCarte: false,
       // Signals ContractView to rebuild the scope/pricing from THESE lines even
       // if a stale contract draft exists — so a re-selection of items is honored.
@@ -1501,7 +1500,6 @@ export default function ProposalTracker({ view, initialStatus, initialQuery = ''
       pkgSetup: proposal.pkgSetup || null,
       projectTypes: proposal.projectTypes || [],
       projectSummary: proposal.projectSummary || '',
-      septic: proposal.septic || '',
     }))
     navigate('/quote')
   }
@@ -1514,7 +1512,6 @@ export default function ProposalTracker({ view, initialStatus, initialQuery = ''
       showBreakdown: proposal.showBreakdown, isAlaCarte: !!proposal.isAlaCarte, priceRange: proposal.priceRange || null,
       upgrades: proposal.upgrades || [], pkgSetup: proposal.pkgSetup || null,
       projectTypes: proposal.projectTypes || [], projectSummary: proposal.projectSummary || '',
-      septic: proposal.septic || '',
       editId: proposal.id,
     }))
     navigate('/quote')

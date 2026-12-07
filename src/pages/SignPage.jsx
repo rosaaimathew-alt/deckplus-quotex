@@ -13,6 +13,7 @@ import SignedClosed from '../components/SignedClosed'
 import { downloadContractPdf, signedContractFileName } from '../lib/contractPdf'
 import { requiredSignFields, effectivePacket, ROLE_LABELS, fmtShortDate } from '../contract/contractFields'
 import { changeOrderIntro } from '../contract/deckPlusAgreement'
+import { SEPTIC_IDS, septicChecks } from '../contract/septic'
 
 // ── Signing page ─────────────────────────────────────────────────────────────
 // Each party opens their own link (/sign/<token>) and signs or initials only
@@ -43,6 +44,7 @@ export default function SignPage() {
   const [coSig, setCoSig]         = useState(null)          // change-order signature (legacy CO links)
   const [done, setDone]           = useState(false)
   const [pdfBusy, setPdfBusy]     = useState(false)
+  const [septic, setSeptic]       = useState('')            // the homeowner's Septic YES / NO (Processing Form)
   const signedDocRef = useRef(null)
 
   useEffect(() => {
@@ -68,7 +70,7 @@ export default function SignPage() {
   // Jump to the next place this signer still has to sign or initial: the first
   // one below what's on screen, else the first one in the packet.
   const goNextField = useCallback(() => {
-    const btns = Array.from(document.querySelectorAll('.dp-signing .dp-sign-btn'))
+    const btns = Array.from(document.querySelectorAll('.dp-signing .dp-sign-btn, .dp-signing .dp-answer.open'))
     if (!btns.length) return
     const below = btns.find(b => b.getBoundingClientRect().top > 140)
     const el = below || btns[0]
@@ -98,10 +100,11 @@ export default function SignPage() {
   // `evidence` comes from EsignAdopt: consent, Adopt and Sign, device, doc hash.
   const handleSubmit = async (evidence) => {
     if (!masterSig) { alert('Please create your signature first'); return }
-    if (requiredFields.length > 0 && !isComplete) {
+    if (requiredFields.length > 0 && !fieldsDone) {
       alert(`Please sign all required fields (${requiredFields.length - signedCount} remaining)`)
       return
     }
+    if (askSeptic && !septic) { alert('Mark Septic YES or NO on the Processing Form.'); return }
     setSubmitting(true)
     try {
       // Build fieldSignatures map
@@ -110,7 +113,7 @@ export default function SignPage() {
       const res = await fetch(`/api/sign/${token}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...evidence, fieldSignatures, signatureDataUrl: masterSig }),
+        body: JSON.stringify({ ...evidence, fieldSignatures, signatureDataUrl: masterSig, ...(askSeptic ? { answers: { septic } } : {}) }),
       })
       const result = await res.json()
       if (!res.ok) throw new Error(result.error)
@@ -367,7 +370,14 @@ export default function SignPage() {
   const packet = effectivePacket(dp)   // contracts sent before 2026-10 always include the release
   const requiredFields = requiredSignFields(role, packet)
   const signedCount = requiredFields.filter(f => appliedFields.has(f)).length
-  const isComplete  = requiredFields.length === 0 || signedCount === requiredFields.length
+  // The homeowner marks Septic YES / NO on the Processing Form; the office's ticks don't count.
+  const askSeptic   = role === 'client'
+  const septicDone  = !askSeptic || !!septic
+  const shownChecks = askSeptic
+    ? { ...dp.checks, septicYes: septic === 'yes', septicNo: septic === 'no' }
+    : { ...dp.checks, ...septicChecks(existingSigs?.client?.answers) }
+  const fieldsDone  = requiredFields.length === 0 || signedCount === requiredFields.length
+  const isComplete  = fieldsDone && septicDone
   const progress    = requiredFields.length > 0 ? Math.round((signedCount / requiredFields.length) * 100) : 100
 
   // A signature / initials slot inside the packet. Mine: tap to apply the
@@ -440,9 +450,10 @@ export default function SignPage() {
       <div className="max-w-4xl mx-auto my-4 px-2 sm:px-4 dp-signing">
         <DeckPlusContract
           className="bg-white shadow-lg rounded-sm overflow-hidden"
-          values={dp.values} checks={dp.checks} packet={packet}
+          values={dp.values} checks={shownChecks} packet={packet}
           scopeLines={scopeLines} projectSummary={d?.projectSummary || ''} total={total} payments={payments}
           renderSig={renderSig} renderSigDate={renderSigDate} renderInit={renderInit} drawing={dp.drawing}
+          answerChecks={askSeptic ? SEPTIC_IDS : undefined} onAnswer={askSeptic ? (id => setSeptic(id === 'septicYes' ? 'yes' : 'no')) : undefined}
         />
       </div>
 
@@ -465,8 +476,10 @@ export default function SignPage() {
               </p>
               <div className="flex items-center gap-3">
                 <div className="flex-1">
-                  {!isComplete
+                  {!fieldsDone
                     ? <p className="text-xs text-amber-700 font-medium">{requiredFields.length - signedCount} field{requiredFields.length - signedCount !== 1 ? 's' : ''} left<span className="hidden sm:inline"> — tap Next field, or tap each blue field to sign or initial</span></p>
+                    : !septicDone
+                    ? <p className="text-xs text-amber-700 font-medium">Mark Septic YES or NO on the Processing Form</p>
                     : <p className="text-xs text-emerald-600 font-semibold">All fields signed — ready to submit</p>}
                   <div className="flex items-center gap-2 mt-1">
                     <img src={masterSig} alt="sig" className="h-6 object-contain" />
@@ -506,7 +519,7 @@ export default function SignPage() {
             <EsignAdopt
               api={`/api/sign/${token}`} esign={esign} docHash={docHash} agreementAgreedAt={agreedAt}
               printedName={printedName} onNameChange={setPrintedName}
-              ready={isComplete} notReadyText="Sign every required field first."
+              ready={isComplete} notReadyText={fieldsDone ? 'Mark Septic YES or NO on the Processing Form first.' : 'Sign every required field first.'}
               submitting={submitting} onSign={handleSubmit}
             />
           </div>

@@ -124,7 +124,6 @@ export default function ProposalView() {
           lines: parsed.lines, isAlaCarte: parsed.isAlaCarte || false, showBreakdown: parsed.showBreakdown, priceRange: parsed.priceRange || null, upgrades: parsed.upgrades || [],
           packages: parsed.packages || [], pkgSetup: parsed.pkgSetup || null,
           margin: parsed.margin, projectTypes: parsed.projectTypes || [], projectSummary: parsed.projectSummary || '',
-          ...(parsed.septic ? { septic: parsed.septic } : {}),
         })
         proposalIdRef.current = existing.id
       } else if (!parsed.proposalId || (parsed.fromBuilder && !existing) || (parsed.fromBuilder && existing && existing.status !== 'Draft' && !parsed.editInPlace)) {
@@ -146,7 +145,6 @@ export default function ProposalView() {
           projectSummary: parsed.projectSummary || '',
           status: 'Draft',
           parentId: parsed.parentId || null,
-          ...(parsed.septic ? { septic: parsed.septic } : {}),
         })
         proposalIdRef.current = id
         // Persist id back into sessionStorage so repeated views don't duplicate

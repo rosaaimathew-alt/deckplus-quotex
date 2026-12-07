@@ -71,9 +71,6 @@ export default function BuildQuote() {
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
   const [expiration, setExpiration] = useState('')
-  // Is there a septic tank? 'yes' | 'no' — required before the proposal can be previewed
-  // (it ticks the Septic YES / NO box on the contract)
-  const [septic, setSeptic] = useState('')
   const [margin, setMargin] = useState(MARGIN_DEFAULT)
   const [showMargin, setShowMargin] = useState(false)
 
@@ -173,7 +170,6 @@ export default function BuildQuote() {
         setPkgSetup(d.pkgSetup || { show: true, picks: {} })
         if (d.projectTypes) setProjectTypes(d.projectTypes)
         if (d.projectSummary) setProjectSummary(d.projectSummary)
-        setSeptic(d.septic || '')
         setRevisingParentId(d.parentId || null)
         setRevisingClient(d.client || '')
         if (d.editId) {   // Edit: this quote IS that proposal
@@ -210,7 +206,6 @@ export default function BuildQuote() {
       setDraftProposalId(d.draftProposalId || null)
       setDraftClient(d.draftClient ?? d.client ?? '')
       setEditingId(d.editingId || null)
-      setSeptic(d.septic || '')
       setDrawLink(cur => cur || d.drawLink || null)
       if (d.client || (d.lines || []).length) setRestoredFrom(d.client || 'your last quote')
     } catch {}
@@ -222,7 +217,7 @@ export default function BuildQuote() {
     setClient(''); setEmail(''); setPhone(''); setAddress(''); setExpiration('')
     setLines([]); setMargin(MARGIN_DEFAULT); setIsAlaCarte(false); setShowBreakdown(false); setPriceRange(null); setUpgrades([]); setPkgSetup({ show: true, picks: {} })
     setProjectTypes([]); setProjectSummary(''); setRevisingParentId(null)
-    setDraftProposalId(null); setDraftClient(''); setRevisingClient(''); setRestoredFrom(null); setEditingId(null); setSeptic('')
+    setDraftProposalId(null); setDraftClient(''); setRevisingClient(''); setRestoredFrom(null); setEditingId(null)
     setFeeDismissed([]); setFeeEdits({}); setFeeOverrides({}); setDiscount(null); setProjectJic(JIC_DEFAULT); setDrawLink(null)
   }
 
@@ -233,9 +228,9 @@ export default function BuildQuote() {
     localStorage.setItem(DRAFT_KEY, JSON.stringify({
       client, email, phone, address, expiration, margin, lines,
       isAlaCarte, showBreakdown, priceRange, upgrades, projectTypes, projectSummary, revisingParentId, draftProposalId, draftClient, revisingClient,
-      feeDismissed, feeEdits, feeOverrides, discount, projectJic, drawLink, pkgSetup, editingId, septic,
+      feeDismissed, feeEdits, feeOverrides, discount, projectJic, drawLink, pkgSetup, editingId,
     }))
-  }, [pkgSetup, client, email, phone, address, expiration, margin, lines, isAlaCarte, showBreakdown, priceRange, upgrades, projectTypes, projectSummary, revisingParentId, draftProposalId, draftClient, revisingClient, feeDismissed, feeEdits, feeOverrides, discount, projectJic, drawLink, editingId, septic])
+  }, [pkgSetup, client, email, phone, address, expiration, margin, lines, isAlaCarte, showBreakdown, priceRange, upgrades, projectTypes, projectSummary, revisingParentId, draftProposalId, draftClient, revisingClient, feeDismissed, feeEdits, feeOverrides, discount, projectJic, drawLink, editingId])
 
   // Permit fees for this address + work, as quote lines (derived, never stored twice)
   const feePlan = useMemo(() => requiredFees({ address, lines, projectTypes, catalog: catalogRaw, overrides: feeOverrides }),
@@ -511,7 +506,6 @@ export default function BuildQuote() {
       ...(revisingParentId && sameClient(revisingClient, client) ? { parentId: revisingParentId } : {}),
       ...(draftProposalId && sameClient(draftClient, client) ? { proposalId: draftProposalId } : {}),
       ...(editingId && editingId === draftProposalId && sameClient(draftClient, client) ? { editInPlace: true } : {}),
-      septic,
       fromBuilder: true,
     }))
     navigate('/proposal')
@@ -688,8 +682,7 @@ export default function BuildQuote() {
             )}
             <button id="bq-send"
               onClick={goToProposal}
-              disabled={!lines.length || !septic}
-              title={!septic ? 'Answer "Septic tank?" in Customer Info first' : undefined}
+              disabled={!lines.length}
               className="basis-full sm:basis-auto min-h-[48px] sm:min-h-0 px-4 py-2 bg-[var(--brand-600)] text-white rounded-lg text-base sm:text-sm font-medium hover:bg-[var(--brand-700)] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Preview Proposal →
@@ -720,15 +713,6 @@ export default function BuildQuote() {
             <div className="col-span-2 sm:col-span-1">
               <label className="text-xs font-medium text-gray-500 block mb-1">Quote Expiration Date</label>
               <input type="date" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" value={expiration} onChange={e => setExpiration(e.target.value)} />
-            </div>
-            <div className="col-span-2 sm:col-span-1">
-              <label className="text-xs font-medium text-gray-500 block mb-1">Septic tank? <span className="text-red-600">*</span></label>
-              <div className="flex gap-1.5" role="group" aria-label="Septic tank">
-                {[['yes', 'Yes'], ['no', 'No']].map(([v, t]) => (
-                  <button key={v} type="button" aria-pressed={septic === v} onClick={() => setSeptic(v)}
-                    className={`flex-1 h-[38px] rounded-lg text-sm font-medium border ${septic === v ? 'bg-[var(--brand-600)] text-white border-[var(--brand-600)]' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>{t}</button>
-                ))}
-              </div>
             </div>
             <div className="col-span-2">
               <label className="text-xs font-medium text-gray-500 block mb-1">Project Type</label>
