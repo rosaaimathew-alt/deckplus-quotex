@@ -223,6 +223,38 @@ export function squareUp(pts) {
   return tidy.map(([x, y]) => [x * c - y * s, x * s + y * c])
 }
 
+// The outline as a builder draws it: every side along the house's own directions (along, across,
+// or 45° for a bay) when within 20° of one, and zig-zags under 2 ft (the roof's edge measured, not a
+// wall) taken out. Real jogs of 2 ft and more stay. `axisDeg`: the house's direction on the plan
+// (counter-clockwise from east), from the way its roof planes face.
+export function builderOutline(pts, axisDeg) {
+  if (pts.length < 4) return pts
+  const c = Math.cos(axisDeg * Math.PI / 180), s = Math.sin(axisDeg * Math.PI / 180)
+  const rot = ([x, y]) => [x * c + y * s, -x * s + y * c], back = ([u, v]) => [u * c - v * s, u * s + v * c]
+  const tidy = (Q, eps = 0.15) => { let p = Q; for (let k = 0; k < 4 && p.length > 3; k++) { const n = p.length; p = p.filter((q, i) => { const a = p[(i + n - 1) % n], b = p[(i + 1) % n]
+    if (Math.hypot(b[0] - q[0], b[1] - q[1]) < eps) return false
+    const cr = (q[0] - a[0]) * (b[1] - q[1]) - (q[1] - a[1]) * (b[0] - q[0]); return Math.abs(cr) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1) > eps }) } return p }
+  const snap = (Q) => { const n = Q.length
+    const dirOf = (a, b) => { const ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI, m = ((ang % 45) + 45) % 45; return m < 20 || m > 25 ? Math.round(ang / 45) * 45 : null }
+    const lines = Q.map((a, i) => { const b = Q[(i + 1) % n], d = dirOf(a, b), t = d == null ? Math.atan2(b[1] - a[1], b[0] - a[0]) : d * Math.PI / 180
+      return { p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], u: [Math.cos(t), Math.sin(t)] } })
+    return Q.map((q, i) => { const L1 = lines[(i + n - 1) % n], L2 = lines[i], den = L1.u[0] * L2.u[1] - L1.u[1] * L2.u[0]
+      if (Math.abs(den) < 1e-6) return q
+      const t = ((L2.p[0] - L1.p[0]) * L2.u[1] - (L2.p[1] - L1.p[1]) * L2.u[0]) / den, x = [L1.p[0] + L1.u[0] * t, L1.p[1] + L1.u[1] * t]
+      return Math.hypot(x[0] - q[0], x[1] - q[1]) < 3 ? x : q }) }
+  const unzig = (Q) => { for (let pass = 0; pass < 8; pass++) { const n = Q.length; let changed = false
+    for (let i = 0; i < n && n > 4; i++) { const a = Q[i], b = Q[(i + 1) % n]; if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= 2) continue
+      const p0 = Q[(i + n - 1) % n], p3 = Q[(i + 2) % n], d1 = [a[0] - p0[0], a[1] - p0[1]], d2 = [p3[0] - b[0], p3[1] - b[1]], den = d1[0] * d2[1] - d1[1] * d2[0]
+      if (Math.abs(den) < 1e-6) { Q = Q.filter((_, k) => k !== i && k !== (i + 1) % n); changed = true; break }
+      const t = ((b[0] - p0[0]) * d2[1] - (b[1] - p0[1]) * d2[0]) / den, x = [p0[0] + d1[0] * t, p0[1] + d1[1] * t]
+      if (Math.hypot(x[0] - a[0], x[1] - a[1]) > 3) continue
+      Q = Q.map((q, k) => (k === i ? x : q)).filter((_, k) => k !== (i + 1) % n); changed = true; break }
+    if (!changed) break } return Q }
+  let P = pts.map(rot)
+  P = tidy(snap(tidy(P))); P = tidy(unzig(P)); P = tidy(snap(P))
+  return P.map(back)
+}
+
 // The house at (lon, lat) → { outline, segments, eaveFt, ridgeFt, groundSidesFt, quality, date, sqft } or null;
 // when null, note.why says why (shown to the rep and written to the server log). note.raw is
 // what Google sent (to save; pass it back as raw to build the house again without asking Google).
@@ -306,7 +338,12 @@ function buildHouse(raw0, toFeet, note) {
   const ring = outerRing(mask.w, mask.h, piece.inside)
   const cornerLonLat = ([c, r]) => mask.lonLat(c - 0.5, r - 0.5)
   let outline = simplify(ring.map(p => toFeet(cornerLonLat(p))), 0.25 * FT)
-  outline = squareUp(outline).map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10])
+  // squared to the way the roof planes face (each plane's eave runs square to where it faces)
+  const planes = ins.segs.filter(sg => Number(sg.pitchDegrees) > 15)
+  let sx = 0, sy = 0
+  planes.forEach(sg => { const t = (90 - Number(sg.azimuthDegrees)) * Math.PI / 180 * 4, w = sg.groundAreaMeters2 || sg.areaMeters2 || 1; sx += w * Math.cos(t); sy += w * Math.sin(t) })
+  outline = (planes.length ? builderOutline(outline, Math.atan2(sy, sx) / 4 * 180 / Math.PI) : squareUp(outline))
+    .map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10])
   if (outline.length < 3) { note.why = 'the roof outline could not be traced'; return null }
 
   // heights from the surface model: the ground 1.5–5 m out from the roof (not roof, lowest
