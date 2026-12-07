@@ -197,6 +197,19 @@ function tellPmIfReady(get, proposalId, before) {
     if (becameReady(before, findJob(get, proposalId))) notify('job_ready', proposalId, 3000)
   }).catch(() => {})
 }
+// The paint PM hears when a job reaches paint: a PM booking paint (paint_booked)
+// or a checklist tick that makes paint the next step (paint_ready).
+// lib/paintRequests is loaded when needed.
+function tellPaintIfBooked(get, task, id) {
+  import('./lib/paintRequests').then(({ isPaintBooking }) => {
+    if (isPaintBooking(task, get().subcontractors)) notify('paint_booked', id, 3000)
+  }).catch(() => {})
+}
+function tellPaintIfReady(get, proposalId, before) {
+  import('./lib/paintRequests').then(({ becamePaintReady }) => {
+    if (becamePaintReady(before, findJob(get, proposalId))) notify('paint_ready', proposalId, 3000)
+  }).catch(() => {})
+}
 function syncSubInspections(get, set, proposalId, alert = true) {
   const s = get()
   const p = (s.proposals || []).find((x) => String(x.id) === String(proposalId))
@@ -1061,7 +1074,8 @@ export const useStore = create(
       },
 
       toggleJobStage: (proposalId, stageKey) => {
-        const before = APPROVAL_STEPS.includes(stageKey) ? findJob(get, proposalId) : null
+        const jobBefore = findJob(get, proposalId)
+        const before = APPROVAL_STEPS.includes(stageKey) ? jobBefore : null
         set((s) => ({
           proposals: s.proposals.map((p) => {
             if (p.id !== proposalId) return p
@@ -1072,6 +1086,7 @@ export const useStore = create(
           }),
         }))
         if (before) tellPmIfReady(get, proposalId, before)   // a permit approved: ready to start?
+        tellPaintIfReady(get, proposalId, jobBefore)          // paint now next: the paint PM hears it
       },
 
       // ── Change Orders ────────────────────────────────────────────────────
@@ -1239,6 +1254,7 @@ export const useStore = create(
         }))
         // Tell the sub (or the painter put straight on it); lib/notify
         notify(task.crewUserId ? 'assigned' : 'booked', id)
+        tellPaintIfBooked(get, task, id)   // a PM booking paint: the paint PM hears it
         if (task.proposalId != null) syncSubInspections(get, set, task.proposalId, false)   // results already on the job
         return id
       },
@@ -1525,8 +1541,25 @@ export const useStore = create(
         set((s) => ({ todos: [todo, ...s.todos] }))
         if (to) notify('todo_assigned', id)
       },
-      toggleTodo: (id) =>
-        set((s) => ({ todos: s.todos.map((t) => (t.id === id ? { ...t, done: !t.done } : t)) })),
+      toggleTodo: (id) => {
+        const todo = get().todos.find((t) => t.id === id)
+        set((s) => ({ todos: s.todos.map((t) => (t.id === id ? { ...t, done: !t.done } : t)) }))
+        // An inspection request's to-do: ticking it done takes the request off the job's
+        // list (and the Inspections board); unticking puts it back.
+        if (todo?.inspectionRequestId != null && todo.proposalId != null) {
+          const p = get().proposals.find((x) => String(x.id) === String(todo.proposalId))
+          const reqs = p?.jobData?.inspectionRequests || []
+          if (reqs.some((r) => r.id === todo.inspectionRequestId)) {
+            const now = new Date().toISOString()
+            get().updateJobData(p.id, { inspectionRequests: reqs.map((r) => {
+              if (r.id !== todo.inspectionRequestId) return r
+              if (!todo.done) return { ...r, doneAt: now }
+              const { doneAt: _done, ...rest } = r
+              return rest
+            }) })
+          }
+        }
+      },
       deleteTodo: (id) =>
         set((s) => {
           const t = s.todos.find((x) => x.id === id)

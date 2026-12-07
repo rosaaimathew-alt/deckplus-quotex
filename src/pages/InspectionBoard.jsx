@@ -302,7 +302,7 @@ export default function InspectionBoard() {
   const members = useStore(s => s.members)
   const permitPulse = useStore(s => s.permitPulse)
   const progress = useStore(s => s.permitPulseProgress)
-  const me = useStore(s => s.me); const requestsTo = useStore(s => s.inspectionRequestsTo); const setRequestsTo = useStore(s => s.setInspectionRequestsTo)
+  const me = useStore(s => s.me); const requestsTo = useStore(s => s.inspectionRequestsTo); const setRequestsTo = useStore(s => s.setInspectionRequestsTo); const cancelInspectionRequest = useStore(s => s.cancelInspectionRequest); const todos = useStore(s => s.todos)
   const access = usePermitAccess()
   const [query, setQuery] = useState('')
   const [pm, setPm] = useState('')
@@ -418,15 +418,23 @@ export default function InspectionBoard() {
 
       {/* What the PMs have asked the office to book, and who in the office gets those */}
       {(() => {
-        const asks = proposals.filter(isJob).flatMap(p => openRequests(p).map(r => ({ p, r })))
+        // (a request whose to-do was ticked done before ticking it cleared the request counts as done)
+        const doneAsks = new Set((todos || []).filter(t => t?.done && t.inspectionRequestId != null).map(t => String(t.inspectionRequestId)))
+        const asks = proposals.filter(isJob).flatMap(p => openRequests(p).filter(r => !doneAsks.has(String(r.id))).map(r => ({ p, r })))
         if (!asks.length && access !== 'edit') return null
         return (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             {asks.map(({ p, r }) => (
-              <button key={`${p.id}-${r.id}`} type="button" onClick={() => setOpen(p.id)}
-                className="rounded-lg border border-amber-200 bg-amber-50 text-amber-900 px-2.5 py-1 text-xs text-left hover:bg-amber-100">
-                <b>{p.client || 'Unnamed job'}</b> · {requestLine(r)}
-              </button>
+              <span key={`${p.id}-${r.id}`} className="inline-flex items-stretch rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-xs">
+                <button type="button" onClick={() => setOpen(p.id)} className="px-2.5 py-1 text-left rounded-l-lg hover:bg-amber-100">
+                  <b>{p.client || 'Unnamed job'}</b> · {requestLine(r)}
+                </button>
+                {/* The office, or the PM who asked, takes it off the list once it's handled */}
+                {(me?.role === 'office' || me?.role === 'admin' || (me?.id && r.byId === me.id)) && (
+                  <button type="button" onClick={() => cancelInspectionRequest(p.id, r.id)} aria-label={`Take ${p.client || 'this'} request off the list`} title="Done: take it off the list"
+                    className="px-1.5 border-l border-amber-200 rounded-r-lg text-amber-800 hover:bg-amber-100"><X size={13} /></button>
+                )}
+              </span>
             ))}
             {access === 'edit' && requestTakers(members).length > 0 && (
               <label className="inline-flex items-center gap-2 text-xs text-gray-500 ml-auto">Inspection requests go to

@@ -3,11 +3,12 @@
 // the job sees it, and it is given to one person in the office as a to-do, who
 // is told right away (lib/todos, lib/notify). Who that is: the company's
 // inspectionRequestsTo setting (picked on Projects › Inspections). It is
-// answered when the office sets the job's Next inspection for that type.
+// answered when the office sets the job's Next inspection for that type, or
+// ticks its to-do done (doneAt), or takes it off the list (cancelledAt).
 import { inspectionLabel } from './permitRules.js'
 
 // Still waiting on the office
-export const openRequests = (p) => (p?.jobData?.inspectionRequests || []).filter(r => r && !r.scheduledAt && !r.cancelledAt)
+export const openRequests = (p) => (p?.jobData?.inspectionRequests || []).filter(r => r && !r.scheduledAt && !r.cancelledAt && !r.doneAt)
 
 // Who can be sent requests: the office and admins
 export const requestTakers = (members) => (members || []).filter(m => m && m.id && (m.role === 'office' || m.role === 'admin'))
