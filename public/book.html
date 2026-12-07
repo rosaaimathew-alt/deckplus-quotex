@@ -673,6 +673,7 @@
       if (!v('lastName')) p.lastName = 'Enter your last name.'
       if (!/^\d+[A-Za-z]?(-\d+)?\s+\S/.test(v('street'))) p.street = 'Enter your street number and street name.'
       if (!v('city')) p.city = 'Enter your city.'
+      else if (/\btega\s*cay\b/i.test(v('city')) || /\btega\s*cay\b/i.test(v('street'))) p.city = "Sorry, we aren't taking appointments in Tega Cay."
       if (!v('state')) p.state = 'Choose your state.'
       if (!/^\d{5}(-\d{4})?$/.test(v('zip'))) p.zip = 'Enter a 5-digit ZIP code.'
       if (v('phone').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').length !== 10) p.phone = 'Enter a 10-digit phone number.'
