@@ -380,7 +380,9 @@ export default function ContractView() {
   const autoValues  = autoContractValues({ data, total, payments, projectTypes, contractNum, me, saleDate, projectSummary, property, overrides: spec.values })
   const values      = autoContractValues({ data, total, payments, projectTypes, contractNum, me, saleDate, projectSummary, property, overrides: { ...spec.values, ...fieldOverrides } })
   const packetKeys  = packet ?? defaultPacket({ projectTypes, scopeLines, hasElectrical, state: values.jobState, county: values.county })
-  const effectiveChecks = { ...autoChecks({ projectTypes }), ...spec.checks, ...checks }
+  // The proposal's septic answer ticks the Septic YES / NO box (the rep can still change it)
+  const septicCheck = data.septic === 'yes' ? { septicYes: true } : data.septic === 'no' ? { septicNo: true } : {}
+  const effectiveChecks = { ...autoChecks({ projectTypes }), ...spec.checks, ...septicCheck, ...checks }
 
   const setValue = (name, v) => {
     if (name === 'contractNum') { setContractNum(v); return }

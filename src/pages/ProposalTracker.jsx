@@ -22,7 +22,7 @@ import {
   DollarSign, FileText, Plus, ChevronDown, ChevronUp, MessageSquare,
   Phone, Mail, Send, Users, BarChart2, Columns, List, Award, ThumbsDown,
   Eye, Copy, GitBranch, FileSignature, ShoppingCart,
-  GitMerge, Unlink, Search, MoreHorizontal, Link2, Archive, ReceiptText, ArrowUpDown, PenTool,
+  GitMerge, Unlink, Search, MoreHorizontal, Link2, Archive, ReceiptText, ArrowUpDown, PenTool, Pencil,
 } from 'lucide-react'
 import JobPriceList from '../components/JobPriceList'
 import { getPeriodRange, shiftPeriod } from '../periodUtils'
@@ -778,7 +778,7 @@ const repName = (members, id) => {
   return m ? (m.displayName || (m.email || '').split('@')[0]) : ''
 }
 
-function ListView({ proposals, filterStatus, onStatusChange, onReminderOpen, onOpen, onRevise, onGenerateContract, showRep }) {
+function ListView({ proposals, filterStatus, onStatusChange, onReminderOpen, onOpen, onRevise, onEdit, onGenerateContract, showRep }) {
   const { deleteProposal, detachProposal, mergeProposalGroups, members } = useStore()
   const phone = useIsPhone()
   const [priceListFor, setPriceListFor] = useState(null)
@@ -918,6 +918,7 @@ function ListView({ proposals, filterStatus, onStatusChange, onReminderOpen, onO
               <RowMenu items={[
                 { label: 'Copy shareable link', icon: Link2, onClick: () => copyProposalLink(p) },
                 { label: 'Add reminder', icon: Bell, onClick: () => onReminderOpen(p.id) },
+                ...(p.status !== 'Won' ? [{ label: 'Edit', icon: Pencil, onClick: () => onEdit(p) }] : []),
                 { label: 'Revise', icon: Copy, onClick: () => onRevise(p) },
                 { label: 'Merge into client', icon: GitMerge, onClick: onMerge },
                 ...(altCount > 0 ? [{ label: 'Detach', icon: Unlink, onClick: () => onDetach(p.id) }] : []),
@@ -957,6 +958,7 @@ function ListView({ proposals, filterStatus, onStatusChange, onReminderOpen, onO
     const showDue = openReminders === p.id
     const items = [
       { label: 'Open', icon: Eye, onClick: () => onOpen(p) },
+      ...(p.status !== 'Won' ? [{ label: 'Edit', icon: Pencil, onClick: () => onEdit(p) }] : []),
       { label: 'Revise', icon: Copy, onClick: () => onRevise(p) },
       ...(p.status === 'Won' && !alt ? [{ label: 'Contract', icon: FileSignature, onClick: () => onGenerateContract(p) }] : []),
       ...(!alt ? [{ label: expandedLog === p.id ? 'Hide activity log' : 'Activity log', icon: MessageSquare, onClick: () => setExpandedLog(expandedLog === p.id ? null : p.id) }] : []),
@@ -1109,6 +1111,7 @@ function ListView({ proposals, filterStatus, onStatusChange, onReminderOpen, onO
                           <button onClick={() => onOpen(alt)} className="p-1 rounded text-gray-300 hover:bg-gray-50 hover:text-gray-700 transition-colors" title="Open"><Eye size={12} /></button>
                           <RowMenu items={[
                             { label: 'Copy shareable link', icon: Link2, onClick: () => copyProposalLink(alt) },
+                            ...(alt.status !== 'Won' ? [{ label: 'Edit', icon: Pencil, onClick: () => onEdit(alt) }] : []),
                             { label: 'Revise', icon: Copy, onClick: () => onRevise(alt) },
                             ...(priceList ? [{ label: 'Open price list', icon: ReceiptText, onClick: () => setPriceListFor(alt) }] : []),
                             { label: 'Detach', icon: Unlink, onClick: () => handleDetach(alt.id) },
@@ -1450,6 +1453,7 @@ export default function ProposalTracker({ view, initialStatus, initialQuery = ''
       lines,
       projectTypes: proposal.projectTypes || [],
       projectSummary: proposal.projectSummary || '',
+      septic: proposal.septic || '',
       isAlaCarte: false,
       // Signals ContractView to rebuild the scope/pricing from THESE lines even
       // if a stale contract draft exists — so a re-selection of items is honored.
@@ -1497,6 +1501,21 @@ export default function ProposalTracker({ view, initialStatus, initialQuery = ''
       pkgSetup: proposal.pkgSetup || null,
       projectTypes: proposal.projectTypes || [],
       projectSummary: proposal.projectSummary || '',
+      septic: proposal.septic || '',
+    }))
+    navigate('/quote')
+  }
+
+  // Open BuildQuote on this same proposal: previewing saves over it (no copy)
+  const handleEdit = (proposal) => {
+    sessionStorage.setItem('revise-proposal', JSON.stringify({
+      client: proposal.client, email: proposal.email, phone: proposal.phone, address: proposal.address,
+      expiration: proposal.expiration, lines: proposal.lines || [],
+      showBreakdown: proposal.showBreakdown, isAlaCarte: !!proposal.isAlaCarte, priceRange: proposal.priceRange || null,
+      upgrades: proposal.upgrades || [], pkgSetup: proposal.pkgSetup || null,
+      projectTypes: proposal.projectTypes || [], projectSummary: proposal.projectSummary || '',
+      septic: proposal.septic || '',
+      editId: proposal.id,
     }))
     navigate('/quote')
   }
@@ -1662,6 +1681,7 @@ export default function ProposalTracker({ view, initialStatus, initialQuery = ''
           onReminderOpen={openReminder}
           onOpen={handleOpen}
           onRevise={handleRevise}
+          onEdit={handleEdit}
           onGenerateContract={handleGenerateContract}
           showRep={canChoose && !repId}
         />

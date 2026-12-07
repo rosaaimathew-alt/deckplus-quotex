@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, Plus, Trash2, GripVertical, GitMerge, Eye, EyeOff, BookTemplate, X, Save, Copy, BookPlus, Check, Calculator, Lock, Sparkles, Loader, RotateCcw, Landmark, Tag, ArrowDownToLine, ArrowUpToLine } from 'lucide-react'
 import FitTable from '../components/FitTable'
@@ -324,6 +324,9 @@ export default function BuildQuote() {
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
   const [expiration, setExpiration] = useState('')
+  // Is there a septic tank? 'yes' | 'no' — required before the proposal can be previewed
+  // (it ticks the Septic YES / NO box on the contract)
+  const [septic, setSeptic] = useState('')
   const [margin, setMargin] = useState(MARGIN_DEFAULT)
   const [showMargin, setShowMargin] = useState(false)
 
@@ -359,6 +362,9 @@ export default function BuildQuote() {
   // The Draft proposal this quote already saved when previewed, so previewing
   // again updates it instead of creating a duplicate.
   const [draftProposalId, setDraftProposalId] = useState(null)
+  // Editing a saved proposal (tracker › Edit): previewing saves over that same
+  // proposal, whatever its status, instead of making a copy.
+  const [editingId, setEditingId] = useState(null)
   // Whose estimate that saved draft / revision is. Typing a different customer
   // name makes this a NEW estimate — it never overwrites the other customer's.
   const [draftClient, setDraftClient] = useState('')
@@ -369,8 +375,13 @@ export default function BuildQuote() {
 
   const DRAFT_KEY = 'quotex:draft-proposal'
 
-  // Pre-fill when opening a revision from the Proposal Tracker; otherwise restore draft
+  // Pre-fill when opening a revision from the Proposal Tracker; otherwise restore draft.
+  // Once per visit: a second run (React's dev double-run) would find the hand-off
+  // already used and restore the older saved quote over it.
+  const restoredOnce = useRef(false)
   useEffect(() => {
+    if (restoredOnce.current) return
+    restoredOnce.current = true
     // From a customer's profile: a new quote for them (Start with the builders / with a drawing).
     const forRaw = sessionStorage.getItem('quote-for')
     if (forRaw) {
@@ -415,8 +426,12 @@ export default function BuildQuote() {
         setPkgSetup(d.pkgSetup || { show: true, picks: {} })
         if (d.projectTypes) setProjectTypes(d.projectTypes)
         if (d.projectSummary) setProjectSummary(d.projectSummary)
+        setSeptic(d.septic || '')
         setRevisingParentId(d.parentId || null)
         setRevisingClient(d.client || '')
+        if (d.editId) {   // Edit: this quote IS that proposal
+          setEditingId(d.editId); setDraftProposalId(d.editId); setDraftClient(d.client || '')
+        } else { setEditingId(null); setDraftProposalId(null) }
         return
       } catch {}
     }
@@ -447,6 +462,8 @@ export default function BuildQuote() {
       setRevisingClient(d.revisingClient ?? d.client ?? '')
       setDraftProposalId(d.draftProposalId || null)
       setDraftClient(d.draftClient ?? d.client ?? '')
+      setEditingId(d.editingId || null)
+      setSeptic(d.septic || '')
       setDrawLink(cur => cur || d.drawLink || null)
       if (d.client || (d.lines || []).length) setRestoredFrom(d.client || 'your last quote')
     } catch {}
@@ -458,7 +475,7 @@ export default function BuildQuote() {
     setClient(''); setEmail(''); setPhone(''); setAddress(''); setExpiration('')
     setLines([]); setMargin(MARGIN_DEFAULT); setIsAlaCarte(false); setShowBreakdown(false); setPriceRange(null); setUpgrades([]); setPkgSetup({ show: true, picks: {} })
     setProjectTypes([]); setProjectSummary(''); setRevisingParentId(null)
-    setDraftProposalId(null); setDraftClient(''); setRevisingClient(''); setRestoredFrom(null)
+    setDraftProposalId(null); setDraftClient(''); setRevisingClient(''); setRestoredFrom(null); setEditingId(null); setSeptic('')
     setFeeDismissed([]); setFeeEdits({}); setFeeOverrides({}); setDiscount(null); setProjectJic(JIC_DEFAULT); setDrawLink(null)
   }
 
@@ -469,9 +486,9 @@ export default function BuildQuote() {
     localStorage.setItem(DRAFT_KEY, JSON.stringify({
       client, email, phone, address, expiration, margin, lines,
       isAlaCarte, showBreakdown, priceRange, upgrades, projectTypes, projectSummary, revisingParentId, draftProposalId, draftClient, revisingClient,
-      feeDismissed, feeEdits, feeOverrides, discount, projectJic, drawLink, pkgSetup,
+      feeDismissed, feeEdits, feeOverrides, discount, projectJic, drawLink, pkgSetup, editingId, septic,
     }))
-  }, [pkgSetup, client, email, phone, address, expiration, margin, lines, isAlaCarte, showBreakdown, priceRange, upgrades, projectTypes, projectSummary, revisingParentId, draftProposalId, draftClient, revisingClient, feeDismissed, feeEdits, feeOverrides, discount, projectJic, drawLink])
+  }, [pkgSetup, client, email, phone, address, expiration, margin, lines, isAlaCarte, showBreakdown, priceRange, upgrades, projectTypes, projectSummary, revisingParentId, draftProposalId, draftClient, revisingClient, feeDismissed, feeEdits, feeOverrides, discount, projectJic, drawLink, editingId, septic])
 
   // Permit fees for this address + work, as quote lines (derived, never stored twice)
   const feePlan = useMemo(() => requiredFees({ address, lines, projectTypes, catalog: catalogRaw, overrides: feeOverrides }),
@@ -746,6 +763,8 @@ export default function BuildQuote() {
       feeDismissed, feeOverrides, discount: discountLine ? discount : null, projectJic: jicLine ? projectJic : null,
       ...(revisingParentId && sameClient(revisingClient, client) ? { parentId: revisingParentId } : {}),
       ...(draftProposalId && sameClient(draftClient, client) ? { proposalId: draftProposalId } : {}),
+      ...(editingId && editingId === draftProposalId && sameClient(draftClient, client) ? { editInPlace: true } : {}),
+      septic,
       fromBuilder: true,
     }))
     navigate('/proposal')
@@ -841,6 +860,12 @@ export default function BuildQuote() {
             </li>
           ))}
         </ol>
+        {editingId && editingId === draftProposalId && (
+          <div className="flex items-center gap-2 px-4 py-2.5 bg-[var(--brand-50)] border border-[var(--brand-200)] rounded-lg text-sm text-gray-700">
+            <Save size={13} className="shrink-0 text-[var(--brand-600)]" />
+            <span>Editing <strong>{draftClient || 'this proposal'}</strong>: preview saves over it, no copy.</span>
+          </div>
+        )}
         {revisingParentId && (
           <div className="flex items-center gap-2 px-4 py-2.5 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
             <Copy size={13} className="shrink-0" />
@@ -916,7 +941,8 @@ export default function BuildQuote() {
             )}
             <button id="bq-send"
               onClick={goToProposal}
-              disabled={!lines.length}
+              disabled={!lines.length || !septic}
+              title={!septic ? 'Answer "Septic tank?" in Customer Info first' : undefined}
               className="basis-full sm:basis-auto min-h-[48px] sm:min-h-0 px-4 py-2 bg-[var(--brand-600)] text-white rounded-lg text-base sm:text-sm font-medium hover:bg-[var(--brand-700)] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Preview Proposal →
@@ -947,6 +973,15 @@ export default function BuildQuote() {
             <div className="col-span-2 sm:col-span-1">
               <label className="text-xs font-medium text-gray-500 block mb-1">Quote Expiration Date</label>
               <input type="date" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" value={expiration} onChange={e => setExpiration(e.target.value)} />
+            </div>
+            <div className="col-span-2 sm:col-span-1">
+              <label className="text-xs font-medium text-gray-500 block mb-1">Septic tank? <span className="text-red-600">*</span></label>
+              <div className="flex gap-1.5" role="group" aria-label="Septic tank">
+                {[['yes', 'Yes'], ['no', 'No']].map(([v, t]) => (
+                  <button key={v} type="button" aria-pressed={septic === v} onClick={() => setSeptic(v)}
+                    className={`flex-1 h-[38px] rounded-lg text-sm font-medium border ${septic === v ? 'bg-[var(--brand-600)] text-white border-[var(--brand-600)]' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>{t}</button>
+                ))}
+              </div>
             </div>
             <div className="col-span-2">
               <label className="text-xs font-medium text-gray-500 block mb-1">Project Type</label>
