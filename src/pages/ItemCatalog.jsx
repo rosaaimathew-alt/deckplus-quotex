@@ -531,14 +531,14 @@ function FormulasView() {
   }
   // Porch slices
   const porch = {
-    title: 'Porch Conversion — Eze-Breeze', defaults: PORCH_COMPONENT_DEFAULTS, isManager,
+    title: 'Porch Remodel', defaults: PORCH_COMPONENT_DEFAULTS, isManager,
     rates: useStore(s => s.porchComponentRates), setRate: useStore(s => s.setPorchComponentRate),
     customComponents: useStore(s => s.porchCustomComponents), addCustom: useStore(s => s.addPorchCustomComponent),
     updateCustom: useStore(s => s.updatePorchCustomComponent), removeCustom: useStore(s => s.removePorchCustomComponent),
     locked: useStore(s => s.porchFormulaLocked), setLocked: useStore(s => s.setPorchFormulaLocked),
     scopeTemplate: useStore(s => s.porchScopeTemplate), setScopeTemplate: useStore(s => s.setPorchScopeTemplate),
-    scopeTitle: 'Porch Conversion — standard scope of work',
-    scopeSubtitle: 'Materials & methods on every Eze-Breeze porch quote. One bullet per line — the builder adds the window/column counts, transoms & doors automatically.',
+    scopeTitle: 'Porch Remodel — standard scope of work',
+    scopeSubtitle: 'Materials & methods on every porch remodel quote. One bullet per line — the builder adds the counts, frame, doors and railing automatically.',
   }
   return (
     <div className="space-y-6">

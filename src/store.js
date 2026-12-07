@@ -74,7 +74,7 @@ export const DECK_COMPONENT_DEFAULTS = {
   fascia:      { label: 'Fascia 1×12 board (16′, default)', unit: 'EA', rate: 55, cost: 34 },  // sold per 16' board
 }
 
-// Porch Conversion (Eze-Breeze) formula (rates raised 10% in Dec 2026, with
+// Porch Remodel formula (rates raised 10% in Dec 2026, with
 // the catalog). Placeholder rates — the manager sets the
 // real numbers in Item Catalog → Formulas. Layout math lives in the builder.
 export const PORCH_COMPONENT_DEFAULTS = {
@@ -83,6 +83,9 @@ export const PORCH_COMPONENT_DEFAULTS = {
   transom:   { label: 'Transom unit (wall > 100″)', unit: 'EA', rate: 143,  cost: 0 },    // per transom (Deck Plus sheet)
   door:      { label: 'Exit / storm door (36″)',    unit: 'EA', rate: 990,  cost: 560 },  // per door
   lip:       { label: 'Door lip unit',              unit: 'EA', rate: 143,  cost: 0 },    // per door
+  // Screen retrofit and the 2″×2″ aluminum frame, from the catalog's Porch Remodel items
+  screeneze:  { label: 'ScreenEze screens on existing (SF of openings)', unit: 'SF', rate: 18.7, cost: 0 },  // "Screen EZ on existing SF"
+  alum_frame: { label: '2″×2″ aluminum frame (LF of wall)',             unit: 'LF', rate: 143,  cost: 0 },  // "Aluminum Walls ONLY LF (2x2 posts/ NO SCREEN)"
   finishing: { label: 'Paint, seal & refinish',     unit: 'LS', rate: 1650, cost: 800 },  // flat per porch
 }
 
@@ -93,7 +96,7 @@ export const PORCH_COMPONENT_DEFAULTS = {
 // from the catalog). Empty by default; the office can add lines in Formulas.
 export const DECK_SCOPE_DEFAULT = ''
 
-// Extra standard lines for the Porch Conversion scope (its wording comes from the
+// Extra standard lines for the Porch Remodel scope (its wording comes from the
 // catalog's Porch Remodel items). Empty by default.
 export const PORCH_SCOPE_DEFAULT = ''
 

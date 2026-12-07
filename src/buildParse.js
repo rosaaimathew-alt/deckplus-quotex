@@ -84,8 +84,8 @@ export function quickToolFor(spec) {
   }
   if (s.tool === 'conversion') {
     return {
-      assembly: 'porch', label: `Porch conversion${size(num(s.width), num(s.depth))}`,
-      initial: clean({ width: num(s.width), depth: num(s.depth), wallHeight: num(s.wallHeight), doors: Number.isFinite(Number(s.doors)) ? Number(s.doors) : undefined, sides: oneOf(s.sides, ['Front + 2 sides', 'Front + 1 side', 'All 4 walls', 'Front only']) }),
+      assembly: 'porch', label: `Porch remodel${size(num(s.width), num(s.depth))}`,
+      initial: clean({ kind: oneOf(s.kind, ['screen', 'ezebreeze', 'sunroom']), width: num(s.width), depth: num(s.depth), wallHeight: num(s.wallHeight), doors: Number.isFinite(Number(s.doors)) ? Number(s.doors) : undefined, sides: oneOf(s.sides, ['Front + 2 sides', 'Front + 1 side', 'All 4 walls', 'Front only']) }),
     }
   }
   if (s.tool === 'underdeck') {

@@ -154,13 +154,24 @@ export function specPrefill(lines = []) {
     }
 
     if (tool === 'porchbuild' || tool === 'porch') {
-      const pb = tool === 'porch' ? { type: 'ezebreeze', doors: { door_tradewinds: n(st.doors) || 0 }, conversion: true } : (st.inp || l.porchBuild || {})
+      const pb = tool === 'porch'
+        ? { type: ['screen', 'sunroom'].includes(st.kind) ? st.kind : 'ezebreeze', doors: { door_tradewinds: n(st.doors) || 0 }, conversion: true, alum: !!st.alum, ...(st.kneeWallIn != null ? { kneeWallIn: st.kneeWallIn } : {}) }
+        : (st.inp || l.porchBuild || {})
+      // A remodeled porch over 29″ off the ground with a railing picked: answer the railing form.
+      if (tool === 'porch' && n(st.heightIn) > 29 && st.railProduct && PORCH_RAIL_FORM[st.railProduct]) {
+        put.check('rail_yes')
+        const r = PORCH_RAIL_FORM[st.railProduct]
+        if (r.check) put.check(r.check)
+        Object.entries(r.values || {}).forEach(([k, v]) => put.value(k, v))
+      }
       const type = pb.type
       if (type === 'screen') { put.check('jt_screen'); put.check('ss_screeneze') }
       if (type === 'open') put.check('jt_open')
       if (type === 'ezebreeze' || type === 'sunroom') put.check('jt_3season')
       if (type === 'sunroom' && n(pb.kneeWallIn ?? 30) > 0) put.value('kneeHeight', `${n(pb.kneeWallIn ?? 30)}″`)
-      if (type === 'ezebreeze') { put.check('ss_ezebreeze'); put.check('post_6lam'); put.check('mw_vertical') }
+      if (type === 'ezebreeze') { put.check('ss_ezebreeze'); put.check('mw_vertical') }
+      if (pb.alum) { put.check('post_other'); put.value('postOther', '2″×2″ aluminum') }
+      else if (type === 'ezebreeze' || (pb.conversion && type === 'screen')) put.check('post_6lam')
       if (!pb.conversion) {
         const roof = PORCH_ROOFS.find(r => r.key === pb.roof)
         if (roof) put.value('roofType', roof.label.replace(/\s*\(standard\)/i, ''))

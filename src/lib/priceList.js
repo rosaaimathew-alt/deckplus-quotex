@@ -16,7 +16,7 @@ const r2 = (v) => Math.round(n(v) * 100) / 100
 
 export const TOOL_LABELS = {
   deck: 'Deck Builder', porchbuild: 'Porch Builder', hardscape: 'Hardscape Builder',
-  underdeck: 'Under-deck Builder', porch: 'Porch Conversion',
+  underdeck: 'Under-deck Builder', porch: 'Porch Remodel',
 }
 
 // Calculator rows → { items, subtotal, jic, total }. Works for every tool's row
