@@ -255,6 +255,71 @@ export function builderOutline(pts, axisDeg) {
   return P.map(back)
 }
 
+// The lower parts of the house: a one-story wing (or a room off the back) whose whole roof sits
+// under the main eaves. Its pixels are the roof lower than the main eaves less 0.8 m, thinned
+// first so the main roof's own edge does not count, each piece 8 m² or more and on the house's
+// edge. → { main: outline, low: [{ outline, dropFt }] } (feet, like the outline) or null.
+// dropFt: how much lower its eaves are than the main eaves.
+export function lowerParts({ mask, piece, dsmAt, edge, trace }) {
+  const W = mask.w, H = mask.h, N = W * H, inside = piece.inside, z = new Float32Array(N).fill(NaN)
+  piece.pixels.forEach(([c, r]) => { z[r * W + c] = dsmAt(...mask.lonLat(c, r)) })
+  const eaves = edge.map(([c, r]) => z[r * W + c]).filter(Number.isFinite)
+  const mainEave = pct(eaves, 0.5); if (!Number.isFinite(mainEave)) return null
+  let low = new Uint8Array(N); piece.pixels.forEach(([c, r]) => { const i = r * W + c; if (z[i] < mainEave - 0.8) low[i] = 1 })
+  // grow or shrink a set of pixels by d (a square of pixels), kept inside `lim`
+  const morph = (src, d, grow, lim) => { const out = new Uint8Array(N)
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { const i = r * W + c; if (lim && !lim[i]) continue
+      let hit = !grow
+      for (let dr = -d; dr <= d && hit !== grow; dr++) for (let dc = -d; dc <= d; dc++) { const c2 = c + dc, r2 = r + dr
+        const v = c2 >= 0 && r2 >= 0 && c2 < W && r2 < H ? src[r2 * W + c2] : 0
+        if (grow ? v : !v) { hit = grow; break } }
+      if (hit) out[i] = 1 }
+    return out }
+  const k = Math.max(1, Math.round(0.6 / mask.metres))
+  low = morph(morph(low, k, false), k, true, inside)
+  // its pieces
+  const seen = new Uint8Array(N), pieces = []
+  for (let i = 0; i < N; i++) {
+    if (!low[i] || seen[i]) continue
+    const list = [i], px = []; seen[i] = 1
+    while (list.length) { const j = list.pop(); px.push(j); const c = j % W, r = (j - c) / W
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const c2 = c + dc, r2 = r + dr, j2 = r2 * W + c2
+        if (c2 >= 0 && r2 >= 0 && c2 < W && r2 < H && low[j2] && !seen[j2]) { seen[j2] = 1; list.push(j2) } } }
+    if (px.length * mask.metres ** 2 < 8) continue
+    // its own eaves: where it meets the outside
+    const out = px.filter(j => { const c = j % W, r = (j - c) / W; return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dc, dr]) => { const c2 = c + dc, r2 = r + dr; return c2 < 0 || r2 < 0 || c2 >= W || r2 >= H || !inside[r2 * W + c2] }) })
+    if (out.length < 8) continue
+    const eave = pct(out.map(j => z[j]), 0.5), drop = mainEave - eave
+    if (!(drop >= 0.8)) continue
+    pieces.push({ px, drop })
+  }
+  if (!pieces.length) return null
+  const lowAll = new Uint8Array(N); pieces.forEach(p => p.px.forEach(j => { lowAll[j] = 1 }))
+  // the main part: the rest, its largest piece
+  const rest = new Uint8Array(N); piece.pixels.forEach(([c, r]) => { const i = r * W + c; if (!lowAll[i]) rest[i] = 1 })
+  const main = largest(rest, W, H); if (!main) return null
+  const mainOutline = trace(main); if (!mainOutline) return null
+  const lowOut = pieces.map(p => {
+    const core = new Uint8Array(N); p.px.forEach(j => { core[j] = 1 })
+    const o = trace(core)
+    return o ? { outline: o, dropFt: Math.round(p.drop * FT * 10) / 10 } : null
+  }).filter(Boolean)
+  return lowOut.length ? { main: mainOutline, low: lowOut } : null
+}
+function largest(set, W, H) {
+  const seen = new Uint8Array(W * H); let best = null
+  for (let i = 0; i < W * H; i++) {
+    if (!set[i] || seen[i]) continue
+    const list = [i], px = []; seen[i] = 1
+    while (list.length) { const j = list.pop(); px.push(j); const c = j % W, r = (j - c) / W
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const c2 = c + dc, r2 = r + dr, j2 = r2 * W + c2
+        if (c2 >= 0 && r2 >= 0 && c2 < W && r2 < H && set[j2] && !seen[j2]) { seen[j2] = 1; list.push(j2) } } }
+    if (!best || px.length > best.length) best = px
+  }
+  if (!best) return null
+  const out = new Uint8Array(W * H); best.forEach(j => { out[j] = 1 }); return out
+}
+
 // The house at (lon, lat) → { outline, segments, eaveFt, ridgeFt, groundSidesFt, quality, date, sqft } or null;
 // when null, note.why says why (shown to the rep and written to the server log). note.raw is
 // what Google sent (to save; pass it back as raw to build the house again without asking Google).
@@ -372,13 +437,19 @@ function buildHouse(raw0, toFeet, note) {
   const ft = (m) => Number.isFinite(m) ? Math.round(m * FT * 10) / 10 : null
   const sides = Object.fromEntries(['n', 'e', 's', 'w'].map(s => [s, ground[s].length > 20 ? ft(pct(ground[s], 0.25) - g) : null]))
 
+  const parts = lowerParts({ mask, piece, dsmAt, edge, trace: (inside) => {
+    const r2 = outerRing(mask.w, mask.h, inside); if (r2.length < 4) return null
+    let o = simplify(r2.map(p => toFeet(cornerLonLat(p))), 0.25 * FT)
+    o = (planes.length ? builderOutline(o, Math.atan2(sy, sx) / 4 * 180 / Math.PI) : squareUp(o)).map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10])
+    return o.length >= 3 ? o : null } })
+
   const segs = ins.segs.filter(sg => sg.center && Number.isFinite(sg.pitchDegrees)).map(sg => {
     const [e, n] = toFeet([sg.center.longitude, sg.center.latitude])
     return { e, n, az: Math.round(Number(sg.azimuthDegrees) || 0), pitch: Math.round(sg.pitchDegrees * 10) / 10, areaFt2: Math.round((sg.groundAreaMeters2 || sg.areaMeters2 || 0) * FT * FT) }
   })
   return {
     source: 'google', quality: raw.quality, date: raw.date,
-    outline, segments: segs,
+    outline, segments: segs, ...(parts ? { parts } : {}),
     eaveFt: ft(eave - g), ridgeFt: ft(ridge - g), groundSidesFt: sides,
     sqft: Math.round(piece.pixels.length * mask.metres ** 2 * FT * FT),
   }

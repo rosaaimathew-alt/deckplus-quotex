@@ -383,6 +383,8 @@
 <script src="/qx-design-bridge.js"></script>
 <script src="/paver-patterns.js"></script>
 <script src="/design-sheets.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/straight-skeleton@3.0.0/dist/index.js"></script>
+<script src="/house-roof.js"></script>
 <script>
 (function () {
   // ═══ Model ═══════════════════════════════════════════════════════════════
@@ -1140,7 +1142,16 @@
       el('line', { x1: vb.x, y1: -0.75, x2: vb.x + vb.w, y2: -0.75, stroke: '#475569', 'stroke-width': P * 1.2 });
       el('line', { x1: vb.x, y1: 0, x2: vb.x + vb.w, y2: 0, stroke: '#111827', 'stroke-width': P * 3 }); }
     else { el('polygon', { points: ptsAttr(HO), fill: TRACE ? 'rgba(255,255,255,.12)' : '#ffffff', stroke: TRACE ? '#ff3b30' : '#111827', 'stroke-width': P * 3, 'stroke-linejoin': 'round' });
-      if (!TRACE) el('polygon', { points: ptsAttr(HO), fill: 'url(#hatch)', opacity: 0.45, 'pointer-events': 'none' }); }
+      if (!TRACE) el('polygon', { points: ptsAttr(HO), fill: 'url(#hatch)', opacity: 0.45, 'pointer-events': 'none' });
+      // the roof from above: its edge dashed, ridges, hips and valleys, a lower wing's walls
+      const RP = window.HouseRoof?.ready && S.house?.outline === HO ? HouseRoof.parts(S.house) : null;
+      (RP || []).forEach((part, pi) => { const R = HouseRoof.roof(part, 1); if (!R) return;
+        // a lower wing's roof runs on under the main roof: only what shows is drawn
+        const under = (x, z) => pi > 0 && HouseRoof.inside(RP[0].pts, x, z);
+        if (pi === 0) el('polygon', { points: ptsAttr(R.eave), fill: 'none', stroke: '#64748b', 'stroke-width': P * 1.2, 'stroke-dasharray': `${P * 5} ${P * 4}`, 'pointer-events': 'none' });
+        else el('polygon', { points: ptsAttr(part.pts), fill: 'none', stroke: '#111827', 'stroke-width': P * 1.6, 'pointer-events': 'none' });
+        R.lines.forEach(([x1, z1, x2, z2]) => { if (under((x1 + x2) / 2, (z1 + z2) / 2)) return;
+          el('line', { x1, y1: z1, x2, y2: z2, stroke: '#475569', 'stroke-width': P * 1.6, 'stroke-linecap': 'round', 'pointer-events': 'none' }); }); }); }
     if (!S.house && !HO) [-1, 1].forEach(sd => el('line', { x1: sd * 22, y1: -40, x2: sd * 22, y2: 0, stroke: '#8e8c86', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 6} ${P * 4}` }));   // stock house corners
     if (S.house) {
       const H = S.house, W = H.wallWidthFt || 44;
@@ -2157,7 +2168,9 @@
         roof: !bump ? 'main' : old && old.roof !== 'main' ? old.roof : g.shape === 'bay' ? 'hip' : (g.w >= 14 || g.o > 8) ? 'gable' : 'shed' };
     });
     // the main wall onto the wall line, the house centred; everything else slides sideways with it
+    const roofKept = h.roof && window.HouseRoof && h.roof.key === HouseRoof.key(o);
     o.forEach(q => { q[0] = r2(q[0] - cx); q[1] = r2(q[1] - wall); });
+    if (roofKept) { h.roof.parts.forEach(pt => { if (pt.pts !== o) pt.pts = pt.pts.map(q => [r2(q[0] - cx), r2(q[1] - wall)]); }); h.roof.key = HouseRoof.key(o); }
     if (Math.abs(cx) > 0.001) { S.els.forEach(e => { if (e.pts) e.pts.forEach(q => { q[0] -= cx; }); if (typeof e.x === 'number') e.x -= cx; }); vb.x -= cx; }
     h.outlineKey = houseKey(h);
   }
@@ -2835,7 +2848,8 @@
     p.querySelectorAll('[data-hk]').forEach(inp => inp.addEventListener('change', () => {
       const k = inp.dataset.hk, h = ownHouse();
       if (k === 'split') { h.split = inp.value; if (h.split) h.roofStyle = 'gable-side'; }      // a split level has side-gable roofs
-      else if (k === 'roofStyle') { h.roofStyle = inp.value; if (h.roofStyle !== 'gable-side') h.split = ''; }
+      else if (k === 'roofStyle') { h.roofStyle = inp.value; if (h.roofStyle !== 'gable-side') h.split = '';
+        const m0 = h.roof?.parts?.[0]; if (m0 && window.HouseRoof) m0.gables = HouseRoof.styleGables(m0.pts, h.roofStyle); }
       else if (k === 'stories') { h.stories = +inp.value; if (h.outline) (h.segments || []).forEach(g => { g.stories = h.stories; }); }   // a drawn house is one height
       else if (k === 'walkout') h.walkout = !!inp.value;
       else if (k === 'shutters') h.shutters = !!inp.value;
@@ -3430,6 +3444,48 @@
     if (Number.isFinite(G.eaveFt)) { const up = G.eaveFt - (Number.isFinite(front) ? front : 0); h.stories = up < 14 ? 1 : up < 23 ? 2 : 3; }
     h.walkout = Number.isFinite(front) && Number.isFinite(rear) && front - rear > 6;
     if (h.outline) (h.segments || []).forEach(g => { g.stories = h.stories; });
+    h.roof = solarRoof(G, toPlan, (az) => { const e = Math.sin(rad(az)), n = Math.cos(rad(az)); return [e * c + n * s2, e * s2 - n * c]; }, h);
+  }
+  // The roof's parts as Google measured them (house-roof.js): the main roof and any lower wing.
+  // A side is a gable end when none of Google's planes drains to it (sides 10′ and longer); a
+  // wing's side against the taller wall is where its roof runs into that wall; a wing with its
+  // planes all draining one way is a shed roof.
+  function solarRoof(G, toPlan, dirOf, h) {
+    if (!window.HouseRoof || !h.outline || h.outline.length < 3) return null;
+    const inset = Math.max(0, Math.min(3, Number(houseInset) || 0)), r1 = (v) => Math.round(v * 10) / 10;
+    const plan = (o) => { const t = { pts: insetPts(o.map(toPlan), inset) }; tidyPts(t); return t.pts.map(q => [r1(q[0]), r1(q[1])]); };
+    const segs = (G.segments || []).filter(sg => sg.pitch > 3).map(sg => ({ p: toPlan([sg.e, sg.n]), d: dirOf(sg.az), pitch: sg.pitch, a: sg.areaFt2 || 1 }));
+    const dot = (u, v) => u[0] * v[0] + u[1] * v[1];
+    // which sides a plane drains to: each plane to the nearest side it faces that it lies behind
+    const served = (P, own) => { const N = HouseRoof.normals(P), hit = P.map(() => false);
+      own.forEach(sg => { let best = -1, bd = Infinity;
+        P.forEach((a, i) => { const b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+          if (dot(sg.d, N[i]) < 0.8) return; const s = dot([sg.p[0] - a[0], sg.p[1] - a[1]], u), d = -dot([sg.p[0] - a[0], sg.p[1] - a[1]], N[i]);
+          if (s > -3 && s < L + 3 && d > -1 && d < bd) { bd = d; best = i; } });
+        if (best >= 0) hit[best] = true; });
+      return hit; };
+    const len = (P, i) => { const a = P[i], b = P[(i + 1) % P.length]; return Math.hypot(b[0] - a[0], b[1] - a[1]); };
+    const main = G.parts?.main ? plan(G.parts.main) : h.outline.map(q => [q[0], q[1]]);
+    const inMain = segs.filter(sg => HouseRoof.inside(main, sg.p[0], sg.p[1]));
+    const mh = served(main, inMain), parts = [{ pts: main, drop: 0, pitch: null, gables: main.map((_, i) => !mh[i] && len(main, i) >= 10) }];
+    (G.parts?.low || []).forEach(lo => {
+      const P = plan(lo.outline); if (P.length < 3) return;
+      const N = HouseRoof.normals(P), own = segs.filter(sg => HouseRoof.inside(P, sg.p[0], sg.p[1]));
+      const abut = P.map((a, i) => { const b = P[(i + 1) % P.length], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; return HouseRoof.inside(main, m[0] + N[i][0] * 3, m[1] + N[i][1] * 3); });
+      const part = { pts: P, drop: Math.max(0, Number(lo.dropFt) || 0), pitch: null, abut, gables: P.map(() => false) };
+      if (own.length) {
+        const A = own.reduce((a, sg) => a + sg.a, 0), md = own.reduce((v, sg) => [v[0] + sg.d[0] * sg.a, v[1] + sg.d[1] * sg.a], [0, 0]), ml = Math.hypot(...md) || 1, mean = [md[0] / ml, md[1] / ml];
+        part.pitch = Math.max(1, Math.min(14, Math.round(12 * Math.tan(rad(own.reduce((a, sg) => a + sg.pitch * sg.a, 0) / A)) * 2) / 2));
+        if (own.every(sg => dot(sg.d, mean) > 0.7)) {
+          let best = -1, bs = -Infinity;
+          P.forEach((a, i) => { if (abut[i] || len(P, i) < 3) return; const sc = dot(N[i], mean) * 1000 + dot(a, mean); if (sc > bs) { bs = sc; best = i; } });
+          if (best >= 0 && dot(N[best], mean) > 0.7) part.shed = best;
+        }
+        if (part.shed == null) { const hit = served(P, own); part.gables = P.map((_, i) => !abut[i] && !hit[i] && len(P, i) >= 10); }
+      }
+      parts.push(part);
+    });
+    return { key: HouseRoof.key(h.outline), parts };
   }
   // The roof read from the overhead photo (api/_roof.js): the main roof's style, the roof over
   // each bump-out on the back wall and any gable over the back wall. Runs on its own after the
@@ -3606,6 +3662,7 @@
     $('b-elev')?.addEventListener('click', () => SHEETS.openElevations());
     drawPlan();
   }
+  if (window.HouseRoof) HouseRoof.whenReady(() => drawPlan());
   window.__ed = { S, stairInfo, takeoff, get sheets() { return SHEETS; }, get hwin() { return HWIN; }, load(els) { S.els = els; nextId = Math.max(...els.map(e => e.id)) + 1; sel = null; commit(); changed(); frame3D(); fitPlan(); } };
 })();
 </script>

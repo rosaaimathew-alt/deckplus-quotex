@@ -306,6 +306,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/straight-skeleton@3.0.0/dist/index.js"></script>
+<script src="/house-roof.js"></script>
 <script src="/paver-patterns.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
@@ -2609,11 +2610,11 @@
   }
 
   // ── A house from its outline ─────────────────────────────────────────────────
-  // The roof every wall's plane at the house's pitch, meeting in hips, valleys and ridges: the
-  // straight skeleton of the outline (CGAL, via the straight-skeleton library), 1′ of overhang.
-  let SKEL = false;
-  if (window.SkeletonBuilder) SkeletonBuilder.init().then(() => { SKEL = true; if (outlineRoofOk(HS())) build(); }).catch(() => {});
-  function outlineRoofOk(hs) { return !!(SKEL && hs && Array.isArray(hs.outline) && hs.outline.length >= 3 && hs.roofStyle === 'hip'); }
+  // Its parts and their roofs come from house-roof.js (every eave's plane at the pitch, meeting in
+  // hips, valleys and ridges, gable ends stood up as walls); a lower part (a one-story wing) has
+  // its own eaves, its roof running into the taller wall.
+  if (window.HouseRoof) HouseRoof.whenReady(() => { if (HouseRoof.parts(HS())) build(); });
+  function outlineRoofOk(hs) { return !!(window.HouseRoof && HouseRoof.ready && HouseRoof.parts(hs)); }
   const ccw = (P) => (P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) > 0 ? P : [...P].reverse());
   // the outline moved out by d at every side (corners mitred)
   const grow = (P, d) => P.map((p, i) => {
@@ -2622,54 +2623,76 @@
     const u1 = [n1[0] / l1, n1[1] / l1], u2 = [n2[0] / l2, n2[1] / l2], m = [u1[0] + u2[0], u1[1] + u2[1]], dot = u1[0] * m[0] + u1[1] * m[1];
     return Math.abs(dot) < 0.2 ? [p[0] + u2[0] * d, p[1] + u2[1] * d] : [p[0] + m[0] * d / dot, p[1] + m[1] * d / dot];
   });
-  const skelCache = new Map();
-  function skeletonOf(ring) {
-    const key = JSON.stringify(ring); if (skelCache.has(key)) return skelCache.get(key);
-    let out = null;
-    try { const r = SkeletonBuilder.buildFromPolygon([[...ring, ring[0]]]); if (r) out = r.polygons.map(poly => poly.map(i => r.vertices[i])); } catch { out = null; }
-    skelCache.set(key, out); return out;
+  // a board from p to q (3D points), its face turned out along the horizontal n
+  function board(p, q, w, h, m, n) {
+    const d = new THREE.Vector3(q[0] - p[0], q[1] - p[1], q[2] - p[2]), L = d.length(); if (L < 0.05) return;
+    const x = d.normalize(), z = new THREE.Vector3(n[0], 0, n[1]).normalize(), y = new THREE.Vector3().crossVectors(z, x).normalize(); z.crossVectors(x, y);
+    const ms = new THREE.Mesh(new THREE.BoxGeometry(L, h, w), m); ms.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+    ms.position.set((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2); ms.castShadow = true; G.add(ms);
   }
-  // Walls along the outline up to the eave E, the roof over them; returns the ridge's height.
-  function outlineHouse(outline, fTop, lowTop, E, pitch) {
-    const hs = HS(), rz = 0.55, k = Math.hypot(1, pitch);
-    // (plan x, z) → a ring counter-clockwise as the skeleton wants it, in (x, -z)
-    const P = ccw(outline.map(([x, z]) => [x, -z]));
+  const triMesh = (pos, uv, m) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
+    const ms = new THREE.Mesh(g, m); ms.castShadow = ms.receiveShadow = true; G.add(ms); return ms; };
+  // Every part's walls up to its eave, its roof over them. → { top: the ridge's height, parts: [{ walls, E, sides }] }
+  function outlineHouse(hs, fTop, lowTop, E, pitch) {
+    const rz = 0.55, out = { top: E, parts: [] };
+    // a prism over a ring given as (x, -z), from y0 up to y1
     const prism = (pts, y0, y1, m) => {
       if (y1 - y0 < 0.01) return null;
       const sh = new THREE.Shape(); sh.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach(q => sh.lineTo(q[0], q[1])); sh.closePath();
       const ms = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: y1 - y0, bevelEnabled: false }), m);
       ms.rotation.x = -Math.PI / 2; ms.position.y = y0; ms.castShadow = ms.receiveShadow = true; G.add(ms); return ms;
     };
-    prism(grow(P, 0.1), 0, fTop, M.concrete());
-    if (lowTop > fTop) prism(P, fTop, lowTop, specSiding({ siding: hs.lower, sidingColor: hs.lowerColor || '#9c4a36' }));
-    prism(P, lowTop, E, M.siding());
-    // the roof: every wall's plane, 1′ out past the wall, from the eave line up
-    const eave = grow(P, 1.0), faces = skeletonOf(eave);
-    const yb = E - 0.5 + (rz + 0.05) * k, kk = Math.hypot(1, pitch);
-    let top = yb;
-    if (faces) {
+    prism(grow(ccw(hs.outline.map(([x, z]) => [x, -z])), 0.1), 0, fTop, M.concrete());
+    const shingle = mat('hipShingle', () => { const m = M.shingle().clone(); m.side = THREE.DoubleSide; return m; });
+    const sidingDS = mat('sidingDS:' + (hs.siding || '') + (hs.sidingColor || ''), () => { const m = M.siding().clone(); m.side = THREE.DoubleSide; return m; });
+    HouseRoof.parts(hs).forEach(part => {
+      const R = HouseRoof.roof(part, 1.0); if (!R) return;
+      const pp = Number(part.pitch) > 0 ? Number(part.pitch) / 12 : pitch, k = Math.hypot(1, pp);
+      const Ep = Math.max(fTop + 7.5, E - (Number(part.drop) || 0)), low2 = Math.min(lowTop, Ep - 1);
+      const S2 = R.walls.map(([x, z]) => [x, -z]);
+      if (low2 > fTop) prism(S2, fTop, low2, specSiding({ siding: hs.lower, sidingColor: hs.lowerColor || '#9c4a36' }));
+      prism(S2, Math.max(fTop, low2), Ep, M.siding());
+      const yb = Ep - 0.5 + (rz + 0.05) * k, Y = (t) => yb + t * pp;
+      // the planes: shingles run along each plane's eave
       const pos = [], uv = [];
-      faces.forEach(f => {
+      R.faces.forEach(f => {
         if (f.length < 3) return;
-        // its eave: the two corners at time 0 (on the outline); u along it, v up the slope
         const low = f.filter(v => v[2] < 1e-6), a = low[0] || f[0], b2 = low[1] || f[1];
         const L = Math.hypot(b2[0] - a[0], b2[1] - a[1]) || 1, e = [(b2[0] - a[0]) / L, (b2[1] - a[1]) / L], n = [-e[1], e[0]];
-        const tri2 = THREE.ShapeUtils.triangulateShape(f.map(v => new THREE.Vector2(v[0], v[1])), []);
-        tri2.forEach(t => t.forEach(i => { const v = f[i], y = yb + v[2] * pitch; top = Math.max(top, y);
-          pos.push(v[0], y, -v[1]); uv.push((v[0] - a[0]) * e[0] + (v[1] - a[1]) * e[1], Math.abs((v[0] - a[0]) * n[0] + (v[1] - a[1]) * n[1]) * kk); }));
+        THREE.ShapeUtils.triangulateShape(f.map(v => new THREE.Vector2(v[0], v[1])), []).forEach(t => t.forEach(i => { const v = f[i], y = Y(v[2]); out.top = Math.max(out.top, y);
+          pos.push(v[0], y, v[1]); uv.push((v[0] - a[0]) * e[0] + (v[1] - a[1]) * e[1], Math.abs((v[0] - a[0]) * n[0] + (v[1] - a[1]) * n[1]) * k); }));
       });
-      const gr = new THREE.BufferGeometry(); gr.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gr.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gr.computeVertexNormals();
-      const rm = new THREE.Mesh(gr, mat('hipShingle', () => { const m = M.shingle().clone(); m.side = THREE.DoubleSide; return m; })); rm.castShadow = rm.receiveShadow = true; G.add(rm);
-    }
-    // fascia and gutter along every eave, soffit under the overhang
-    eave.forEach((a, i) => { const b2 = eave[(i + 1) % eave.length], L = Math.hypot(b2[0] - a[0], b2[1] - a[1]); if (L < 0.2) return;
-      const ang = Math.atan2(-(b2[1] - a[1]), b2[0] - a[0]), mx = (a[0] + b2[0]) / 2, mz = -(a[1] + b2[1]) / 2;
-      const f = B(L, 0.5, 0.1, M.trim(), mx, yb - 0.3, mz); f.rotation.y = -ang;
-      const g2 = B(L, 0.38, 0.4, M.gutter(), mx, yb - 0.22, mz); g2.rotation.y = -ang; });
-    const so = new THREE.Shape(); so.moveTo(eave[0][0], eave[0][1]); eave.slice(1).forEach(q => so.lineTo(q[0], q[1])); so.closePath();
-    const hole = new THREE.Path(); const Pr = [...P].reverse(); hole.moveTo(Pr[0][0], Pr[0][1]); Pr.slice(1).forEach(q => hole.lineTo(q[0], q[1])); hole.closePath(); so.holes.push(hole);
-    const sm = new THREE.Mesh(new THREE.ShapeGeometry(so), M.trim()); sm.rotation.x = -Math.PI / 2; sm.position.y = E - 0.03; G.add(sm);
-    return top;
+      if (pos.length) triMesh(pos, uv, shingle);
+      R.sides.forEach(sd => {
+        const dx = sd.b[0] - sd.a[0], dz = sd.b[1] - sd.a[1], L = Math.hypot(dx, dz); if (L < 0.2) return;
+        let nOut = [dz / L, -dx / L]; if ((sd.a[0] - sd.wa[0]) * nOut[0] + (sd.a[1] - sd.wa[1]) * nOut[1] < 0) nOut = [-nOut[0], -nOut[1]];
+        if (sd.kind === 'eave') {                                            // fascia and gutter
+          const ang = Math.atan2(dz, dx), mx = (sd.a[0] + sd.b[0]) / 2, mz = (sd.a[1] + sd.b[1]) / 2;
+          const f = B(L, 0.5, 0.1, M.trim(), mx, yb - 0.3, mz); f.rotation.y = -ang;
+          const g2 = B(L, 0.38, 0.4, M.gutter(), mx, yb - 0.22, mz); g2.rotation.y = -ang;
+          return;
+        }
+        if (sd.kind !== 'gable' || !sd.top) return;
+        // the gable wall: siding from the eave up under the roof, on the wall line
+        const wdx = sd.wb[0] - sd.wa[0], wdz = sd.wb[1] - sd.wa[1], Lw = Math.hypot(wdx, wdz); if (Lw < 0.5) return;
+        const uw = [wdx / Lw, wdz / Lw], tp = sd.top.map(v => [(v[0] - sd.wa[0]) * uw[0] + (v[1] - sd.wa[1]) * uw[1], Y(v[2]) - 0.12]);
+        const yAt = (u) => { for (let i = 0; i + 1 < tp.length; i++) { const p = tp[i], q = tp[i + 1]; if (u >= p[0] - 1e-6 && u <= q[0] + 1e-6) return q[0] - p[0] < 1e-6 ? Math.max(p[1], q[1]) : p[1] + (q[1] - p[1]) * (u - p[0]) / (q[0] - p[0]); } return u < tp[0][0] ? tp[0][1] : tp[tp.length - 1][1]; };
+        const poly = [[0, Ep], [Lw, Ep], [Lw, yAt(Lw)], ...tp.filter(p => p[0] > 0.01 && p[0] < Lw - 0.01).reverse(), [0, yAt(0)]].filter(p => Number.isFinite(p[1]));
+        if (poly.length >= 3) {
+          const gpos = [], guv = [];
+          THREE.ShapeUtils.triangulateShape(poly.map(p => new THREE.Vector2(p[0], p[1])), []).forEach(t => t.forEach(i => { const [u, y] = poly[i]; gpos.push(sd.wa[0] + uw[0] * u, y, sd.wa[1] + uw[1] * u); guv.push(u, y); }));
+          triMesh(gpos, guv, sidingDS);
+        }
+        // the rake: a board under the roof's edge
+        for (let i = 0; i + 1 < sd.top.length; i++) { const p = sd.top[i], q = sd.top[i + 1]; board([p[0], Y(p[2]) - 0.2, p[1]], [q[0], Y(q[2]) - 0.2, q[1]], 0.1, 0.5, M.trim(), nOut); }
+      });
+      // soffit under the overhang
+      const so = new THREE.Shape(); so.moveTo(R.eave[0][0], -R.eave[0][1]); R.eave.slice(1).forEach(q => so.lineTo(q[0], -q[1])); so.closePath();
+      const hole = new THREE.Path(), Wr = [...S2].reverse(); hole.moveTo(Wr[0][0], Wr[0][1]); Wr.slice(1).forEach(q => hole.lineTo(q[0], q[1])); hole.closePath(); so.holes.push(hole);
+      const sm = new THREE.Mesh(new THREE.ShapeGeometry(so), M.trim()); sm.rotation.x = -Math.PI / 2; sm.position.y = Ep - 0.03; G.add(sm);
+      out.parts.push({ walls: R.walls, E: Ep, sides: R.sides });
+    });
+    return out;
   }
 
   // The outline's back face at x (the wall farthest toward the yard there): where it is and which
@@ -2686,10 +2709,10 @@
   }
   // Windows along every straight wall of the outline 6′ or longer, one every 8′ on each floor,
   // facing out; kept 2′ from corners, clear of doors and porches.
-  function olWindows(outline, { stories, WIN_Y, STORY, E, doors, winClear }) {
+  function olWindows(outline, { stories, WIN_Y, STORY, E, doors, winClear, skip }) {
     const n = outline.length, area = outline.reduce((a, p, i) => { const q = outline[(i + 1) % n]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)
     outline.forEach((a, i) => {
-      const b = outline[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if (L < 6) return
+      const b = outline[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if (L < 6 || skip?.[i]) return
       // outward: the right of a→b on a ring that turns left (area > 0), else the left
       const ux = dx / L, uz = dz / L, nx = area > 0 ? uz : -uz, nz = area > 0 ? -ux : ux
       const ry = Math.atan2(nx, nz), count = Math.max(1, Math.floor((L - 4) / 8))
@@ -2769,8 +2792,8 @@
     // A house with its real outline and a hip roof (Google's measurements, or drawn): walls along
     // the outline and the roof built from it (outlineHouse). Otherwise the box house below.
     const OL = outlineRoofOk(hs) ? hs.outline : null;
-    let CG = [], ridgeTop = 0;
-    if (OL) ridgeTop = outlineHouse(OL, fTop, lowTop, E, pitch);
+    let CG = [], ridgeTop = 0, OLP = [];
+    if (OL) { const r = outlineHouse(hs, fTop, lowTop, E, pitch); ridgeTop = r.top; OLP = r.parts; }
     else {
     B(HW + 0.2, fTop, HD + 0.2, M.concrete(), hx, fTop / 2, -HD / 2);
     if (lowTop > fTop) {
@@ -2939,7 +2962,7 @@
     const porchSpans = att.filter(s => s.kind === 'porch').map(s => { const r = rect(s); return { a: r.x0, b: r.x1 }; });
     const winClear = (x, w) => { const a = x - w / 2 - 0.5, b = x + w / 2 + 0.5; return porchSpans.every(p => b <= p.a - 1.1 || a >= p.b + 1.1 || (a >= p.a + 0.3 && b <= p.b - 0.3)); };
     HOUSE_WIN.length = 0;
-    if (OL) olWindows(OL, { stories, WIN_Y, STORY, E, doors, winClear });
+    if (OL) OLP.forEach(p => olWindows(p.walls, { stories, WIN_Y, STORY, E: p.E, doors, winClear, skip: p.sides.map(sd => sd.kind === 'abut') }));
     else if (hs && hs.windows.length) {
       // Windows where they are in the photo (0 = left end of the wall, 1 = right end). These are
       // real, so they stay put; the editor slides the porch off them (it gets their spans).
