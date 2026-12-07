@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { X, Lock } from 'lucide-react'
 import FitTable from './FitTable'
 import { useStore, PORCH_COMPONENT_DEFAULTS } from '../store'
@@ -7,6 +7,7 @@ import { JIC_DEFAULT, jicAmount } from '../lib/jic'
 import { toBreakdown } from '../lib/priceList'
 import { scopeFor, countWords } from '../lib/scopeText'
 import { useJobMoney } from '../nav'
+import { newLineId } from '../lib/builderLines'
 import { PORCH_BUILD_DEFAULTS, PORCH_CATALOG_NAMES, sunroomLayout, SUN_KNEE_IN } from '../porchBuild'
 
 // ── Porch Remodel: an existing open porch made into a screen porch, a 3-season
@@ -138,7 +139,7 @@ export default function PorchRemodelPanel({ onClose, onAdd, initial, saved }) {
   ]
   const [comps, setComps] = useState(() => {
     const base = defaultComps()
-    if (!saved?.comps) return [...base, ...customComponents.map(toCustomComp)]
+    if (!saved?.comps) return base
     // A line saved before a row existed: add the missing rows, keep the saved ones.
     const have = new Set(saved.comps.map(c => c.key))
     const finishingAt = saved.comps.findIndex(c => c.key === 'finishing')
@@ -146,7 +147,21 @@ export default function PorchRemodelPanel({ onClose, onAdd, initial, saved }) {
     const kept = saved.comps
     return finishingAt < 0 ? [...kept, ...missing] : [...kept.slice(0, finishingAt), ...missing, ...kept.slice(finishingAt)]
   })
-  const patch = (key, p) => setComps(cs => cs.map(c => c.key === key ? { ...c, ...p } : c))
+  // The office's own extra rows (Formulas) always follow the saved list; a row's
+  // quantity, and a rate or cost typed here, are kept.
+  const allComps = [
+    ...comps.filter(c => !c.custom),
+    ...customComponents.map(src => {
+      const o = comps.find(c => c.custom && c.customId === src.id)
+      return { ...toCustomComp(src), ...(o ? { qty: o.qty, ...(o.edited ? { rate: o.rate, cost: o.cost, edited: true } : {}) } : {}) }
+    }),
+  ]
+  const patch = (key, p) => setComps(cs => {
+    const edited = 'rate' in p || 'cost' in p ? { edited: true } : {}
+    if (cs.some(c => c.key === key)) return cs.map(c => c.key === key ? { ...c, ...p, ...edited } : c)
+    const row = allComps.find(c => c.key === key)
+    return row ? [...cs, { ...row, ...p, ...edited }] : cs
+  })
 
   // The railing row follows the product picked.
   const pickRail = (k) => {
@@ -154,22 +169,7 @@ export default function PorchRemodelPanel({ onClose, onAdd, initial, saved }) {
     if (k) patch('rail', { ...fromRates('rail', b(k)), product: k })
   }
 
-  // Keep custom-component lines synced to the saved list (add/remove/refresh), keeping qty.
-  useEffect(() => {
-    setComps(cs => {
-      const ids = new Set(customComponents.map(c => c.id))
-      let next = cs.filter(c => !c.custom || ids.has(c.customId)).map(c => {
-        if (!c.custom) return c
-        const src = customComponents.find(x => x.id === c.customId)
-        return src ? { ...c, label: src.label, unit: src.unit, rate: src.rate, cost: src.cost } : c
-      })
-      const have = new Set(next.filter(c => c.custom).map(c => c.customId))
-      customComponents.forEach(c => { if (!have.has(c.id)) next = [...next, toCustomComp(c)] })
-      return next
-    })
-  }, [customComponents])   // eslint-disable-line react-hooks/exhaustive-deps
-
-  const rows = comps.filter(applies).map(c => {
+  const rows = allComps.filter(applies).map(c => {
     const qty = c.qty != null ? c.qty : autoQty(c.key)
     return { ...c, qty, line: qty * c.rate, lineCost: qty * c.cost }
   })
@@ -214,7 +214,7 @@ export default function PorchRemodelPanel({ onClose, onAdd, initial, saved }) {
   const add = () => {
     // JIC is built into the price — never its own line on the quote.
     onAdd([{
-      id: Date.now() + Math.random(),
+      id: newLineId(),
       catalogId: null,
       name: `Porch Remodel — ${kindMeta.label}${useAlum ? ', 2″×2″ aluminum frame' : ''} — ${W}′×${D}′`,
       section: 'Porch',
@@ -226,7 +226,7 @@ export default function PorchRemodelPanel({ onClose, onAdd, initial, saved }) {
       costMaterials: Math.round(cost),
       costSub: 0,
       breakdown: toBreakdown(rows, { jic }),   // the office's price list
-      builder: { tool: 'porch', state: { kind, width, depth, wallH, doors, sides, alum, heightIn, railProduct, kneeWallIn, doorWall, jic, comps } },
+      builder: { tool: 'porch', state: { kind, width, depth, wallH, doors, sides, alum, heightIn, railProduct, kneeWallIn, doorWall, jic, comps: allComps } },
     }])
   }
 

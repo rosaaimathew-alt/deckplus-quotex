@@ -13,6 +13,9 @@ import {
   PORCH_BUILD_DEFAULTS, PORCH_BUILD_INPUT_DEFAULTS, PORCH_TYPES, PORCH_BUILD_GROUPS, computePorchBuild, buildPorchScope,
 } from '../porchBuild'
 
+// A new quote line's id (the same kind every builder uses).
+export const newLineId = () => Date.now() + Math.random()
+
 const n = (v) => Number(v) || 0
 const ft = (v) => `${n(v)}’`
 
