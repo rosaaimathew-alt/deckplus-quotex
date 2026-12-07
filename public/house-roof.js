@@ -57,11 +57,11 @@
   };
 
   // A part's roof, overhang o (ft) at its eaves and gables. → {
-  //   walls: the wall line (plan x, z) — sides that abut a taller part pushed 2.5′ into it (both were drawn 1′ in from Google's roof edge),
+  //   walls: the wall line (plan x, z) — sides that abut a taller part run on into it,
   //   eave: the roof's edge (plan x, z),
   //   faces: the roof's planes, each [[x, z, t]…] (t: feet in from the eave; height = t × pitch),
   //   sides: per side { kind: 'eave' | 'gable' | 'abut', a, b (its eave corners), wa, wb (its wall
-  //          corners), top: the roof's edge along a gable or abutting side, [[x, z, t]…] from a to b },
+  //          corners), top: the roof's edge along a gable, [[x, z, t]…] from a to b },
   //   lines: the ridges, hips and valleys on the plan, [[x1, z1, x2, z2]…] } — or null.
   HR.roof = (part, o = 1) => {
     if (!HR.ready || !part || !Array.isArray(part.pts) || part.pts.length < 3) return null;
@@ -69,7 +69,9 @@
     let P = part.pts.map(([x, z]) => [x, -z]), map = (i) => i;
     if (area(P) < 0) { P = P.reverse(); map = (i) => (n - 2 - i + 2 * n) % n; }     // side i of the CCW ring is side map(i) of the part
     const kind = P.map((_, i) => { const j = map(i); return part.abut?.[j] ? 'abut' : part.shed != null ? (j === part.shed ? 'eave' : 'gable') : part.gables?.[j] ? 'gable' : 'eave'; });
-    const W = offset(P, kind.map(k => (k === 'abut' ? 2.5 : 0))), E = offset(P, kind.map(k => (k === 'abut' ? 2.5 : o)));
+    // a side against a taller part runs on under it (hidden in its walls) far enough for the roof to rise into them
+    const dA = 2.5 + Math.min(8, Math.sqrt(Math.abs(area(P))) / 2);
+    const W = offset(P, kind.map(k => (k === 'abut' ? dA : 0))), E = offset(P, kind.map(k => (k === 'abut' ? dA : o)));
     const side = (i) => { const a = E[i], b = E[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; return { a, b, L, u, nin: [-u[1], u[0]] }; };
     let faces = [];
     if (part.shed != null) {
@@ -87,14 +89,14 @@
       // a gable: its face's upper corners moved straight out onto the eave line (heights kept), so
       // the planes beside it run to the end and the face stands up as a wall
       const moved = new Map(), K = (v) => `${v[0].toFixed(4)},${v[1].toFixed(4)}`;
-      sk.forEach((f, fi) => { const i = own[fi]; if (i < 0 || kind[i] === 'eave') return; const s = side(i);
+      sk.forEach((f, fi) => { const i = own[fi]; if (i < 0 || kind[i] !== 'gable') return; const s = side(i);
         f.forEach(v => { if (v[2] < 1e-6 || moved.has(K(v))) return; const d = (v[0] - s.a[0]) * s.nin[0] + (v[1] - s.a[1]) * s.nin[1]; moved.set(K(v), [v[0] - s.nin[0] * d, v[1] - s.nin[1] * d, v[2]]); }); });
-      faces = sk.filter((f, fi) => own[fi] < 0 || kind[own[fi]] === 'eave').map(f => f.map(v => moved.get(K(v)) || v));
+      faces = sk.filter((f, fi) => own[fi] < 0 || kind[own[fi]] !== 'gable').map(f => f.map(v => moved.get(K(v)) || v));
     }
     // along each gable or abutting side: the roof's edge on the eave line, a → b
     const sides = kind.map((k, i) => {
       const s = side(i), out = { kind: k, a: s.a, b: s.b, wa: W[i], wb: W[(i + 1) % n], top: null };
-      if (k === 'eave') return out;
+      if (k !== 'gable') return out;
       const on = new Map();
       faces.forEach(f => f.forEach(v => { const d = Math.abs((v[0] - s.a[0]) * s.nin[0] + (v[1] - s.a[1]) * s.nin[1]), u = (v[0] - s.a[0]) * s.u[0] + (v[1] - s.a[1]) * s.u[1];
         if (d < 0.02 && u > -0.02 && u < s.L + 0.02) on.set(u.toFixed(3), [v[0], v[1], v[2], u]); }));

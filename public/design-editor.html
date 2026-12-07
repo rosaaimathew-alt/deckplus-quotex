@@ -1146,9 +1146,12 @@
       // the roof from above: its edge dashed, ridges, hips and valleys, a lower wing's walls
       const RP = window.HouseRoof?.ready && S.house?.outline === HO ? HouseRoof.parts(S.house) : null;
       (RP || []).forEach((part, pi) => { const R = HouseRoof.roof(part, 1); if (!R) return;
-        el('polygon', { points: ptsAttr(R.eave), fill: 'none', stroke: '#64748b', 'stroke-width': P * 1.2, 'stroke-dasharray': `${P * 5} ${P * 4}`, 'pointer-events': 'none' });
-        if (pi > 0) el('polygon', { points: ptsAttr(part.pts), fill: 'none', stroke: '#111827', 'stroke-width': P * 1.6, 'pointer-events': 'none' });
-        R.lines.forEach(([x1, z1, x2, z2]) => el('line', { x1, y1: z1, x2, y2: z2, stroke: '#475569', 'stroke-width': P * 1.6, 'stroke-linecap': 'round', 'pointer-events': 'none' })); }); }
+        // a lower wing's roof runs on under the main roof: only what shows is drawn
+        const under = (x, z) => pi > 0 && HouseRoof.inside(RP[0].pts, x, z);
+        if (pi === 0) el('polygon', { points: ptsAttr(R.eave), fill: 'none', stroke: '#64748b', 'stroke-width': P * 1.2, 'stroke-dasharray': `${P * 5} ${P * 4}`, 'pointer-events': 'none' });
+        else el('polygon', { points: ptsAttr(part.pts), fill: 'none', stroke: '#111827', 'stroke-width': P * 1.6, 'pointer-events': 'none' });
+        R.lines.forEach(([x1, z1, x2, z2]) => { if (under((x1 + x2) / 2, (z1 + z2) / 2)) return;
+          el('line', { x1, y1: z1, x2, y2: z2, stroke: '#475569', 'stroke-width': P * 1.6, 'stroke-linecap': 'round', 'pointer-events': 'none' }); }); }); }
     if (!S.house && !HO) [-1, 1].forEach(sd => el('line', { x1: sd * 22, y1: -40, x2: sd * 22, y2: 0, stroke: '#8e8c86', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 6} ${P * 4}` }));   // stock house corners
     if (S.house) {
       const H = S.house, W = H.wallWidthFt || 44;
