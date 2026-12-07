@@ -53,7 +53,8 @@ function projOf(code, x0, hint) {
 // A GeoTIFF's first band and where it sits: { w, h, x0, y0, rx, ry, code, data }
 async function tiffRaw(buf) {
   const tiff = await fromArrayBuffer(buf), img = await tiff.getImage()
-  const [x0, y0] = img.getOrigin(), [rx, ry] = img.getResolution()
+  // Google's files are north-up: rows run south from the top edge, whatever sign the file's scale has
+  const [x0, y0] = img.getOrigin(), [rx, ry0] = img.getResolution(), ry = -Math.abs(ry0)
   const keys = img.getGeoKeys() || {}
   return { w: img.getWidth(), h: img.getHeight(), x0, y0, rx, ry, code: Number(keys.ProjectedCSTypeGeoKey) || Number(keys.GeographicTypeGeoKey) || 0, data: (await img.readRasters())[0] }
 }
@@ -271,7 +272,28 @@ async function fetchRaw({ lon, lat, key = process.env.GOOGLE_SOLAR_KEY, doFetch 
   }
 }
 
-function buildHouse(raw, toFeet, note) {
+// Files saved before the north-up fix: rows were read running north, and the cut-down file's top
+// edge moved the wrong way. Turned the right way up, then put back where Google's planes sit on
+// the height map (each plane's middle at its measured height), to the nearest row.
+export function upright(raw) {
+  if (!(raw?.mask?.ry > 0)) return raw
+  const flip = (g) => ({ ...g, ry: -g.ry })
+  const segs = (raw.insights?.segs || []).filter(sg => sg.center && Number.isFinite(sg.planeHeightAtCenterMeters))
+  const bc = [raw.insights.center.longitude, raw.insights.center.latitude]
+  let best = { dy: 0, miss: Infinity }
+  for (let dy = -24; dy <= 24; dy++) {
+    const d = gridOf(unpackGrid({ ...flip(raw.dsm), y0: raw.dsm.y0 + dy * raw.dsm.ry }), bc)
+    let miss = 0, n = 0
+    segs.forEach(sg => { const [c, r] = d.pixel(sg.center.longitude, sg.center.latitude); const v = c >= 0 && r >= 0 && c < d.w && r < d.h ? d.data[r * d.w + c] : NaN
+      if (Number.isFinite(v)) { miss += Math.abs(v - sg.planeHeightAtCenterMeters); n++ } })
+    if (n >= Math.max(1, segs.length * 0.8) && miss / n < best.miss) best = { dy, miss: miss / n }
+  }
+  const move = (g) => ({ ...flip(g), y0: g.y0 + best.dy * g.ry })
+  return { ...raw, mask: move(raw.mask), dsm: move(raw.dsm) }
+}
+
+function buildHouse(raw0, toFeet, note) {
+  const raw = upright(raw0)
   const ins = raw.insights, bc = [ins.center.longitude, ins.center.latitude], k = Math.cos(bc[1] * Math.PI / 180)
   const mask = gridOf(unpackGrid(raw.mask), bc), dsm = gridOf(unpackGrid(raw.dsm), bc)
   let roofPx = 0; for (const v of mask.data) if (v > 0) roofPx++
