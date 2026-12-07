@@ -305,6 +305,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/straight-skeleton@3.0.0/dist/index.js"></script>
 <script src="/paver-patterns.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
@@ -2607,6 +2608,105 @@
     if (sp) stairs(s, fy, -col / 2);
   }
 
+  // ── A house from its outline ─────────────────────────────────────────────────
+  // The roof every wall's plane at the house's pitch, meeting in hips, valleys and ridges: the
+  // straight skeleton of the outline (CGAL, via the straight-skeleton library), 1′ of overhang.
+  let SKEL = false;
+  if (window.SkeletonBuilder) SkeletonBuilder.init().then(() => { SKEL = true; if (outlineRoofOk(HS())) build(); }).catch(() => {});
+  function outlineRoofOk(hs) { return !!(SKEL && hs && Array.isArray(hs.outline) && hs.outline.length >= 3 && hs.roofStyle === 'hip'); }
+  const ccw = (P) => (P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) > 0 ? P : [...P].reverse());
+  // the outline moved out by d at every side (corners mitred)
+  const grow = (P, d) => P.map((p, i) => {
+    const a = P[(i + P.length - 1) % P.length], b = P[(i + 1) % P.length];
+    const n1 = [(p[1] - a[1]), -(p[0] - a[0])], n2 = [(b[1] - p[1]), -(b[0] - p[0])], l1 = Math.hypot(...n1) || 1, l2 = Math.hypot(...n2) || 1;
+    const u1 = [n1[0] / l1, n1[1] / l1], u2 = [n2[0] / l2, n2[1] / l2], m = [u1[0] + u2[0], u1[1] + u2[1]], dot = u1[0] * m[0] + u1[1] * m[1];
+    return Math.abs(dot) < 0.2 ? [p[0] + u2[0] * d, p[1] + u2[1] * d] : [p[0] + m[0] * d / dot, p[1] + m[1] * d / dot];
+  });
+  const skelCache = new Map();
+  function skeletonOf(ring) {
+    const key = JSON.stringify(ring); if (skelCache.has(key)) return skelCache.get(key);
+    let out = null;
+    try { const r = SkeletonBuilder.buildFromPolygon([[...ring, ring[0]]]); if (r) out = r.polygons.map(poly => poly.map(i => r.vertices[i])); } catch { out = null; }
+    skelCache.set(key, out); return out;
+  }
+  // Walls along the outline up to the eave E, the roof over them; returns the ridge's height.
+  function outlineHouse(outline, fTop, lowTop, E, pitch) {
+    const hs = HS(), rz = 0.55, k = Math.hypot(1, pitch);
+    // (plan x, z) → a ring counter-clockwise as the skeleton wants it, in (x, -z)
+    const P = ccw(outline.map(([x, z]) => [x, -z]));
+    const prism = (pts, y0, y1, m) => {
+      if (y1 - y0 < 0.01) return null;
+      const sh = new THREE.Shape(); sh.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach(q => sh.lineTo(q[0], q[1])); sh.closePath();
+      const ms = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: y1 - y0, bevelEnabled: false }), m);
+      ms.rotation.x = -Math.PI / 2; ms.position.y = y0; ms.castShadow = ms.receiveShadow = true; G.add(ms); return ms;
+    };
+    prism(grow(P, 0.1), 0, fTop, M.concrete());
+    if (lowTop > fTop) prism(P, fTop, lowTop, specSiding({ siding: hs.lower, sidingColor: hs.lowerColor || '#9c4a36' }));
+    prism(P, lowTop, E, M.siding());
+    // the roof: every wall's plane, 1′ out past the wall, from the eave line up
+    const eave = grow(P, 1.0), faces = skeletonOf(eave);
+    const yb = E - 0.5 + (rz + 0.05) * k, kk = Math.hypot(1, pitch);
+    let top = yb;
+    if (faces) {
+      const pos = [], uv = [];
+      faces.forEach(f => {
+        if (f.length < 3) return;
+        // its eave: the two corners at time 0 (on the outline); u along it, v up the slope
+        const low = f.filter(v => v[2] < 1e-6), a = low[0] || f[0], b2 = low[1] || f[1];
+        const L = Math.hypot(b2[0] - a[0], b2[1] - a[1]) || 1, e = [(b2[0] - a[0]) / L, (b2[1] - a[1]) / L], n = [-e[1], e[0]];
+        const tri2 = THREE.ShapeUtils.triangulateShape(f.map(v => new THREE.Vector2(v[0], v[1])), []);
+        tri2.forEach(t => t.forEach(i => { const v = f[i], y = yb + v[2] * pitch; top = Math.max(top, y);
+          pos.push(v[0], y, -v[1]); uv.push((v[0] - a[0]) * e[0] + (v[1] - a[1]) * e[1], Math.abs((v[0] - a[0]) * n[0] + (v[1] - a[1]) * n[1]) * kk); }));
+      });
+      const gr = new THREE.BufferGeometry(); gr.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gr.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gr.computeVertexNormals();
+      const rm = new THREE.Mesh(gr, mat('hipShingle', () => { const m = M.shingle().clone(); m.side = THREE.DoubleSide; return m; })); rm.castShadow = rm.receiveShadow = true; G.add(rm);
+    }
+    // fascia and gutter along every eave, soffit under the overhang
+    eave.forEach((a, i) => { const b2 = eave[(i + 1) % eave.length], L = Math.hypot(b2[0] - a[0], b2[1] - a[1]); if (L < 0.2) return;
+      const ang = Math.atan2(-(b2[1] - a[1]), b2[0] - a[0]), mx = (a[0] + b2[0]) / 2, mz = -(a[1] + b2[1]) / 2;
+      const f = B(L, 0.5, 0.1, M.trim(), mx, yb - 0.3, mz); f.rotation.y = -ang;
+      const g2 = B(L, 0.38, 0.4, M.gutter(), mx, yb - 0.22, mz); g2.rotation.y = -ang; });
+    const so = new THREE.Shape(); so.moveTo(eave[0][0], eave[0][1]); eave.slice(1).forEach(q => so.lineTo(q[0], q[1])); so.closePath();
+    const hole = new THREE.Path(); const Pr = [...P].reverse(); hole.moveTo(Pr[0][0], Pr[0][1]); Pr.slice(1).forEach(q => hole.lineTo(q[0], q[1])); hole.closePath(); so.holes.push(hole);
+    const sm = new THREE.Mesh(new THREE.ShapeGeometry(so), M.trim()); sm.rotation.x = -Math.PI / 2; sm.position.y = E - 0.03; G.add(sm);
+    return top;
+  }
+
+  // The outline's back face at x (the wall farthest toward the yard there): where it is and which
+  // way it faces, so a door sits on it. null where no wall crosses x.
+  function olWallAt(outline, x) {
+    let best = null
+    outline.forEach((a, i) => { const b = outline[(i + 1) % outline.length]; if ((a[0] - x) * (b[0] - x) > 0 || Math.abs(b[0] - a[0]) < 1e-6) return
+      const z = a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1]); if (!best || z > best.z) best = { z, a, b } })
+    if (!best) return null
+    // the wall's normal that points toward the yard (+z): a door group faces +z, turned to it
+    const dx = best.b[0] - best.a[0], dz = best.b[1] - best.a[1], L = Math.hypot(dx, dz) || 1
+    let nx = -dz / L, nz = dx / L; if (nz < 0) { nx = -nx; nz = -nz }
+    return { z: best.z + 0.02, ry: Math.atan2(nx, nz) }
+  }
+  // Windows along every straight wall of the outline 6′ or longer, one every 8′ on each floor,
+  // facing out; kept 2′ from corners, clear of doors and porches.
+  function olWindows(outline, { stories, WIN_Y, STORY, E, doors, winClear }) {
+    const n = outline.length, area = outline.reduce((a, p, i) => { const q = outline[(i + 1) % n]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)
+    outline.forEach((a, i) => {
+      const b = outline[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if (L < 6) return
+      // outward: the right of a→b on a ring that turns left (area > 0), else the left
+      const ux = dx / L, uz = dz / L, nx = area > 0 ? uz : -uz, nz = area > 0 ? -ux : ux
+      const ry = Math.atan2(nx, nz), count = Math.max(1, Math.floor((L - 4) / 8))
+      for (let k = 0; k < count; k++) {
+        const t = 2 + (L - 4) * (k + 0.5) / count, x = a[0] + ux * t, z = a[1] + uz * t
+        const back = nz > 0.7
+        if (back && !winClear(x, 3)) continue
+        for (let st = 1; st <= stories; st++) {
+          const y = WIN_Y + (st - 1) * STORY; if (y + 2.3 > E - 0.8) continue
+          if (st === 1 && back && doors.some(d => Math.abs(x - d.x) < d.w / 2 + 2.2)) continue
+          windowAt(group(x + nx * 0.02, y, z + nz * 0.02, ry), 3, 4.6)
+          if (st === 1 && back) HOUSE_WIN.push([x - 2, x + 2])
+        }
+      }
+    })
+  }
+
   const HOUSE_WIN = [];      // first-floor back-wall windows of a photo-matched house, [x0, x1] with trim
   function buildHouse(att) {
     const FF = S.H;
@@ -2665,8 +2765,14 @@
       E = need || stories > 1 ? Math.max(E, matchE) : matchE;          // wall-tie / shed-tie porches (or an upper story) need the wall higher
     }
     const fTop = hs?.walkout ? 0.8 : Math.min(Math.max(FF - 0.6, 0.8), 2.6);   // a walkout shows its lower level
-    B(HW + 0.2, fTop, HD + 0.2, M.concrete(), hx, fTop / 2, -HD / 2);
     const lowTop = hs && hs.lower && hs.lower !== 'none' ? Math.min(E - 1, fTop + Math.max(1, hs.lowerHeightFt || 3)) : fTop;
+    // A house with its real outline and a hip roof (Google's measurements, or drawn): walls along
+    // the outline and the roof built from it (outlineHouse). Otherwise the box house below.
+    const OL = outlineRoofOk(hs) ? hs.outline : null;
+    let CG = [], ridgeTop = 0;
+    if (OL) ridgeTop = outlineHouse(OL, fTop, lowTop, E, pitch);
+    else {
+    B(HW + 0.2, fTop, HD + 0.2, M.concrete(), hx, fTop / 2, -HD / 2);
     if (lowTop > fTop) {
       B(HW + 0.04, lowTop - fTop, HD + 0.04, specSiding({ siding: hs.lower, sidingColor: hs.lowerColor || '#9c4a36' }), hx, fTop + (lowTop - fTop) / 2, -HD / 2);
       B(HW + 0.3, 0.12, HD + 0.3, M.trim(), hx, lowTop + 0.04, -HD / 2);                 // sill cap where the materials meet
@@ -2681,7 +2787,7 @@
       B(0.42, RISE, 0.12, M.trim(), hx + split * (HW / 2 - 0.15), E + RISE / 2, 0.06); B(0.12, RISE, 0.42, M.trim(), hx + split * (HW / 2 + 0.06), E + RISE / 2, -0.15);
     }
     const run = HD / 2 + 1.0, yr = E - 0.5 + run * pitch;          // 1′ overhang, same as the porch
-    let ridgeTop = yr;
+    ridgeTop = yr;
     if (roofStyle === 'gable-front') {
       // Ridge runs from the back wall to the front of the house: a gable faces the yard.
       const runX = HW / 2 + 1.0, yrx = E - 0.5 + runX * pitch; ridgeTop = yrx;
@@ -2775,7 +2881,7 @@
       }
     });
     // Cross gables rising from the back wall into the main roof (side-gable or hip main roof).
-    const CG = roofStyle === 'gable-front' || !hs ? [] : (hs.crossGables || []).map(c => ({ cx: hx + (c.center - 0.5) * wallWs, w: Math.min(c.widthFt, wallWs - 2) }));
+    CG = roofStyle === 'gable-front' || !hs ? [] : (hs.crossGables || []).map(c => ({ cx: hx + (c.center - 0.5) * wallWs, w: Math.min(c.widthFt, wallWs - 2) }));
     CG.forEach(({ cx, w }) => {
       const half = w / 2, apex = E + half * pitch, ov = 0.8;
       // the gable wall, set 1′ proud of the wall so it carries over the eave
@@ -2799,7 +2905,6 @@
       B(sx, top - y0, sz, cm, cx2, (top + y0) / 2, cz2);
       B(sx + 0.5, 0.35, sz + 0.5, M.concrete(), cx2, top + 0.17, cz2);
     }
-    const WIN_Y = Math.min(FF + 5.3, E - 3.1);                        // window heads stay under the eave
     const gy = E - 0.5 + rz * k - 0.22;                               // same formula as the porch gutter
     if (roofStyle === 'gable-front') [-1, 1].forEach(sd => { B(0.4, 0.38, HD + 2.15, M.gutter(), hx + sd * (HW / 2 + 1.25), gy, -HD / 2); B(1.0, 0.05, HD + 2, M.trim(), hx + sd * (HW / 2 + 0.5), E - 0.03, -HD / 2, { cast: false }); });
     else if (split) {                                                 // a gutter and soffit along each half's own eave
@@ -2810,9 +2915,11 @@
       B(HW + 2, 0.05, 1.0, M.trim(), hx, E - 0.03, 0.5, { cast: false });   // soffit
     }
     [-1, 1].forEach(sd => { const x = hx + sd * (HW / 2 + 0.5), g2 = gy + (sd === split ? RISE : 0); B(0.22, g2 - 0.4, 0.18, M.gutter(), x, (g2 + 0.4) / 2, 1.3); B(0.22, 0.2, 0.9, M.gutter(), x, 0.2, 1.75); });
+    }
 
     // A door into each porch, windows in the gaps. A deck or landing gets no made-up door: a
     // sliding door shows only where the rep put one on the house (or the photo showed one).
+    const WIN_Y = Math.min(FF + 5.3, E - 3.1);                        // window heads stay under the eave
     const slide = (o, half) => Math.max(-half, Math.min(half, Number(o) || 0));                 // the door stays behind its porch
     const doors = att.filter(s => s.kind === 'porch').map(s => ({ x: s.x + slide(s.hdoor, s.w / 2 - 2.5), w: 3, y: s.floor === 'patio' ? 0.33 : FF, kind: s.kind }));
     // A house matched from a photo has its own doors where the photo shows them (not made-up ones).
@@ -2824,13 +2931,16 @@
         doors.push({ x, w: d.kind === 'slider' ? 6 : 3, y: onPatioPorch ? 0.33 : FF, kind: d.kind === 'slider' ? 'deck' : 'porch' });
       });
     }
-    doors.forEach(d => { const g = group(d.x, d.y, bumpDepthAt(d.x)); d.kind === 'deck' ? sliderDoor(g) : entryDoor(g); });
+    // (a house built from its outline: each door on the outline's back wall where it is)
+    const wallAt = (x) => { if (!OL) return { z: bumpDepthAt(x), ry: 0 }; const w2 = olWallAt(OL, x); return w2 || { z: 0, ry: 0 }; };
+    doors.forEach(d => { const wa = wallAt(d.x), g = group(d.x, d.y, wa.z, wa.ry); d.kind === 'deck' ? sliderDoor(g) : entryDoor(g); });
     // A porch (walls + 1′ roof overhang) never cuts through a window: the window is either
     // clear of the overhang or wholly inside the porch walls.
     const porchSpans = att.filter(s => s.kind === 'porch').map(s => { const r = rect(s); return { a: r.x0, b: r.x1 }; });
     const winClear = (x, w) => { const a = x - w / 2 - 0.5, b = x + w / 2 + 0.5; return porchSpans.every(p => b <= p.a - 1.1 || a >= p.b + 1.1 || (a >= p.a + 0.3 && b <= p.b - 0.3)); };
     HOUSE_WIN.length = 0;
-    if (hs && hs.windows.length) {
+    if (OL) olWindows(OL, { stories, WIN_Y, STORY, E, doors, winClear });
+    else if (hs && hs.windows.length) {
       // Windows where they are in the photo (0 = left end of the wall, 1 = right end). These are
       // real, so they stay put; the editor slides the porch off them (it gets their spans).
       const wallW = Math.min(HW, hs.wallWidthFt);
@@ -2884,14 +2994,14 @@
           windowAt(group(x0, Math.max(fTop + 2, WIN_Y + RISE - STORY), 0), 3, 3);
       }
     }
-    for (let st = 1; st <= stories; st++) [-1, 1].forEach(sd => [-7, -19].forEach(z => windowAt(group(hx + sd * HW / 2, WIN_Y + (st - 1) * STORY + (sd === split ? RISE : 0), z, sd * Math.PI / 2), 3, 4.6)));
+    if (!OL) for (let st = 1; st <= stories; st++) [-1, 1].forEach(sd => [-7, -19].forEach(z => windowAt(group(hx + sd * HW / 2, WIN_Y + (st - 1) * STORY + (sd === split ? RISE : 0), z, sd * Math.PI / 2), 3, 4.6)));
 
     // Landscaping beds in front of the house where nothing is built.
     const spans = [...att.map(s => [rect(s).x0 - 1, rect(s).x1 + 1]), ...freeAt.map(p => [p.houseSpan[0] - 1, p.houseSpan[1] + 1]),
       ...S.sections.filter(s => offHouse(s) && rect(s).z0 < 5).map(s => { const q = s.pts ? s.pts.map(v => v[0]) : [rect(s).x0, rect(s).x1]; return [Math.min(...q) - 1, Math.max(...q) + 1]; }),
       ...(S.free?.plats || []).filter(p => !p.houseSpan && Math.min(...p.pts.map(v => v[1])) < 5).map(p => [Math.min(...p.pts.map(v => v[0])) - 1, Math.max(...p.pts.map(v => v[0])) + 1]),
       ...(S.free?.yard || []).filter(y => y.z - (y.d || 0) / 2 < 5).map(y => [y.x - (y.w || 2) / 2 - 0.5, y.x + (y.w || 2) / 2 + 0.5])];
-    if (hs?.beds !== 'none') subtract(hx - HW / 2, hx + HW / 2, spans).forEach(([a, b]) => {
+    if (hs?.beds !== 'none' && !OL) subtract(hx - HW / 2, hx + HW / 2, spans).forEach(([a, b]) => {
       if (b - a < 3) return;
       B(b - a, 0.12, 3.4, M.mulch(), (a + b) / 2, 0.06, 1.9, { cast: false });
       for (let x = a + 1.8; x < b - 1.2; x += 3.4) shrub(x + (R() - 0.5) * 0.6, 2 + (R() - 0.5) * 0.5, 1.0 + R() * 0.45);
