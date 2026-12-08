@@ -1133,11 +1133,11 @@
 
   // ═══ History ═════════════════════════════════════════════════════════════
   const hist = [], fut = [];
-  const snap = () => JSON.stringify({ v: 2, els: S.els, color: S.color, build: S.build, nextId, house: S.house || null, lot: S.lot || null, share: S.share !== false, planNotes: S.planNotes ?? null });
+  const snap = () => JSON.stringify({ v: 2, els: S.els, color: S.color, build: S.build, nextId, house: S.house || null, lot: S.lot || null, share: S.share !== false, planNotes: S.planNotes ?? null, textSize: S.textSize || null });
   let lastSaved = snap();
   let onChange = () => {};        // set once the saved design has loaded (see Save to the proposal)
   function commit() { syncHouseShape(); if (S.house?.cuts?.length) rebuildSections(S.house); const now = snap(); if (now === lastSaved) return; hist.push(lastSaved); if (hist.length > 100) hist.shift(); fut.length = 0; lastSaved = now; refreshButtons(); onChange(); publish(); }
-  function restore(json) { const o = JSON.parse(json); S.els = o.els; S.color = o.color; S.house = o.house || null; S.lot = o.lot || null; S.planNotes = o.planNotes ?? null; S.share = o.share !== false; if ($('b-share')) $('b-share').checked = S.share; if (typeof shareNote === 'function') shareNote(); S.build = { ...BUILD_DEF, ...(o.build || legacyBuild(o.color)) }; nextId = o.nextId; lastSaved = json; if (!byId(sel)) sel = null; changed(); }
+  function restore(json) { const o = JSON.parse(json); S.els = o.els; S.color = o.color; S.house = o.house || null; S.lot = o.lot || null; S.planNotes = o.planNotes ?? null; S.textSize = o.textSize || null; S.share = o.share !== false; if ($('b-share')) $('b-share').checked = S.share; if (typeof shareNote === 'function') shareNote(); S.build = { ...BUILD_DEF, ...(o.build || legacyBuild(o.color)) }; nextId = o.nextId; lastSaved = json; if (!byId(sel)) sel = null; changed(); }
   function undo() { if (!hist.length) return; fut.push(snap()); restore(hist.pop()); refreshButtons(); onChange(); publish(); }
   function redo() { if (!fut.length) return; hist.push(snap()); restore(fut.pop()); refreshButtons(); onChange(); publish(); }
   // To the builder that opened this drawing: its measurements, a moment after each change.
@@ -1164,6 +1164,10 @@
   const el = (tag, attrs, parent) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); (parent || svg).appendChild(n); return n; };
   const ptsAttr = (pts) => pts.map(p => p.map(v => v.toFixed(3)).join(',')).join(' ');
   const px = () => EXPORT ? EXPORT.P : vb.w / Math.max(1, svg.getBoundingClientRect().width);   // feet per screen pixel (per point on the sheet)
+  // Text size on the printed plan, chosen per drawing (Plans): Small is the old size (about 6 pt
+  // on paper), Large about 14 pt. Shown in the Plans step too, so what will crowd or be cut is seen.
+  const TEXT_SIZES = { small: 1, medium: 1.6, large: 2.3 };
+  const textScale = () => (EXPORT || STEP === 'plans' ? TEXT_SIZES[S.textSize] || 1 : 1);
 
   function drawPlan() {
     migrateStairs(); syncHouseShape();
@@ -1171,7 +1175,7 @@
     const zp = $('z-pct'); if (zp) zp.textContent = Math.round((svg.getBoundingClientRect().width || 1200) / vb.w / 0.24) + '%';
     svg.setAttribute('viewBox', `${vb.x} ${vb.z} ${vb.w} ${h}`);
     svg.innerHTML = '';
-    const P = px();
+    const P = px(), PT = P * textScale();   // PT: the labels' size (Plans › Text size, on the sheet and in the Plans step)
     // grid: 1′ fine, 5′ bold
     const g = el('g', {});
     if (!EXPORT) for (let x = Math.floor(vb.x); x <= vb.x + vb.w; x++) el('line', { x1: x, y1: vb.z, x2: x, y2: vb.z + h, stroke: x % 5 ? 'var(--grid)' : 'var(--grid2)', 'stroke-width': P * (x % 5 ? 1 : 1.4) }, g);
@@ -1200,11 +1204,11 @@
           el('line', { x1, y1: z1, x2, y2: z2, stroke: '#475569', 'stroke-width': P * 1.6, 'stroke-linecap': 'round', 'pointer-events': 'none' }); });
         // sections: each part's stories in its middle
         if (S.house?.cuts?.length && part.pts && STEP === 'house') { const xs2 = part.pts.map(q => q[0]), zs2 = part.pts.map(q => q[1]), st2 = Math.round(((S.house.stories || 1) - (part.drop || 0) / 9.5) * 2) / 2;
-          const t2 = el('text', { x: (Math.min(...xs2) + Math.max(...xs2)) / 2, y: (Math.min(...zs2) + Math.max(...zs2)) / 2, 'font-size': P * 13, 'text-anchor': 'middle', fill: '#7c3aed', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 800, 'pointer-events': 'none' }); t2.textContent = `${st2 === 1.5 ? '1½' : st2} STORY`; }
+          const t2 = el('text', { x: (Math.min(...xs2) + Math.max(...xs2)) / 2, y: (Math.min(...zs2) + Math.max(...zs2)) / 2, 'font-size': PT * 13, 'text-anchor': 'middle', fill: '#7c3aed', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 800, 'pointer-events': 'none' }); t2.textContent = `${st2 === 1.5 ? '1½' : st2} STORY`; }
         // gable ends: the wall drawn red with its label (Roof sides switches them)
         if (STEP === 'house' && !CUSTOMER && !EXPORT) R.sides.forEach(sd => { if (sd.kind !== 'gable') return; const [a, b] = [sd.wa, sd.wb], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
           el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#b03a2e', 'stroke-width': P * 5, 'stroke-linecap': 'round', 'pointer-events': 'none' });
-          const t = el('text', { x: m[0], y: m[1] - P * 8, 'font-size': P * 10, 'text-anchor': 'middle', fill: '#b03a2e', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'pointer-events': 'none' }); t.textContent = 'GABLE'; }); }); }
+          const t = el('text', { x: m[0], y: m[1] - P * 8, 'font-size': PT * 10, 'text-anchor': 'middle', fill: '#b03a2e', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'pointer-events': 'none' }); t.textContent = 'GABLE'; }); }); }
     if (HO && S.house?.cuts?.length && STEP === 'house') { const zs3 = HO.map(q => q[1]); S.house.cuts.forEach(c => el('line', { x1: c, y1: Math.min(...zs3) - 2, x2: c, y2: Math.max(...zs3) + 2, stroke: '#7c3aed', 'stroke-width': P * 2.5, 'stroke-dasharray': `${P * 8} ${P * 5}`, 'pointer-events': 'none' })); }
     if (!S.house && !HO) [-1, 1].forEach(sd => el('line', { x1: sd * 22, y1: -40, x2: sd * 22, y2: 0, stroke: '#8e8c86', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 6} ${P * 4}` }));   // stock house corners
     if (S.house) {
@@ -1221,7 +1225,7 @@
             el('line', { x1: x + o, y1: out, x2: x + w - o, y2: out, stroke: 'transparent', 'stroke-width': P * 14, 'data-hd': `segout:${si}`, style: 'cursor:ns-resize' });
             el('rect', { x: x + w / 2 - P * 9, y: out - P * 3.5, width: P * 18, height: P * 7, rx: P * 3, fill: '#1d758b', stroke: '#fff', 'stroke-width': P, 'data-hd': `segout:${si}`, style: 'cursor:ns-resize' });
           }
-          const t = el('text', { x: x + w / 2, y: out / 2 + P * 4, 'font-size': P * 10, 'text-anchor': 'middle', fill: '#6d6b66', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'pointer-events': 'none' }); t.textContent = `${g.shape === 'bay' ? 'BAY' : 'BUMP-OUT'} ${fmt(w)} × ${fmt(out)}`;
+          const t = el('text', { x: x + w / 2, y: out / 2 + P * 4, 'font-size': PT * 10, 'text-anchor': 'middle', fill: '#6d6b66', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'pointer-events': 'none' }); t.textContent = `${g.shape === 'bay' ? 'BAY' : 'BUMP-OUT'} ${fmt(w)} × ${fmt(out)}`;
         }
         x += w;
       });
@@ -1230,7 +1234,7 @@
       (H.crossGables || []).forEach((c, ci) => {
         const cx = (c.center - 0.5) * W, hw = c.widthFt / 2;
         el('polygon', { points: ptsAttr([[cx - hw, -0.15], [cx, -Math.min(4, hw * 0.6)], [cx + hw, -0.15]]), fill: 'rgba(176,58,46,.06)', stroke: '#b03a2e', 'stroke-width': P * 1.5, 'stroke-dasharray': `${P * 4} ${P * 3}`, ...(grab ? { 'data-hd': `cg:${ci}`, style: 'cursor:ew-resize' } : {}) });
-        const t = el('text', { x: cx, y: -P * 18, 'font-size': P * 9, 'text-anchor': 'middle', fill: '#b03a2e', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'pointer-events': 'none' }); t.textContent = 'GABLE';
+        const t = el('text', { x: cx, y: -P * 18, 'font-size': PT * 9, 'text-anchor': 'middle', fill: '#b03a2e', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'pointer-events': 'none' }); t.textContent = 'GABLE';
       });
       (H.windows || []).forEach((w, wi) => {
         const cx = (w.center - 0.5) * W, sg = segs.find(g => g.out > 0.5 && cx > g.x0 && cx < g.x1 && w.story <= g.st);
@@ -1249,7 +1253,7 @@
       else el('path', { d: `M${cx - hw} 0.12 L${cx - hw} ${0.12 + hw * 2} A${hw * 2} ${hw * 2} 0 0 0 ${cx + hw} 0.12`, fill: 'none', stroke: ink, 'stroke-width': P, 'stroke-dasharray': `${P * 3} ${P * 3}`, 'pointer-events': 'none' });
       if (!CUSTOMER && !EXPORT) el('rect', { x: cx - hw, y: -P * 18, width: hw * 2, height: P * 22, fill: 'transparent', 'data-hd': `door:${di}`, style: 'cursor:ew-resize' });
     });
-    const ht = el('text', { x: HO ? Math.min(...HO.map(q => q[0])) + P * 10 : vb.x + P * 12, y: HO ? Math.min(...HO.map(q => q[1])) + P * 20 : -0.75 - P * 8, 'font-size': P * 12, fill: '#8e8c86', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'letter-spacing': P * 2 }); ht.textContent = 'EXISTING HOUSE';
+    const ht = el('text', { x: HO ? Math.min(...HO.map(q => q[0])) + P * 10 : vb.x + P * 12, y: HO ? Math.min(...HO.map(q => q[1])) + P * 20 : -0.75 - P * 8, 'font-size': PT * 12, fill: '#8e8c86', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'letter-spacing': P * 2 }); ht.textContent = 'EXISTING HOUSE';
     if (!CUSTOMER && PLAN === 'plot') el('rect', { x: vb.x, y: vb.z, width: vb.w, height: h, fill: '#ffffff' });   // a clean sheet for the plot plan: no grid, no wall band
     // elements, lowest first
     // ── Framing on the plan (a preview by Deck Plus's usual practice until the state code
@@ -1277,7 +1281,7 @@
         line(x, z, x2, z2, '#b42318', 1.8);
         el('polygon', { points: ptsAttr([[x2 + dx * 0.55, z2 + dz * 0.55], [x2 + ax * 0.32, z2 + az * 0.32], [x2 - ax * 0.32, z2 - az * 0.32]]), fill: '#b42318' }, fg);
         const tx = x + dx * len / 2 + ax * 0.75, tz = z + dz * len / 2 + az * 0.75;
-        const t = el('text', { x: tx, y: tz, 'font-size': P * 11.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#b42318', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, stroke: '#f3f6fa', 'stroke-width': P * 3, 'paint-order': 'stroke' }, fg);
+        const t = el('text', { x: tx, y: tz, 'font-size': PT * 11.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#b42318', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, stroke: '#f3f6fa', 'stroke-width': P * 3, 'paint-order': 'stroke' }, fg);
         t.textContent = `${pitch}/12`;
       };
       const RIDGE = '#1e3a8a';
@@ -1318,16 +1322,16 @@
           const dx = R + P * 22, g = el('g', { 'pointer-events': 'none' }, dimLayer), tk = P * 3.6;
           [T, 0].forEach(z => { el('line', { x1: R + P * 4, y1: z, x2: dx + P * 5, y2: z, stroke: '#94a3b8', 'stroke-width': P }, g); el('line', { x1: dx - tk, y1: z + tk, x2: dx + tk, y2: z - tk, stroke: '#1e293b', 'stroke-width': P * 1.5 }, g); });
           el('line', { x1: dx, y1: T, x2: dx, y2: 0, stroke: '#7c3aed', 'stroke-width': P * 1.1 }, g);
-          const t = el('text', { x: dx, y: T / 2, 'font-size': P * 11.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#7c3aed', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600,
+          const t = el('text', { x: dx, y: T / 2, 'font-size': PT * 11.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#7c3aed', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600,
             stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', transform: `rotate(-90 ${dx} ${T / 2})` }, g);
           t.textContent = fmt(flood);
         }
         else { line(e.x - e.w / 2, T + 0.1, e.x + e.w / 2, T + 0.1, '#7c3aed', 2.2, `${P * 7} ${P * 3}`); tag(cx + (R - cx) * 0.5, T + 0.5 + P * 7, 'Ledger on the house wall', '#7c3aed'); }
       }
       const ty = T + (Bz - T) * (style === 'hip' ? 0.3 : 0.4);
-      const t1 = el('text', { x: cx, y: ty, 'font-size': P * 13, 'text-anchor': 'middle', fill: '#111827', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, stroke: '#f3f6fa', 'stroke-width': P * 4, 'paint-order': 'stroke' }, frameLayer);
+      const t1 = el('text', { x: cx, y: ty, 'font-size': PT * 13, 'text-anchor': 'middle', fill: '#111827', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, stroke: '#f3f6fa', 'stroke-width': P * 4, 'paint-order': 'stroke' }, frameLayer);
       t1.textContent = `${PORCH_NAMES[e.ptype]} roof`;
-      const t2 = el('text', { x: cx, y: ty + P * 15, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#475569', 'font-family': 'Inter, system-ui, sans-serif', stroke: '#f3f6fa', 'stroke-width': P * 4, 'paint-order': 'stroke' }, frameLayer);
+      const t2 = el('text', { x: cx, y: ty + P * 15, 'font-size': PT * 11, 'text-anchor': 'middle', fill: '#475569', 'font-family': 'Inter, system-ui, sans-serif', stroke: '#f3f6fa', 'stroke-width': P * 4, 'paint-order': 'stroke' }, frameLayer);
       t2.textContent = `${ROOF_NAMES[e.roof]} · ${pitch}/12 · rafters 16″ o.c. · 1′ overhang`;
       edgeLabels(flood ? [[L, 0], [R, 0], [R, Bz], [L, Bz]] : outline, e);
     }
@@ -1343,7 +1347,7 @@
       const out = []; for (let i = 0; i + 1 < hits.length; i += 2) out.push([hits[i], hits[i + 1]]); return out;
     };
     const tag = (x, z, text, color, rot = 0) => {
-      const fs = P * 9.5, w = text.length * fs * 0.58 + P * 8, hh = fs + P * 5;
+      const fs = PT * 9.5, w = text.length * fs * 0.58 + P * 8, hh = fs + P * 5;
       const g2 = el('g', { transform: `rotate(${rot} ${x} ${z})` }, frameLayer);
       el('rect', { x: x - w / 2, y: z - hh / 2, width: w, height: hh, fill: '#ffffff', stroke: color, 'stroke-width': P * 0.9, rx: P * 1.5 }, g2);
       const t = el('text', { x, y: z + fs * 0.36, 'font-size': fs, 'text-anchor': 'middle', fill: color, 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 500 }, g2); t.textContent = text;
@@ -1390,7 +1394,7 @@
           const [qx, qz] = at(t); postNo++;
           el('circle', { cx: qx, cy: qz, r: 0.5, fill: '#ffffff', stroke: '#111827', 'stroke-width': P * 1.6 }, frameLayer);
           el('rect', { x: qx - 0.23, y: qz - 0.23, width: 0.46, height: 0.46, fill: '#111827' }, frameLayer);
-          const tt = el('text', { x: qx + 0.75, y: qz + 0.5 + P * 10, 'font-size': P * 10.5, fill: '#111827', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, frameLayer); tt.textContent = `F${postNo}`;
+          const tt = el('text', { x: qx + 0.75, y: qz + 0.5 + P * 10, 'font-size': PT * 10.5, fill: '#111827', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, frameLayer); tt.textContent = `F${postNo}`;
         });
         const ang = Math.atan2(uz, ux) * 180 / Math.PI, up = ang > 90 || ang < -90 ? ang + 180 : ang;
         for (let i = 0; i < m; i++) { const [qx, qz] = at((posts[i] + posts[i + 1]) / 2); tag(qx - px * (0.45 + P * 8), qz - pz * (0.45 + P * 8), `${fmt(posts[i + 1] - posts[i])} Beam Span`, '#b42318', up); }
@@ -1415,11 +1419,11 @@
       pts.forEach(q => el('rect', { x: q[0] - P * 3, y: q[1] - P * 3, width: P * 6, height: P * 6, fill: '#111827' }, frameLayer));
       // what the framing is: its lumber, where a long beam is spliced, each post's size, the bracing
       if (SHEETS) {
-        const f = SHEETS.frameOf(e), X = (v) => v.replace('x', '×'), txt = (x, z, t, c = '#111827') => { const q = el('text', { x, y: z, 'font-size': P * 9.5, fill: c, 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, frameLayer); q.textContent = t; };
+        const f = SHEETS.frameOf(e), X = (v) => v.replace('x', '×'), txt = (x, z, t, c = '#111827') => { const q = el('text', { x, y: z, 'font-size': PT * 9.5, fill: c, 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, frameLayer); q.textContent = t; };
         tag((x0 + x1) / 2, z0 + 0.95 + P * 6, `${X(f.joistSize)} joists 12″ o.c. · (${f.beamPly}) ${X(f.beamSize)} beams · ${f.attached ? 'ledger on the house' : 'freestanding'}${f.cross ? ' · knee braces + 2×6 cross bracing' : f.knee ? ` · knee braces${f.kneePerp ? ' both ways' : ''}` : ''}`, '#1d4ed8');
         f.beams.forEach(b => b.splices.forEach(t => { const r = b.r, q = [r.A[0] + r.ux * t, r.A[1] + r.uz * t], px = -r.uz, pz = r.ux;
           el('line', { x1: q[0] - px * 0.5, y1: q[1] - pz * 0.5, x2: q[0] + px * 0.5, y2: q[1] + pz * 0.5, stroke: '#b42318', 'stroke-width': P * 2.6 }, frameLayer);
-          const st = el('text', { x: q[0], y: q[1] - 0.62 - P * 16, 'font-size': P * 9.5, fill: '#b42318', 'text-anchor': 'middle', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, frameLayer); st.textContent = 'SPLICE'; }));
+          const st = el('text', { x: q[0], y: q[1] - 0.62 - P * 16, 'font-size': PT * 9.5, fill: '#b42318', 'text-anchor': 'middle', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, frameLayer); st.textContent = 'SPLICE'; }));
         f.posts.forEach(p2 => txt(p2.x + 0.75, p2.z + 0.5 + P * 21, X(p2.size)));
         f.braces.forEach(b => { const p2 = f.posts[b.post], r = f.beams[p2.beam].r;
           el('line', { x1: p2.x, y1: p2.z, x2: p2.x + r.ux * b.dir * b.leg, y2: p2.z + r.uz * b.dir * b.leg, stroke: '#7c3aed', 'stroke-width': P * 3, 'stroke-linecap': 'round' }, frameLayer); });
@@ -1437,8 +1441,8 @@
       // a leafy outline: bumps around a circle
       const leafy = (r, n, a) => { let d = ''; for (let k = 0; k <= n; k++) { const t = k / n * Math.PI * 2, x = e.x + Math.cos(t) * r, z = e.z + Math.sin(t) * r; d += k ? `A${r * 0.34} ${r * 0.34} 0 0 1 ${x.toFixed(3)} ${z.toFixed(3)}` : `M${x.toFixed(3)} ${z.toFixed(3)}`; } return el('path', { d: d + 'Z', ...a }, g); };
       const label = (t, sub, v = 0) => { const [x, z] = W(0, v);
-        el('text', { x, y: z + (sub ? -P * 2 : P * 4), 'font-size': P * 11.5, 'text-anchor': 'middle', fill: ink, 'font-family': f, 'font-weight': 700, stroke: '#fbfcfd', 'stroke-width': P * 3, 'paint-order': 'stroke' }, g).textContent = t;
-        if (sub) el('text', { x, y: z + P * 11, 'font-size': P * 10, 'text-anchor': 'middle', fill: '#4a4c5e', 'font-family': f, stroke: '#fbfcfd', 'stroke-width': P * 3, 'paint-order': 'stroke' }, g).textContent = sub; };
+        el('text', { x, y: z + (sub ? -P * 2 : P * 4), 'font-size': PT * 11.5, 'text-anchor': 'middle', fill: ink, 'font-family': f, 'font-weight': 700, stroke: '#fbfcfd', 'stroke-width': P * 3, 'paint-order': 'stroke' }, g).textContent = t;
+        if (sub) el('text', { x, y: z + P * 11, 'font-size': PT * 10, 'text-anchor': 'middle', fill: '#4a4c5e', 'font-family': f, stroke: '#fbfcfd', 'stroke-width': P * 3, 'paint-order': 'stroke' }, g).textContent = sub; };
       const stone = { fill: '#d9d4c9', stroke: ink, 'stroke-width': P * 2, 'stroke-linejoin': 'round' };
       if (e.kind === 'firepit') {
         if (e.style === 'square') { box(-hw, -hd, hw, hd, stone); box(-hw + 0.7, -hd + 0.7, hw - 0.7, hd - 0.7, { fill: '#3b3632', stroke: ink, 'stroke-width': P }); }
@@ -1531,7 +1535,7 @@
       const half = P * 26, free = (k) => [-half, 0, half].every(o => { const q = [A[0] + ux * (L * k + o), A[1] + uz * (L * k + o)]; return !stairPolys.some(sp => inPoly(q[0], q[1], sp)); });
       const at = [0.5, 0.25, 0.75, 0.14, 0.86].find(k => L * Math.min(k, 1 - k) > half && free(k)) ?? 0.5;
       const ang = Math.atan2(uz, ux) * 180 / Math.PI, up = ang > 90 || ang < -90 ? ang + 180 : ang, tx = A[0] + ux * L * at, tz = A[1] + uz * L * at;
-      const t = el('text', { x: tx, y: tz, 'font-size': P * 11.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#1e293b', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600,
+      const t = el('text', { x: tx, y: tz, 'font-size': PT * 11.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#1e293b', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600,
         stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', 'stroke-linejoin': 'round', transform: `rotate(${up} ${tx} ${tz})` }, g);
       t.textContent = fmt(L);
     });
@@ -1557,9 +1561,9 @@
               .map(st => 'M' + st.pts.map(([u, v]) => `${(x0 + u / 12).toFixed(3)} ${(e.z + v / 12).toFixed(3)}`).join('L') + 'Z').join('');
             el('path', { d, fill: 'none', stroke: '#bdb9b0', 'stroke-width': P * 0.7 }, bl); }
         }
-        const t1 = el('text', { x: cx, y: cz - P * 4, 'font-size': P * 13, 'text-anchor': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp);
+        const t1 = el('text', { x: cx, y: cz - P * 4, 'font-size': PT * 13, 'text-anchor': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp);
         t1.textContent = e.type === 'porch' ? PORCH_NAMES[e.ptype].toUpperCase() : e.path ? (e.mat === 'concrete' ? 'CONCRETE WALKWAY' : 'PAVER WALKWAY') : (e.mat === 'concrete' ? 'CONCRETE PATIO' : 'PAVER PATIO');
-        const t2 = el('text', { x: cx, y: cz + P * 12, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#4a4c5e', 'font-family': 'Inter, system-ui, sans-serif' }, grp);
+        const t2 = el('text', { x: cx, y: cz + P * 12, 'font-size': PT * 11, 'text-anchor': 'middle', fill: '#4a4c5e', 'font-family': 'Inter, system-ui, sans-serif' }, grp);
         t2.textContent = e.type === 'porch' ? `${ROOF_NAMES[e.roof]} roof · ${TIE_NAMES[e.tie].toLowerCase()}` : e.path ? `${fmt(Number(e.pw) || 4)} wide · ${fmt(Math.round(walkLen(e)))} long` : [e.mat !== 'concrete' && window.QX_PAVERS ? `${QX_PAVERS.spec(e).name.replace(/ \(.*\)$/, '')} · ${QX_PAVERS.spec(e).patternName}` : '', Number(e.wallH) > 0 ? `raised ${fmt(e.wallH)} on retaining wall` : 'at grade'].filter(Boolean).join(' · ');
         if (e.path) { const c = walkLine(e), q = c[Math.floor(c.length / 2)]; [t1, t2].forEach((t, k) => { t.setAttribute('x', q[0]); t.setAttribute('y', q[1] + (k ? P * 12 : -P * 4)); t.setAttribute('stroke', '#fbfcfd'); t.setAttribute('stroke-width', P * 4); t.setAttribute('paint-order', 'stroke'); }); }
         const fc = e.type === 'porch' && e.fireplace ? fireCorner(e, e.fireWall) : null;
@@ -1567,7 +1571,7 @@
           const { C, n, a } = fc, t = [-n[1], n[0]], at = (u, v) => [C[0] + n[0] * v + t[0] * u, C[1] + n[1] * v + t[1] * u];
           el('polygon', { points: ptsAttr([C, at(-a, a), at(a, a)]), fill: '#d9d4c9', stroke: '#1a1c38', 'stroke-width': P * 2 }, grp);
           el('polygon', { points: ptsAttr([at(-a / 2, a - 0.8), at(-a / 2, a), at(a / 2, a), at(a / 2, a - 0.8)]), fill: '#3b3632' }, grp);
-          const q = at(0, a + 1.2), ft = el('text', { x: q[0], y: q[1] + P * 4, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke' }, grp);
+          const q = at(0, a + 1.2), ft = el('text', { x: q[0], y: q[1] + P * 4, 'font-size': PT * 11, 'text-anchor': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke' }, grp);
           ft.textContent = e.fireplace === 'wood' ? 'Fireplace · wood' : 'Fireplace · gas';
         } else if (e.type === 'porch' && e.fireplace) {                  // the fireplace on its wall: gas inside, flush with it; wood mostly outside
           const wl = e.fireWall || 'front', fw = fireW(e, wl), z0 = e.tie === 'free' ? e.z : 0, across = wl === 'front';
@@ -1576,7 +1580,7 @@
           const bw = across ? fw * 0.5 : 0.9, bd = across ? 0.9 : fw * 0.5, bx = across ? c[0] : c[0] + (wl === 'left' ? 1 : -1) * (hw - 0.45), bz = across ? c[1] - hd + 0.45 : c[1];
           el('rect', { x: bx - bw / 2, y: bz - bd / 2, width: bw, height: bd, fill: '#3b3632' }, grp);
           const sd = (wl === 'left' ? -1 : 1) * (e.fireplace === 'gas' ? -1 : 1);    // its label outside it: past the wall, or (gas, inside) toward the porch's middle
-          const ft = el('text', { x: across ? c[0] : c[0] + sd * (hw + P * 4), y: across ? (e.fireplace === 'gas' ? c[1] - hd - P * 5 : c[1] + hd + P * 13) : c[1] + P * 4, 'font-size': P * 11, 'text-anchor': across ? 'middle' : sd < 0 ? 'end' : 'start', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp);
+          const ft = el('text', { x: across ? c[0] : c[0] + sd * (hw + P * 4), y: across ? (e.fireplace === 'gas' ? c[1] - hd - P * 5 : c[1] + hd + P * 13) : c[1] + P * 4, 'font-size': PT * 11, 'text-anchor': across ? 'middle' : sd < 0 ? 'end' : 'start', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp);
           ft.textContent = e.fireplace === 'wood' ? 'Fireplace · wood' : 'Fireplace · gas';
         }
         if (!e.path) edgeLabels(pts, e);
@@ -1600,10 +1604,10 @@
           if (e.type === 'deck') transitionsOf(e).forEach(x => clipLine(pts, 'x', x).forEach(([a, b]) => el('rect', { x: x - 0.23, y: a, width: 0.46, height: b - a, fill: '#eadbbf', stroke: '#b49a6c', 'stroke-width': P * 0.8 }, bl)));
         }
         const [cx, cz] = centroid(pts);
-        const t1 = el('text', { x: cx, y: cz - P * 4, 'font-size': P * 13, 'text-anchor': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp);
+        const t1 = el('text', { x: cx, y: cz - P * 4, 'font-size': PT * 13, 'text-anchor': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp);
         t1.textContent = e.type === 'deck' ? 'Deck' : 'Landing';
         if (framed) { t1.setAttribute('fill', '#4b5563'); t1.setAttribute('font-size', P * 15); }
-        const t2 = el('text', { x: cx, y: cz + P * 12, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#4a4c5e', 'font-family': 'Inter, system-ui, sans-serif' }, grp);
+        const t2 = el('text', { x: cx, y: cz + P * 12, 'font-size': PT * 11, 'text-anchor': 'middle', fill: '#4a4c5e', 'font-family': 'Inter, system-ui, sans-serif' }, grp);
         t2.textContent = `${fmt(e.h)} high${e.type === 'landing' ? ` · ${fmt(e.w)} × ${fmt(e.d)}` : ''}`;
         // edge lengths
         if (e.id === sel || e.type === 'deck') edgeLabels(pts, e);
@@ -1628,7 +1632,7 @@
           tag((c0.q[0] + o0[0]) / 2 + c0.mt[1] * 0.9, (c0.q[1] + o0[1]) / 2 - c0.mt[0] * 0.9, 'Step hip', '#0f766e');
         }
         const far = outer[1], c0 = r.corners[0], ml = Math.hypot(c0.mt[0], c0.mt[1]) || 1;
-        const t = el('text', { x: far[0] + c0.mt[0] / ml * 1.3, y: far[1] + c0.mt[1] / ml * 1.3, 'font-size': P * 11, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, grp);
+        const t = el('text', { x: far[0] + c0.mt[0] / ml * 1.3, y: far[1] + c0.mt[1] / ml * 1.3, 'font-size': PT * 11, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, grp);
         t.textContent = `DN ${info.n - 1} treads`;
       } else {
         const info = stairInfo(e), pts = stairFootprint(e);
@@ -1638,9 +1642,9 @@
         const a0 = W(0, 0.3), a1 = W(0, Math.max(0.6, info.len - 0.2));
         el('line', { x1: a0[0], y1: a0[1], x2: a1[0], y2: a1[1], stroke: '#1a1c38', 'stroke-width': P * 1.2, 'marker-end': 'url(#arrow)' }, grp);
         const tp = W(0, info.len + 1.1);
-        const t = el('text', { x: tp[0], y: tp[1], 'font-size': P * 11, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, grp);
+        const t = el('text', { x: tp[0], y: tp[1], 'font-size': PT * 11, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, grp);
         t.textContent = `DN ${info.n - 1} treads${info.foot ? ' to landing' : ''}`;
-        if (!info.host) { const w = W(0, -0.6); const tw = el('text', { x: w[0], y: w[1], 'font-size': P * 11, 'text-anchor': 'middle', fill: '#b03a2e', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp); tw.textContent = 'not attached'; }
+        if (!info.host) { const w = W(0, -0.6); const tw = el('text', { x: w[0], y: w[1], 'font-size': PT * 11, 'text-anchor': 'middle', fill: '#b03a2e', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp); tw.textContent = 'not attached'; }
       }
     });
     S.els.filter(e => e.type === 'porch' && PDOOR[e.id]).forEach(e => { const grp = el('g', { 'pointer-events': 'none' });
@@ -1683,8 +1687,8 @@
     // under the drawing; each lot line shows how far the new work is from it.
     if (PLOT && lotOf().auto) {
       const L = lotOf(), A = L.auto, LP = lotAutoPts(L), HO2 = S.house?.outline, HW = S.house?.wallWidthFt || 44, HD = Number(S.house?.depthFt) || 28, g = el('g', {}), ink = '#111827', f = 'Inter, system-ui, sans-serif';
-      const txt = (x, z, t, o = {}) => { const n = el('text', { x, y: z, 'font-size': P * (o.size || 12), 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: o.fill || ink, 'font-family': f, 'font-weight': o.bold ? 700 : 600, stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', 'stroke-linejoin': 'round', 'pointer-events': 'none', ...(o.rot ? { transform: `rotate(${o.rot} ${x} ${z})` } : {}) }, g); n.textContent = t; return n; };
-      if (A.img?.url && A.photo !== false) { const G = A.img.sizeFt;
+      const txt = (x, z, t, o = {}) => { const n = el('text', { x, y: z, 'font-size': PT * (o.size || 12), 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: o.fill || ink, 'font-family': f, 'font-weight': o.bold ? 700 : 600, stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', 'stroke-linejoin': 'round', 'pointer-events': 'none', ...(o.rot ? { transform: `rotate(${o.rot} ${x} ${z})` } : {}) }, g); n.textContent = t; return n; };
+      if (A.img?.url && A.photo !== false && !EXPORT) { const G = A.img.sizeFt;
         // under everything drawn: the photo goes in before the first piece on the plan
         const im = el('image', { href: A.img.url, x: -G / 2, y: -G / 2, width: G, height: G, preserveAspectRatio: 'none', opacity: 0.92, transform: `translate(${A.ox} ${A.oz}) rotate(${A.rot || 0})`, 'pointer-events': 'none' });
         const first = svg.querySelector('[data-id]'); if (first) svg.insertBefore(im, first); }
@@ -1720,7 +1724,7 @@
     }
     else if (PLOT) {
       const L = lotOf(), HW = S.house?.wallWidthFt || 44, HD = Number(S.house?.depthFt) || 28, x0 = -HW / 2 - L.left, x1 = x0 + L.w, z1 = L.rear, z0 = z1 - L.d, g = el('g', { 'pointer-events': 'none' }), ink = '#111827', f = 'Inter, system-ui, sans-serif';
-      const txt = (x, z, t, o = {}) => { const n = el('text', { x, y: z, 'font-size': P * (o.size || 12), 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: o.fill || ink, 'font-family': f, 'font-weight': o.bold ? 700 : 600, stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', 'stroke-linejoin': 'round', ...(o.rot ? { transform: `rotate(${o.rot} ${x} ${z})` } : {}) }, g); n.textContent = t; return n; };
+      const txt = (x, z, t, o = {}) => { const n = el('text', { x, y: z, 'font-size': PT * (o.size || 12), 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: o.fill || ink, 'font-family': f, 'font-weight': o.bold ? 700 : 600, stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', 'stroke-linejoin': 'round', ...(o.rot ? { transform: `rotate(${o.rot} ${x} ${z})` } : {}) }, g); n.textContent = t; return n; };
       el('rect', { x: -HW / 2, y: -HD, width: HW, height: HD, fill: 'rgba(107,114,128,.20)', stroke: ink, 'stroke-width': P * 2 }, g); txt(0, -HD / 2, 'Existing home', { size: 14, bold: true });
       el('rect', { x: x0, y: z0, width: L.w, height: L.d, fill: 'none', stroke: ink, 'stroke-width': P * 2.6, 'stroke-dasharray': `${P * 12} ${P * 4} ${P * 2} ${P * 4}` }, g);
       txt((x0 + x1) / 2, z1 + P * 12, fmt(L.w), { size: 13 }); txt((x0 + x1) / 2, z0 - P * 12, fmt(L.w), { size: 13 });
@@ -1792,7 +1796,7 @@
     if (edgeHover && tool === 'addpt' && !drag && !EXPORT) {
       const h = edgeHover, g = el('g', { 'pointer-events': 'none' }), lab = (x, z, t) => { const w = t.length * P * 6.6 + P * 8;
         el('rect', { x: x - w / 2, y: z - P * 9, width: w, height: P * 18, rx: P * 4, fill: '#1d758b' }, g);
-        el('text', { x, y: z + P * 4, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#fff', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, g).textContent = t; };
+        el('text', { x, y: z + P * 4, 'font-size': PT * 11, 'text-anchor': 'middle', fill: '#fff', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, g).textContent = t; };
       el('circle', { cx: h.x, cy: h.z, r: P * 6, fill: '#1d758b', stroke: '#fff', 'stroke-width': P * 2 }, g);
       if (h.s > 0.4) lab(h.a[0] + h.ux * h.s / 2 + h.nx * 1.1, h.a[1] + h.uz * h.s / 2 + h.nz * 1.1, fmt(h.s));
       if (h.len - h.s > 0.4) lab(h.a[0] + h.ux * (h.s + h.len) / 2 + h.nx * 1.1, h.a[1] + h.uz * (h.s + h.len) / 2 + h.nz * 1.1, fmt(h.len - h.s));
@@ -1804,13 +1808,13 @@
         const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) return;
         const vert = Math.abs(b[0] - a[0]) < Math.abs(b[1] - a[1]), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2;
         let nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L; if (nx * (cx - mx0) + nz * (cz - mz0) > 0) { nx = -nx; nz = -nz; }     // the label goes inside the house
-        const t = el('text', { x: cx + nx * P * 16, y: cz + nz * P * 16 + P * 4, 'font-size': P * 10.5, 'text-anchor': 'middle', fill: '#475569', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600, 'pointer-events': 'none' }); t.textContent = fmt(L);
+        const t = el('text', { x: cx + nx * P * 16, y: cz + nz * P * 16 + P * 4, 'font-size': PT * 10.5, 'text-anchor': 'middle', fill: '#475569', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600, 'pointer-events': 'none' }); t.textContent = fmt(L);
         if (L >= 1.5) el('rect', { x: cx - hs * (vert ? 0.35 : 0.9), y: cz - hs * (vert ? 0.9 : 0.35), width: hs * (vert ? 0.7 : 1.8), height: hs * (vert ? 1.8 : 0.7), rx: hs * 0.3, fill: '#1d758b', stroke: '#fff', 'stroke-width': P, 'data-hd': `side:${i}`, style: `cursor:${vert ? 'ew' : 'ns'}-resize` });
       });
       // bay windows added on the outline: grab one to pick it (its settings on the right) and slide it along the wall
       (S.house?.obays || []).forEach((r, bi) => { const on = hsel?.ref === r;
         el('polygon', { points: ptsAttr(r.pts), fill: on ? 'rgba(224,122,31,.28)' : 'rgba(29,117,139,.10)', stroke: on ? '#e07a1f' : '#1d758b', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 4} ${P * 3}`, 'data-hd': `obay:${bi}`, style: 'cursor:move' });
-        const c = bayCentre(r); const t = el('text', { x: c[0] + r.n[0] * (r.d / 2), y: c[1] + r.n[1] * (r.d / 2) + P * 3, 'font-size': P * 9, 'text-anchor': 'middle', fill: on ? '#e07a1f' : '#1d758b', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'pointer-events': 'none' }); t.textContent = 'BAY'; });
+        const c = bayCentre(r); const t = el('text', { x: c[0] + r.n[0] * (r.d / 2), y: c[1] + r.n[1] * (r.d / 2) + P * 3, 'font-size': PT * 9, 'text-anchor': 'middle', fill: on ? '#e07a1f' : '#1d758b', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'pointer-events': 'none' }); t.textContent = 'BAY'; });
       HO.forEach((q, i) => { const on = pickedCorner === i; el('rect', { x: q[0] - hs * (on ? 0.75 : 0.5), y: q[1] - hs * (on ? 0.75 : 0.5), width: hs * (on ? 1.5 : 1), height: hs * (on ? 1.5 : 1), fill: on ? '#e07a1f' : '#fff', stroke: on ? '#fff' : '#1d758b', 'stroke-width': P * 2, 'data-hd': `pt:${i}`, style: 'cursor:crosshair' }); });
     }
     if (draft && POLY_FOR === 'walk') {
@@ -1831,8 +1835,14 @@
         if (nx * (cx - mx) + nz * (cz - mz) < 0 || (all.length < 3 && nz < 0)) { nx = -nx; nz = -nz; }
         const t = typed ? `${draft.typed}▏` : fmt(L), w = t.length * P * 6.8 + P * 10, x = cx + nx * P * 16, z = cz + nz * P * 16, g = el('g', { 'pointer-events': 'none' });
         el('rect', { x: x - w / 2, y: z - P * 9, width: w, height: P * 18, rx: P * 4, fill: live ? '#1d758b' : '#334155' }, g);
-        el('text', { x, y: z + P * 4, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#fff', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, g).textContent = t;
+        el('text', { x, y: z + P * 4, 'font-size': PT * 11, 'text-anchor': 'middle', fill: '#fff', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, g).textContent = t;
       }
+    }
+    // Plans: the edge of the printed sheet's drawing area. Past the red line, the print cuts off.
+    if (STEP === 'plans' && !EXPORT && PLAN !== 'plot' && SHEET_AREA) {
+      const A = SHEET_AREA, g = el('g', { 'pointer-events': 'none' });
+      el('rect', { x: A.xo, y: A.zo, width: A.GW, height: A.GH, fill: 'none', stroke: '#dc2626', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 8} ${P * 5}` }, g);
+      el('text', { x: A.xo + P * 6, y: A.zo + P * 16, 'font-size': P * 12, fill: '#dc2626', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, g).textContent = 'Print edge: anything past the red line is cut off';
     }
   }
 
@@ -2817,7 +2827,7 @@
     else if (st === 'finish') { if (propTab === 'house') propTab = 'deck'; finishesOpen = true; sel = null; }
     else finishesOpen = false;
     if (st !== 'build') setTool('select');
-    if (st === 'plans' && was !== 'plans') autoNotes = null;   // read the drawing's description afresh
+    if (st === 'plans' && was !== 'plans') { autoNotes = null; areaFit = true; askArea(); }   // read the drawing's description and print edge afresh
     const refit = (was === 'house') !== (st === 'house');
     $('b-finish').setAttribute('aria-pressed', String(finishesOpen)); showStep(); changed(false);
     if (refit && fitted) requestAnimationFrame(fitPlan);
@@ -3284,8 +3294,11 @@
       // The description down the side of the printed sheet: the office's own words, starting from
       // what the drawing says. Cleared, it goes back to the drawing's own.
       const val = S.planNotes != null ? S.planNotes : autoNotes
-      p.innerHTML = `<b class="ptitle">Plans</b>` + grp('Description on the sheet', `<textarea id="plan-notes" rows="14" style="flex-basis:100%;width:100%;font:inherit;font-size:13px;line-height:1.45;border:1px solid #d6d9e0;border-radius:8px;padding:8px;resize:vertical" spellcheck="true">${String(val || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea>`)
+      const ts = S.textSize || 'small'
+      p.innerHTML = `<b class="ptitle">Plans</b>` + grp('Text on the plan', `<label>Text size<select id="plan-text">${[['small', 'Small'], ['medium', 'Medium'], ['large', 'Large (14 pt)']].map(([v, t]) => `<option value="${v}"${v === ts ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`)
+        + grp('Description on the sheet', `<textarea id="plan-notes" rows="14" style="flex-basis:100%;width:100%;font:inherit;font-size:13px;line-height:1.45;border:1px solid #d6d9e0;border-radius:8px;padding:8px;resize:vertical" spellcheck="true">${String(val || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea>`)
       p.hidden = false
+      $('plan-text').addEventListener('change', (ev) => { S.textSize = ev.target.value === 'small' ? null : ev.target.value; commit(); changed(false); askArea(); })
       const ta = $('plan-notes'); let t = null
       ta.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { S.planNotes = ta.value.trim() ? ta.value : null; commit(); send3D(); }, 400) })   // no redraw: the cursor stays put
       if (autoNotes == null) askNotes()
@@ -3551,6 +3564,10 @@
     return { decks, stairs, landings, porches, build: { decking: S.build.decking, rail: S.build.rail, railItem: S.build.infill === 'cable' ? 'TimberTech IRX Cable Rail' : S.build.infill === 'rod' ? 'Iron Rod Railing LF' : (RAIL_OPTS.find(([k]) => k === S.build.rail) || [])[2] || '', infill: S.build.infill || '', skirt: S.build.skirt } };
   }
   let autoNotes = null;   // the sheet's own description, from the 3D page (Plans step)
+  // Where the printed sheet's drawing area falls on the plan (Plans step: the red print edge)
+  let SHEET_AREA = null, areaT = null, areaFit = false, plotPrint = null;
+  const askArea = () => { clearTimeout(areaT); areaT = setTimeout(() => { if (STEP !== 'plans' || PLAN === 'plot' || !frame?.contentWindow || !OPTS) return;
+    frame.contentWindow.postMessage(renderModel(), '*'); frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: $('sheet')?.value || 'auto', action: 'area' }, '*'); }, 500); };
   const askNotes = () => { if (frame?.contentWindow && OPTS) { send3D(true); setTimeout(() => frame.contentWindow.postMessage({ type: 'qx-plan-notes-request' }, '*'), 400); } };
   function send3D(force) {
     clearTimeout(sendT);
@@ -3590,7 +3607,22 @@
     // Floor plan on the design sheet, drawn from this same design
     window.addEventListener('message', (ev) => {
       if (ev.source !== frame.contentWindow || ev.data?.type !== 'qx-plan') return;
+      if (ev.data.action === 'area') {   // the print edge (Plans step): the first time Plans opens, the whole sheet area in view
+        SHEET_AREA = ev.data.place || null
+        const r = svg.getBoundingClientRect()
+        if (SHEET_AREA && areaFit && r.width && r.height) { const A = SHEET_AREA, asp = r.height / r.width, w = Math.max(A.GW, A.GH / asp) * 1.06; vb = { x: A.xo + A.GW / 2 - w / 2, z: A.zo + A.GH / 2 - (w * asp) / 2, w }; }
+        areaFit = false; drawPlan(); return;
+      }
       const { w, h, label, action, place } = ev.data, day = new Date().toISOString().slice(0, 10);
+      if (ev.data.plot && place) {   // the plot plan alone, upright, as drawn here without the aerial photo, at a scale that holds the lot
+        const { svg: inner, s } = plotForSheet(place);
+        const sv = ev.data.svg.replace(/<g id="drawing">[\s\S]*?<\/g><g id="project-info">/, () => `<g id="drawing">${inner}</g><g id="project-info">`)
+          .replace(/<circle cx="[\d.]+" cy="[\d.]+" r="0\.75"\/>/g, '').replace(/<g id="grid-labels">[\s\S]*?<\/g>/, '').replace(/Scale: [^<]*/g, `Scale: 1″ = ${s}′-0″`);
+        if (action === 'svg') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + sv], { type: 'image/svg+xml' })); a.download = `deckplus-plot-${day}.svg`; document.body.appendChild(a); a.click(); a.remove(); return; }
+        const html = `<!doctype html><html><head><meta charset="utf-8"><title>Plot plan</title><style>@page{size:${w}in ${h}in;margin:0}html,body{margin:0}svg{display:block;width:${w}in;height:${h}in}</style></head><body>${sv}<script>onload=()=>{print()}<\/script></body></html>`;
+        if (!window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank')) alert(`Allow pop-ups to print. Print at 100% (Actual size) on ${label}.`);
+        return;
+      }
       // a floor plan, and (unless "Plan only") the framing plan: footings, beams and joists
       const framed = place && $('sheet-frame')?.value !== 'plan' && S.els.some(e => e.type === 'deck' || (e.type === 'porch' && e.floor === 'deck'));
       const pages = !place ? [{ sv: ev.data.svg, name: 'plan' }] : [[false, 'FLOOR PLAN', 'plan'], ...(framed ? [[true, 'FRAMING PLAN · FOOTINGS, BEAMS AND JOISTS', 'framing']] : [])].map(([fr, t, name], k, all) => ({ name,
@@ -3607,14 +3639,22 @@
     });
     // The plan exactly as drawn here (framing too when Framing is on), at the sheet's scale, for
     // the design sheet: no grid (the sheet has its dots), no handles or selection.
-    function planForSheet(pl, framing, title) {
-      const keep = { vb: { ...vb }, sel, edgeHover, draft, fr: FRAMING };
+    // The plot plan on the upright sheet: the lot and the work, at the largest engineer's scale that holds it.
+    function plotForSheet(pl) {
+      const W = pl.GW * pl.PX, H = pl.GH * pl.PX, b = lotBox();
+      const s = [10, 15, 20, 30, 40, 50, 60, 80, 100, 150, 200, 300, 400, 500].find(k => b.w * 72 / k <= W && b.h * 72 / k <= H) || 500, PX = 72 / s;
+      const GW = W / PX, GH = H / PX;
+      return { s, svg: planForSheet({ ...pl, PX, GW, GH, xo: b.cx - GW / 2, zo: b.cz - GH / 2 }, false, 'PLOT PLAN', true) };
+    }
+    function planForSheet(pl, framing, title, plot = false) {
+      const keep = { vb: { ...vb }, sel, edgeHover, draft, fr: FRAMING, plan: PLAN };
       sel = null; edgeHover = null; draft = null; FRAMING = framing;      // the sheet's own choice, not the screen's
+      PLAN = plot ? 'plot' : PLAN === 'plot' ? 'deck' : PLAN;              // the floor plan sheet never shows the lot and its aerial photo
       Object.assign(vb, { x: pl.xo, z: pl.zo, w: pl.GW });
       EXPORT = { P: 0.55 / pl.PX, h: pl.GH };
       let inner = '';
       try { drawPlan(); inner = svg.innerHTML; }
-      finally { EXPORT = null; Object.assign(vb, keep.vb); sel = keep.sel; edgeHover = keep.edgeHover; draft = keep.draft; FRAMING = keep.fr; drawPlan(); }
+      finally { EXPORT = null; Object.assign(vb, keep.vb); sel = keep.sel; edgeHover = keep.edgeHover; draft = keep.draft; FRAMING = keep.fr; PLAN = keep.plan; drawPlan(); }
       inner = inner.replace(/ (data-h|data-hd|data-id)="[^"]*"/g, '').replace(/ style="cursor:[^"]*"/g, '').replace(/var\(--[a-z0-9-]+\)/g, '#d9dde3');
       const W = pl.GW * pl.PX, H = pl.GH * pl.PX;
       return `<clipPath id="qx-plan-area"><rect x="${pl.x0}" y="${pl.y0}" width="${W}" height="${H}"/></clipPath>`
@@ -3623,8 +3663,10 @@
     }
     // Framing on the printed / exported sheet: chosen beside the sheet size, remembered here
     try { const v = localStorage.getItem('qx-sheet-pages'); if (v && $('sheet-frame')) $('sheet-frame').value = v; } catch { /* private window */ }
+    $('sheet')?.addEventListener('change', () => askArea());
     $('sheet-frame')?.addEventListener('change', (ev) => { try { localStorage.setItem('qx-sheet-pages', ev.target.value); } catch { /* private window */ } });
-    const askPlan = (action) => { clearTimeout(sendT); if (!frame?.contentWindow || !OPTS) return; frame.contentWindow.postMessage(renderModel(), '*'); frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: $('sheet').value, action }, '*'); };
+    const askPlan = (action, plot = PLAN === 'plot' && !CUSTOMER) => { clearTimeout(sendT); if (!frame?.contentWindow || !OPTS) return; frame.contentWindow.postMessage(renderModel(), '*'); frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: plot ? 'p14' : $('sheet').value, action, plot }, '*'); };
+    plotPrint = () => askPlan('print', true);
     $('b-print').addEventListener('click', () => askPlan('print'));
     // ── Photo render: the 3D view redrawn as a photograph (api/_render.js) ──
     // The 3D view hands over its picture and the exact parts list; the server asks the image
@@ -3696,6 +3738,7 @@
     { const t = $('tip'); if (multi.length > 1) { if (t.dataset.was == null) t.dataset.was = t.textContent; t.textContent = `${multi.length} pieces picked · drag any one to move them all · arrows nudge · Esc lets go`; } else if (t.dataset.was != null) { t.textContent = t.dataset.was; delete t.dataset.was; } }
     stepFollowsPick();
     S.els.forEach(syncBox); syncAttached(); drawPlan(); renderProps(); refreshButtons(); send3D();
+    if (STEP === 'plans') askArea();
     // Settings open beside the plan when a piece is picked (or Finishes is on). Not while
     // something is being dragged: the plan would narrow under the pointer and the drag jump.
     if (!drag) document.body.classList.toggle('panel-open', !CUSTOMER && (sel != null || finishesOpen || PLAN === 'plot' || STEP === 'plans'));
@@ -3943,7 +3986,15 @@
     const L = lotOf(), HW = S.house?.wallWidthFt || 44, x0 = -HW / 2 - L.left, z1 = L.rear, asp = r.height / r.width, m = 14, w = Math.max(L.w + 2 * m, (L.d + 2 * m) / asp);
     fitted = true; planW = r.width; vb = { x: x0 + L.w / 2 - w / 2, z: z1 - L.d / 2 - (w * asp) / 2, w }; drawPlan();
   }
-  function printPlot() {                                     // the plot plan as drawn, on one landscape letter page
+  // the lot and its bounds (feet), with room around it for the distances and the north arrow
+  function lotBox() {
+    let x0, x1, z0, z1, m;
+    if (lotOf().auto) { const q = lotAutoPts(lotOf()), xs = q.map(v => v[0]), zs = q.map(v => v[1]); x0 = Math.min(...xs); x1 = Math.max(...xs); z0 = Math.min(...zs); z1 = Math.max(...zs); m = 16; }
+    else { const L = lotOf(), HW = S.house?.wallWidthFt || 44; x0 = -HW / 2 - L.left; x1 = x0 + L.w; z1 = L.rear; z0 = z1 - L.d; m = 14; }
+    return { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, w: x1 - x0 + 2 * m, h: z1 - z0 + 2 * m };
+  }
+  function printPlot() {                                     // the plot plan, upright, on the design sheet (else as drawn, on a letter page)
+    if (plotPrint) return plotPrint();
     const keep = { vb: { ...vb }, sel }; sel = null; fitLot();
     const w = window.open('', '_blank'); const svgText = svg.outerHTML; Object.assign(vb, keep.vb); sel = keep.sel; drawPlan();
     if (!w) return;
@@ -3979,7 +4030,7 @@
     const w = Math.max(x1 - x0, (z1 - z0) / asp, 20); vb = { x: (x0 + x1) / 2 - w / 2, z: z0 - ((w * asp) - (z1 - z0)) / 2 * 0.55, w }; drawPlan();
   }
   $('b-fit').addEventListener('click', fitPlan);
-  if (!CUSTOMER && LINKED) { S.els = LINKED.els; if (LINKED.color) S.color = LINKED.color; S.build = { ...BUILD_DEF, ...(LINKED.build || {}) }; S.house = LINKED.house || null; S.lot = LINKED.lot || null; S.planNotes = LINKED.planNotes ?? null; nextId = LINKED.nextId || S.els.length + 1; lastSaved = snap(); }
+  if (!CUSTOMER && LINKED) { S.els = LINKED.els; if (LINKED.color) S.color = LINKED.color; S.build = { ...BUILD_DEF, ...(LINKED.build || {}) }; S.house = LINKED.house || null; S.lot = LINKED.lot || null; S.planNotes = LINKED.planNotes ?? null; S.textSize = LINKED.textSize || null; nextId = LINKED.nextId || S.els.length + 1; lastSaved = snap(); }
   if (CUSTOMER && SENT && Array.isArray(SENT.els) && SENT.els.length) { S.els = SENT.els; if (SENT.color) S.color = SENT.color; S.build = { ...BUILD_DEF, ...(SENT.build || {}) }; S.house = SENT.house || null; if (!SENT.build && SENT.color) S.pendingLegacy = SENT.color; nextId = SENT.nextId || SENT.els.length + 1; lastSaved = snap(); }
   init3D(); frame3D(); sel = DESIGN || CUSTOMER ? null : 3; changed(); refreshButtons(); requestAnimationFrame(fitPlan);
   if (EMPTY_NOTE && !CUSTOMER) $('tip').textContent = EMPTY_NOTE;
