@@ -3624,7 +3624,7 @@
       if (ev.data.plot && place) {   // the plot plan alone, upright, as drawn here without the aerial photo, at a scale that holds the lot
         const sv = plotPage(ev.data, 'PLOT PLAN');
         if (action === 'svg') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + sv], { type: 'image/svg+xml' })); a.download = `deckplus-plot-${day}.svg`; document.body.appendChild(a); a.click(); a.remove(); return; }
-        const html = `<!doctype html><html><head><meta charset="utf-8"><title>Plot plan</title><style>@page{size:${w}in ${h}in;margin:0}html,body{margin:0}svg{display:block;width:${w}in;height:${h}in}</style></head><body>${sv}<script>onload=()=>{print()}<\/script></body></html>`;
+        const html = `<!doctype html><html><head><meta charset="utf-8"><title>Plot plan</title><style>@page{size:${w}in ${h}in;margin:0}html,body{margin:0}svg{filter:grayscale(1)}svg{display:block;width:${w}in;height:${h}in}</style></head><body>${sv}<script>onload=()=>{print()}<\/script></body></html>`;
         if (!window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank')) alert(`Allow pop-ups to print. Print at 100% (Actual size) on ${label}.`);
         return;
       }
@@ -3638,7 +3638,7 @@
         }, k * 400));
         return;
       }
-      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Deck Plus plan</title><style>@page{size:${w}in ${h}in;margin:0}html,body{margin:0}svg{display:block;width:${w}in;height:${h}in;break-after:page;page-break-after:always}svg:last-child{break-after:auto;page-break-after:auto}</style></head><body>${pages.map(p => p.sv).join('')}<script>onload=()=>{print()}<\/script></body></html>`;
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Deck Plus plan</title><style>@page{size:${w}in ${h}in;margin:0}html,body{margin:0}svg{filter:grayscale(1)}svg{display:block;width:${w}in;height:${h}in;break-after:page;page-break-after:always}svg:last-child{break-after:auto;page-break-after:auto}</style></head><body>${pages.map(p => p.sv).join('')}<script>onload=()=>{print()}<\/script></body></html>`;
       const win = window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank');
       if (!win) alert(`Allow pop-ups to print. Print at 100% (Actual size) on ${label} to keep the scale.`);
     });
@@ -3698,7 +3698,7 @@
       const pages = sheetPages(a, sheetKinds(['plot', 'deck', 'framing', 'roof', 'elev'])).map(([c, sv], k) => [c, sv.replace(/^<svg /, `<svg class="${c}" `).replace(/ id="([^"]+)"/g, ` id="$1-p${k}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-p${k})`)]);
       const up = pages.filter(([c]) => c === 'plot').map(([, sv]) => sv), big = pages.filter(([c]) => c !== 'plot').map(([, sv]) => sv);
       const two = up.length && big.length, first = up.length ? a.plot : a.sheet, lbl = (d) => d.w > d.h ? `${d.h}×${d.w}` : `${d.w}×${d.h}`;
-      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Deck Plus plans</title><style id="pg">@page{size:${first.w}in ${first.h}in;margin:0}</style><style>html,body{margin:0}`
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Deck Plus plans</title><style id="pg">@page{size:${first.w}in ${first.h}in;margin:0}</style><style>html,body{margin:0}svg{filter:grayscale(1)}`
         + `svg.plot{width:${a.plot.w}in;height:${a.plot.h}in}svg.sheet{width:${a.sheet.w}in;height:${a.sheet.h}in}svg.plot,svg.sheet{display:block}svg + svg{break-before:page;page-break-before:always}`
         + `body[data-step="a"] #b,body[data-step="b"] #a{display:none}.note{display:none}@media screen{.note{display:block;font:600 14px system-ui,sans-serif;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 12px;margin:12px}}</style></head>`
         + `<body data-step="a"><div id="a">${two ? `<p class="note">Print 1 of 2: ${lbl(a.plot)} paper. The ${lbl(a.sheet)} sheets come up next.</p>` : ''}${(up.length ? up : big).join('')}</div>`

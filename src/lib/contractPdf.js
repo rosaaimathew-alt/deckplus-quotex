@@ -30,6 +30,16 @@ async function snapshot(toCanvas, el) {
   return toCanvas(el, opts)
 }
 
+// A canvas in shades of gray.
+export function grayCopy(src) {
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height
+  const g = c.getContext('2d'); g.drawImage(src, 0, 0)
+  const im = g.getImageData(0, 0, c.width, c.height), d = im.data
+  for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; d[i] = d[i + 1] = d[i + 2] = y }
+  g.putImageData(im, 0, 0)
+  return c
+}
+
 const hasOwnText = (el) => Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim())
 
 // The pieces a block is made of, in order: anything that must stay whole,
@@ -106,8 +116,9 @@ function pageStyle(el) {
   el.style.breakBefore = 'auto'
 }
 
-// only: print just these sections (e.g. the scope of work); drop: leave these out.
-export async function buildContractPdf(root, { only, drop } = {}) {
+// only: print just these sections (e.g. the scope of work); drop: leave these out;
+// gray: every page in black and white (the crews' paper packets).
+export async function buildContractPdf(root, { only, drop, gray = false } = {}) {
   const { toCanvas } = await import('html-to-image')
   const { default: jsPDF } = await import('jspdf')
 
@@ -155,7 +166,7 @@ export async function buildContractPdf(root, { only, drop } = {}) {
       const canvas = await snapshot(toCanvas, el)
       if (!first) pdf.addPage()
       first = false
-      const img = canvas.toDataURL('image/jpeg', 0.92)
+      const img = (gray ? grayCopy(canvas) : canvas).toDataURL('image/jpeg', 0.92)
       if (h <= PAGE_H_PX) pdf.addImage(img, 'JPEG', 0, 0, pageW, h * ptPerPx)
       else {
         const w = pageW * (PAGE_H_PX / h)
