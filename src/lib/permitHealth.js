@@ -7,7 +7,8 @@
 // simply tried again on the next 10-minute tick). A job with no permit at its
 // address doesn't count against the county: the site answered.
 //
-// "Too many requests" (429 / 503) is the county site pacing us, not an outage:
+// "Too many requests" (429 / 503, or the 403 its firewall gives once we have
+// asked too much: api/_accela.js) is the county site pacing us, not an outage:
 // those jobs are simply asked again later and never count toward "down" — the
 // one exception being a county where nothing at all has been read for a day.
 // And a county is graded against ALL its tracked jobs, not just the ones in

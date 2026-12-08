@@ -59,10 +59,21 @@ export function recordUrl([id1, id2, id3], site = MECK) {
 // apart, and a busy
 // answer is waited out and asked again (as long as the check has time left)
 // instead of being reported as the county site being down.
+//
+// The site's firewall answers 403 instead once we have asked too much in a
+// short time: every page is refused for a while, whatever it is. That is the
+// site pacing us too, so it is reported as busy (these jobs are retried on
+// the 10-minute re-check and don't count as the county being down), and the
+// site is left alone until the block has had time to lift: asking again only
+// keeps it going. A block that never lifts still shows: the county is flagged
+// once nothing at all has been read for a day (src/lib/permitHealth.js).
 const MAX_IN_FLIGHT = 2
-const GAP_MS = 350          // between one request starting and the next
+const GAP_MS = 500          // between one request starting and the next
 const BUSY = new Set([429, 503])
 const BUSY_WAITS = [1500, 3000, 6000]
+const BLOCK_MS = 10 * 60 * 1000
+let blockedUntil = 0
+const blockedError = () => new Error('County site is busy right now (answered 403: too many requests from us); this job is tried again in 10 minutes')
 let inFlight = 0
 let nextStart = 0
 const waiting = []
@@ -107,12 +118,15 @@ function client() {
     for (let hop = 0; hop < 6; hop++) {
       if (!next.startsWith(ORIGIN + '/')) throw new Error('Unexpected redirect off the county site')
       const target = next, m = method, b = body
-      const res = await gate(() => fetch(target, {
+      if (Date.now() < blockedUntil) throw blockedError()
+      const res = await gate(() => Date.now() < blockedUntil ? null : fetch(target, {
         method: m, body: b, redirect: 'manual',
         headers: { 'User-Agent': UA, Cookie: cookieHeader(), ...headers },
         signal: AbortSignal.timeout(20000),
       }))
+      if (!res) throw blockedError()          // blocked while this request waited its turn
       keep(res)
+      if (res.status === 403) { blockedUntil = Date.now() + BLOCK_MS; throw blockedError() }
       if (BUSY.has(res.status)) {
         const ms = busyWait(res, busyTries)
         if (ms) { busyTries++; hop--; await pause(ms); continue }
