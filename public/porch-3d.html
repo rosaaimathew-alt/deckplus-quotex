@@ -2376,13 +2376,11 @@
         const openSides = [['left', xL], ['right', xR]].filter(([k]) => !isHouseSide(s, k)).map(([, x]) => x);
         if ((s.sideGable || 'open') === 'closed' || s.type === 'sunroom') openSides.forEach(x => tri([[0, 0], [run, 0], [0, rise]], col, t, m => { m.rotation.y = -Math.PI / 2; m.position.set(x + col / 2, beamTop, 0); }));
         else if (s.type !== 'open') {
-          // Glass or screen in the triangle above each side header, with a sloped rafter trim and a centre mullion.
+          // Glass or screen in the triangle above each side header, with a sloped rafter trim (one clear pane, no post).
           const infill = s.type === 'screen' ? M.screen() : M.gableGlass(), k = 1 / Math.cos(Math.atan(rise / run));
           openSides.forEach(x => {
             tri([[0, 0], [run, 0], [0, rise]], 0.02, infill, m => { m.rotation.y = -Math.PI / 2; m.position.set(x + 0.01, beamTop, 0); m.userData.noAO = true; m.castShadow = false; });
             beamYZ(x, beamTop + rise - 0.14, 0, beamTop - 0.14, run, col, 0.28, t);
-            const zm = run / 2, h = rise * (1 - zm / run);
-            if (h > 0.6) B(col, h, 0.22, t, x, beamTop + h / 2, zm);
           });
         }
       }
