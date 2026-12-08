@@ -331,7 +331,7 @@
       <div class="seg" role="group" aria-label="Plan"><button type="button" data-plan="deck" aria-pressed="true">Deck plan</button><button type="button" data-plan="roof" aria-pressed="false">Roof plan</button><button type="button" data-plan="plot" aria-pressed="false">Plot plan</button></div>
       <button type="button" id="b-frame" aria-pressed="true" title="Show the framing: joists, beams, posts and footings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 4v16M12 4v16M16 4v16M4 15h16"/></svg><span>Framing</span></button>
       <div class="sheetg"><select id="sheet" aria-label="Design sheet"><option value="auto">Sheet</option><option value="s11">11×17</option><option value="s24">18×24</option></select><select id="sheet-frame" aria-label="Sheets to print or export"><option value="both">Plan + framing</option><option value="plan">Plan only</option></select>
-        <button type="button" class="act-btn" id="b-photo" title="A photo-quality picture of the 3D view">Photo render</button><button type="button" class="act-btn" id="b-print">Print plan</button><button type="button" class="act-btn" id="b-svg">Export SVG</button><button type="button" class="act-btn" id="b-takeoff" title="Everything the drawing takes to build, with a cut list">Takeoff</button><button type="button" class="act-btn" id="b-elev" title="The drawing seen from the front, rear and sides, with heights">Elevations</button></div>
+        <button type="button" class="act-btn" id="b-photo" title="A photo-quality picture of the 3D view">Photo render</button><button type="button" class="act-btn" id="b-print">Print plan</button><button type="button" class="act-btn" id="b-print-all" title="Plot, floor, framing and roof plans and the elevations, in one print">Print all</button><button type="button" class="act-btn" id="b-svg">Export SVG</button><button type="button" class="act-btn" id="b-takeoff" title="Everything the drawing takes to build, with a cut list">Takeoff</button><button type="button" class="act-btn" id="b-elev" title="The drawing seen from the front, rear and sides, with heights">Elevations</button></div>
     </div>
     <span hidden><button type="button" id="b-house" aria-pressed="false" title="The house: stories, split level, size, roof, siding, bay windows, bump-outs, windows, chimney"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg><span>House</span></button><button type="button" id="b-finish" aria-pressed="false" title="Decking, railing, skirting, porch trim and the house"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="9" cy="10" r="1.2"/><circle cx="14" cy="9" r="1.2"/><circle cx="15.5" cy="13.5" r="1.2"/><path d="M11 20c-1.5-2 0-4 2-4"/></svg><span>Finishes</span></button></span>
   </nav>
@@ -3614,10 +3614,14 @@
         areaFit = false; drawPlan(); return;
       }
       const { w, h, label, action, place } = ev.data, day = new Date().toISOString().slice(0, 10);
+      if (action === 'all') {   // Print all: the plot sheet and the plan sheet, then one print of every page
+        if (!ALLP) return;
+        ALLP[ev.data.plot ? 'plot' : 'sheet'] = ev.data;
+        if (ALLP.plot && ALLP.sheet) { const a = ALLP; ALLP = null; printAll(a); }
+        return;
+      }
       if (ev.data.plot && place) {   // the plot plan alone, upright, as drawn here without the aerial photo, at a scale that holds the lot
-        const { svg: inner, s } = plotForSheet(place);
-        const sv = ev.data.svg.replace(/<g id="drawing">[\s\S]*?<\/g><g id="project-info">/, () => `<g id="drawing">${inner}</g><g id="project-info">`)
-          .replace(/<circle cx="[\d.]+" cy="[\d.]+" r="0\.75"\/>/g, '').replace(/<g id="grid-labels">[\s\S]*?<\/g>/, '').replace(/Scale: [^<]*/g, `Scale: 1″ = ${s}′-0″`);
+        const sv = plotPage(ev.data, 'PLOT PLAN');
         if (action === 'svg') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + sv], { type: 'image/svg+xml' })); a.download = `deckplus-plot-${day}.svg`; document.body.appendChild(a); a.click(); a.remove(); return; }
         const html = `<!doctype html><html><head><meta charset="utf-8"><title>Plot plan</title><style>@page{size:${w}in ${h}in;margin:0}html,body{margin:0}svg{display:block;width:${w}in;height:${h}in}</style></head><body>${sv}<script>onload=()=>{print()}<\/script></body></html>`;
         if (!window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank')) alert(`Allow pop-ups to print. Print at 100% (Actual size) on ${label}.`);
@@ -3639,17 +3643,48 @@
     });
     // The plan exactly as drawn here (framing too when Framing is on), at the sheet's scale, for
     // the design sheet: no grid (the sheet has its dots), no handles or selection.
+    // The drawing put on a design sheet from the 3D page, in place of its own
+    const onSheet = (d, inner) => d.svg.replace(/<g id="drawing">[\s\S]*?<\/g><g id="project-info">/, () => `<g id="drawing">${inner}</g><g id="project-info">`);
+    const noDots = (sv) => sv.replace(/<circle cx="[\d.]+" cy="[\d.]+" r="0\.75"\/>/g, '').replace(/<g id="grid-labels">[\s\S]*?<\/g>/, '');
+    function plotPage(d, title) {
+      const { svg: inner, s } = plotForSheet(d.place, title);
+      return noDots(onSheet(d, inner)).replace(/Scale: [^<]*/g, `Scale: 1″ = ${s}′-0″`);
+    }
+    // The four elevations on the plan sheet, two by two
+    function elevPage(d, title) {
+      const pl = d.place, W = pl.GW * pl.PX, H = pl.GH * pl.PX, top = 30, cw = W / 2, ch = (H - top) / 2;
+      const views = ['front', 'rear', 'left', 'right'];
+      const cells = views.map((v, k) => SHEETS.elevationSVG(v, 16).replace(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="([^"]+)" width="[^"]+" height="[^"]+"/,
+        (m, vbx) => `<svg x="${(pl.x0 + (k % 2) * cw + 6).toFixed(1)}" y="${(pl.y0 + top + Math.floor(k / 2) * ch + 4).toFixed(1)}" width="${(cw - 12).toFixed(1)}" height="${(ch - 8).toFixed(1)}" viewBox="${vbx}" preserveAspectRatio="xMidYMid meet"`)).join('');
+      const t = `<text x="${pl.x0 + 8}" y="${pl.y0 + 18}" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#1a1c38" letter-spacing="0.6">${String(title).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`;
+      return noDots(onSheet(d, `<g font-family="Helvetica, Arial, sans-serif">${cells}</g>${t}`)).replace(/Scale: [^<]*/g, 'Scale: N.T.S.');
+    }
+    // Every plan in one print: plot (upright), floor, framing, roof, elevations (the plan sheet)
+    let ALLP = null;
+    function printAll(a) {
+      const decked = S.els.some(e => e.type === 'deck' || (e.type === 'porch' && e.floor === 'deck')), roofed = S.els.some(e => e.type === 'porch');
+      const any = S.els.some(e => e.type !== 'yard' && e.type !== 'stairs');
+      const kinds = [['plot', 'PLOT PLAN'], ['deck', 'FLOOR PLAN'], decked && ['framing', 'FRAMING PLAN · FOOTINGS, BEAMS AND JOISTS'], roofed && ['roof', 'ROOF PLAN'], SHEETS && any && ['elev', 'ELEVATIONS']].filter(Boolean);
+      const tt = (t, k) => `${t} · SHEET ${k + 1} OF ${kinds.length}`;
+      const pages = kinds.map(([kd, t], k) => kd === 'plot' ? ['plot', plotPage(a.plot, tt(t, k))] : kd === 'elev' ? ['sheet', elevPage(a.sheet, tt(t, k))]
+        : ['sheet', onSheet(a.sheet, planForSheet(a.sheet.place, kd === 'framing', tt(t, k), kd === 'framing' ? 'deck' : kd))]);
+      const sz = (d) => `size:${d.w}in ${d.h}in;margin:0`;
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Deck Plus plans</title><style>@page{margin:0}@page plot{${sz(a.plot)}}@page sheet{${sz(a.sheet)}}html,body{margin:0}`
+        + `svg.plot{page:plot;width:${a.plot.w}in;height:${a.plot.h}in}svg.sheet{page:sheet;width:${a.sheet.w}in;height:${a.sheet.h}in}body>svg{display:block;break-after:page;page-break-after:always}body>svg:last-child{break-after:auto;page-break-after:auto}</style></head>`
+        + `<body>${pages.map(([c, sv], k) => sv.replace(/^<svg /, `<svg class="${c}" `).replace(/ id="([^"]+)"/g, ` id="$1-p${k}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-p${k})`)).join('')}<script>onload=()=>{print()}<\/script></body></html>`;
+      if (!window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank')) alert(`Allow pop-ups to print. Print at 100% (Actual size).`);
+    }
     // The plot plan on the upright sheet: the lot and the work, at the largest engineer's scale that holds it.
-    function plotForSheet(pl) {
+    function plotForSheet(pl, title = 'PLOT PLAN') {
       const W = pl.GW * pl.PX, H = pl.GH * pl.PX, b = lotBox();
       const s = [10, 15, 20, 30, 40, 50, 60, 80, 100, 150, 200, 300, 400, 500].find(k => b.w * 72 / k <= W && b.h * 72 / k <= H) || 500, PX = 72 / s;
       const GW = W / PX, GH = H / PX;
-      return { s, svg: planForSheet({ ...pl, PX, GW, GH, xo: b.cx - GW / 2, zo: b.cz - GH / 2 }, false, 'PLOT PLAN', true) };
+      return { s, svg: planForSheet({ ...pl, PX, GW, GH, xo: b.cx - GW / 2, zo: b.cz - GH / 2 }, false, title, 'plot') };
     }
-    function planForSheet(pl, framing, title, plot = false) {
+    function planForSheet(pl, framing, title, plan = null) {   // plan: draw that plan (plot, deck, roof); else the one on screen
       const keep = { vb: { ...vb }, sel, edgeHover, draft, fr: FRAMING, plan: PLAN };
       sel = null; edgeHover = null; draft = null; FRAMING = framing;      // the sheet's own choice, not the screen's
-      PLAN = plot ? 'plot' : PLAN === 'plot' ? 'deck' : PLAN;              // the floor plan sheet never shows the lot and its aerial photo
+      PLAN = plan || (PLAN === 'plot' ? 'deck' : PLAN);                   // the floor plan sheet never shows the lot and its aerial photo
       Object.assign(vb, { x: pl.xo, z: pl.zo, w: pl.GW });
       EXPORT = { P: 0.55 / pl.PX, h: pl.GH };
       let inner = '';
@@ -3667,6 +3702,12 @@
     $('sheet-frame')?.addEventListener('change', (ev) => { try { localStorage.setItem('qx-sheet-pages', ev.target.value); } catch { /* private window */ } });
     const askPlan = (action, plot = PLAN === 'plot' && !CUSTOMER) => { clearTimeout(sendT); if (!frame?.contentWindow || !OPTS) return; frame.contentWindow.postMessage(renderModel(), '*'); frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: plot ? 'p14' : $('sheet').value, action, plot }, '*'); };
     plotPrint = () => askPlan('print', true);
+    $('b-print-all')?.addEventListener('click', () => {
+      if (!frame?.contentWindow || !OPTS) return;
+      ALLP = {}; frame.contentWindow.postMessage(renderModel(), '*');
+      frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: 'p14', action: 'all', plot: true }, '*');
+      frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: $('sheet').value, action: 'all' }, '*');
+    });
     $('b-print').addEventListener('click', () => askPlan('print'));
     // ── Photo render: the 3D view redrawn as a photograph (api/_render.js) ──
     // The 3D view hands over its picture and the exact parts list; the server asks the image
