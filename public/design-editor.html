@@ -505,14 +505,15 @@
   // the end dots of a kitchen: at each end, in the middle of its last 'depth' of counter (or at the tip of its leg)
   const kitchenEnd = (e, sd) => { const L = Number(sd < 0 ? e.legA : e.legB) || 0, hd = e.d / 2, c = Math.cos(rad(e.rot || 0)), sn = Math.sin(rad(e.rot || 0)), u = sd * (e.w / 2 - hd), v = Math.abs(L) >= 1 ? Math.sign(L) * (hd + Math.abs(L)) : 0;
     return [e.x + u * c + v * sn, e.z - u * sn + v * c]; };
-  // A fireplace across a porch corner (fireWall 'front-left' …): 45° to both walls, inside the porch,
-  // its back corners on the two walls. → its corner C, n (into the porch), width W, depth D, at: its middle
+  // A fireplace across a porch corner (fireWall 'front-left' …): a triangle in the corner, 4′ along each
+  // wall, its face the diagonal between them (the office's porch drawings). → its corner C, n (into the
+  // porch), L its legs, a how far the face is from the corner (= half the face's width), at: its handle
   const FIRE_CORNERS = { 'front-left': [-1, 1], 'front-right': [1, 1], 'back-left': [-1, -1], 'back-right': [1, -1] };
   function fireCorner(e, wl) {
     const k = FIRE_CORNERS[wl]; if (!k) return null;
     const z0 = e.tie === 'free' ? e.z : 0, C = [e.x + k[0] * e.w / 2, z0 + e.d / 2 + k[1] * e.d / 2], n = [-k[0] / Math.SQRT2, -k[1] / Math.SQRT2];
-    const W = Math.max(3.5, Math.min(5, Math.min(e.w, e.d) / 2)), D = 2.6, c = W / 2 + D / 2;
-    return { C, n, k, W, D, c, at: [C[0] + n[0] * c, C[1] + n[1] * c], leg: (W + D) / Math.SQRT2 };
+    const L = Math.max(3, Math.min(4, Math.min(e.w, e.d) / 2.5)), a = L / Math.SQRT2;
+    return { C, n, k, L, a, c: a, at: [C[0] + n[0] * a * 0.6, C[1] + n[1] * a * 0.6], leg: L };
   }
   // the porch corners a fireplace can go across: not on the house, clear of the door, the porch big enough
   function fireCorners(e, door) {
@@ -1563,10 +1564,10 @@
         if (e.path) { const c = walkLine(e), q = c[Math.floor(c.length / 2)]; [t1, t2].forEach((t, k) => { t.setAttribute('x', q[0]); t.setAttribute('y', q[1] + (k ? P * 12 : -P * 4)); t.setAttribute('stroke', '#fbfcfd'); t.setAttribute('stroke-width', P * 4); t.setAttribute('paint-order', 'stroke'); }); }
         const fc = e.type === 'porch' && e.fireplace ? fireCorner(e, e.fireWall) : null;
         if (fc) {                                                   // across a corner, inside the porch
-          const { C, n, W, D, c } = fc, t = [-n[1], n[0]], at = (u, v) => [C[0] + n[0] * v + t[0] * u, C[1] + n[1] * v + t[1] * u];
-          el('polygon', { points: ptsAttr([C, at(-W / 2, c - D / 2), at(-W / 2, c + D / 2), at(W / 2, c + D / 2), at(W / 2, c - D / 2)]), fill: '#d9d4c9', stroke: '#1a1c38', 'stroke-width': P * 2 }, grp);
-          el('polygon', { points: ptsAttr([at(-W / 4, c + D / 2 - 0.9), at(-W / 4, c + D / 2), at(W / 4, c + D / 2), at(W / 4, c + D / 2 - 0.9)]), fill: '#3b3632' }, grp);
-          const q = at(0, c + D / 2 + 1.2), ft = el('text', { x: q[0], y: q[1] + P * 4, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke' }, grp);
+          const { C, n, a } = fc, t = [-n[1], n[0]], at = (u, v) => [C[0] + n[0] * v + t[0] * u, C[1] + n[1] * v + t[1] * u];
+          el('polygon', { points: ptsAttr([C, at(-a, a), at(a, a)]), fill: '#d9d4c9', stroke: '#1a1c38', 'stroke-width': P * 2 }, grp);
+          el('polygon', { points: ptsAttr([at(-a / 2, a - 0.8), at(-a / 2, a), at(a / 2, a), at(a / 2, a - 0.8)]), fill: '#3b3632' }, grp);
+          const q = at(0, a + 1.2), ft = el('text', { x: q[0], y: q[1] + P * 4, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke' }, grp);
           ft.textContent = e.fireplace === 'wood' ? 'Fireplace · wood' : 'Fireplace · gas';
         } else if (e.type === 'porch' && e.fireplace) {                  // the fireplace on its wall: gas inside, flush with it; wood mostly outside
           const wl = e.fireWall || 'front', fw = fireW(e, wl), z0 = e.tie === 'free' ? e.z : 0, across = wl === 'front';
