@@ -7,7 +7,7 @@ import { septicChecks } from '../contract/septic'
 // in their fields. Used by the full-document view (/view/:recordId) and by the
 // signing link once that party has signed, so both print the same copy.
 // formsOnly: just the Scope of Work, spec sheets and Processing Form (Jobs › Forms).
-export default function SignedContractDoc({ record, formsOnly = false }) {
+export default function SignedContractDoc({ record, formsOnly = false, crew = null }) {
   const d = record?.contractData
   const dp = d?.dp
   const signatures = record?.signatures || {}
@@ -23,7 +23,7 @@ export default function SignedContractDoc({ record, formsOnly = false }) {
       values={dp.values} checks={{ ...dp.checks, ...septicChecks(signatures?.client?.answers) }} packet={effectivePacket(dp)}
       scopeLines={d?.scopeLines || []} projectSummary={d?.projectSummary || ''} total={Number(d?.total) || 0} payments={d?.payments || []}
       renderSig={renderSig} renderSigDate={renderSigDate} renderInit={renderInit}
-      formsOnly={formsOnly} drawing={dp.drawing}
+      formsOnly={formsOnly} drawing={dp.drawing} crew={crew}
     />
   )
 }

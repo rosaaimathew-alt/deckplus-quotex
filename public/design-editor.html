@@ -3565,7 +3565,8 @@
   }
   let autoNotes = null;   // the sheet's own description, from the 3D page (Plans step)
   // Where the printed sheet's drawing area falls on the plan (Plans step: the red print edge)
-  let SHEET_AREA = null, areaT = null, areaFit = false, plotPrint = null;
+  let SHEET_AREA = null, areaT = null, areaFit = false, plotPrint = null, LOADED = false;
+  const PACKET = (new URLSearchParams(location.search).get('packet') || '').split(',').filter(Boolean);
   const askArea = () => { clearTimeout(areaT); areaT = setTimeout(() => { if (STEP !== 'plans' || PLAN === 'plot' || !frame?.contentWindow || !OPTS) return;
     frame.contentWindow.postMessage(renderModel(), '*'); frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: $('sheet')?.value || 'auto', action: 'area' }, '*'); }, 500); };
   const askNotes = () => { if (frame?.contentWindow && OPTS) { send3D(true); setTimeout(() => frame.contentWindow.postMessage({ type: 'qx-plan-notes-request' }, '*'), 400); } };
@@ -3617,7 +3618,7 @@
       if (action === 'all') {   // Print all: the plot sheet and the plan sheet, then one print of every page
         if (!ALLP) return;
         ALLP[ev.data.plot ? 'plot' : 'sheet'] = ev.data;
-        if (ALLP.plot && ALLP.sheet) { const a = ALLP; ALLP = null; printAll(a); }
+        if (ALLP.sheet && (ALLP.plot || !ALLP.wantPlot)) { const a = ALLP; ALLP = null; a.done(a); }
         return;
       }
       if (ev.data.plot && place) {   // the plot plan alone, upright, as drawn here without the aerial photo, at a scale that holds the lot
@@ -3661,13 +3662,38 @@
     }
     // Every plan in one print: plot (upright), floor, framing, roof, elevations (the plan sheet)
     let ALLP = null;
-    function printAll(a) {
+    const SHEET_TITLES = { plot: 'PLOT PLAN', deck: 'FLOOR PLAN', framing: 'FRAMING PLAN · FOOTINGS, BEAMS AND JOISTS', roof: 'ROOF PLAN', elev: 'ELEVATIONS' };
+    // The plans this drawing has, of those asked for (each only when there is something to show)
+    function sheetKinds(want) {
       const decked = S.els.some(e => e.type === 'deck' || (e.type === 'porch' && e.floor === 'deck')), roofed = S.els.some(e => e.type === 'porch');
       const any = S.els.some(e => e.type !== 'yard' && e.type !== 'stairs');
-      const kinds = [['plot', 'PLOT PLAN'], ['deck', 'FLOOR PLAN'], decked && ['framing', 'FRAMING PLAN · FOOTINGS, BEAMS AND JOISTS'], roofed && ['roof', 'ROOF PLAN'], SHEETS && any && ['elev', 'ELEVATIONS']].filter(Boolean);
-      const tt = (t, k) => `${t} · SHEET ${k + 1} OF ${kinds.length}`;
-      const pages = kinds.map(([kd, t], k) => kd === 'plot' ? ['plot', plotPage(a.plot, tt(t, k))] : kd === 'elev' ? ['sheet', elevPage(a.sheet, tt(t, k))]
-        : ['sheet', onSheet(a.sheet, planForSheet(a.sheet.place, kd === 'framing', tt(t, k), kd === 'framing' ? 'deck' : kd))]);
+      const has = { plot: any, deck: any, framing: any && decked, roof: roofed, elev: !!SHEETS && any };
+      return want.filter(k => has[k]);
+    }
+    function sheetPages(a, kinds, numbered = true) {
+      const tt = (kd, k) => numbered ? `${SHEET_TITLES[kd]} · SHEET ${k + 1} OF ${kinds.length}` : SHEET_TITLES[kd];
+      return kinds.map((kd, k) => kd === 'plot' ? ['plot', plotPage(a.plot, tt(kd, k)), a.plot] : kd === 'elev' ? ['sheet', elevPage(a.sheet, tt(kd, k)), a.sheet]
+        : ['sheet', onSheet(a.sheet, planForSheet(a.sheet.place, kd === 'framing', tt(kd, k), kd === 'framing' ? 'deck' : kd)), a.sheet]);
+    }
+    const askAll = (wantPlot, done) => {
+      ALLP = { wantPlot, done }; frame.contentWindow.postMessage(renderModel(), '*');
+      if (wantPlot) frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: 'p14', action: 'all', plot: true }, '*');
+      frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: $('sheet').value, action: 'all' }, '*');
+    };
+    // ?packet=deck,roof,elev (the app's crew packets, in a hidden frame): once the saved drawing and
+    // the 3D page are ready, those plans go back to the app as sheets; nothing is saved from here.
+    if (PACKET.length) {
+      const t0 = Date.now(), reply = (pages, error) => window.parent.postMessage({ type: 'qx-packet', pages, error }, '*');
+      const go = () => {
+        const kinds = sheetKinds(PACKET);
+        if (!kinds.length) return reply([]);
+        askAll(kinds.includes('plot'), (a) => { try { reply(sheetPages(a, kinds, false).map(([cls, sv, d], k) => ({ kind: kinds[k], svg: sv.replace(/ id="([^"]+)"/g, ` id="$1-${kinds[k]}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-${kinds[k]})`), w: d.w, h: d.h, cls }))); } catch (err) { reply([], err.message); } });
+      };
+      const tick = () => { if (LOADED && OPTS && frame?.contentWindow) setTimeout(go, 1500); else if (Date.now() - t0 < 45000) setTimeout(tick, 300); else reply([], 'The drawing did not load in time.'); };
+      tick();
+    }
+    function printAll(a) {
+      const pages = sheetPages(a, sheetKinds(['plot', 'deck', 'framing', 'roof', 'elev']));
       const sz = (d) => `size:${d.w}in ${d.h}in;margin:0`;
       const html = `<!doctype html><html><head><meta charset="utf-8"><title>Deck Plus plans</title><style>@page{margin:0}@page plot{${sz(a.plot)}}@page sheet{${sz(a.sheet)}}html,body{margin:0}`
         + `svg.plot{page:plot;width:${a.plot.w}in;height:${a.plot.h}in}svg.sheet{page:sheet;width:${a.sheet.w}in;height:${a.sheet.h}in}body>svg{display:block;break-after:page;page-break-after:always}body>svg:last-child{break-after:auto;page-break-after:auto}</style></head>`
@@ -3702,12 +3728,7 @@
     $('sheet-frame')?.addEventListener('change', (ev) => { try { localStorage.setItem('qx-sheet-pages', ev.target.value); } catch { /* private window */ } });
     const askPlan = (action, plot = PLAN === 'plot' && !CUSTOMER) => { clearTimeout(sendT); if (!frame?.contentWindow || !OPTS) return; frame.contentWindow.postMessage(renderModel(), '*'); frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: plot ? 'p14' : $('sheet').value, action, plot }, '*'); };
     plotPrint = () => askPlan('print', true);
-    $('b-print-all')?.addEventListener('click', () => {
-      if (!frame?.contentWindow || !OPTS) return;
-      ALLP = {}; frame.contentWindow.postMessage(renderModel(), '*');
-      frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: 'p14', action: 'all', plot: true }, '*');
-      frame.contentWindow.postMessage({ type: 'qx-plan-request', sheet: $('sheet').value, action: 'all' }, '*');
-    });
+    $('b-print-all')?.addEventListener('click', () => { if (frame?.contentWindow && OPTS) askAll(true, printAll); });
     $('b-print').addEventListener('click', () => askPlan('print'));
     // ── Photo render: the 3D view redrawn as a photograph (api/_render.js) ──
     // The 3D view hands over its picture and the exact parts list; the server asks the image
@@ -4097,6 +4118,7 @@
   document.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); saveNow(); } });
   window.addEventListener('beforeunload', (ev) => { if (dirty) { ev.preventDefault(); ev.returnValue = ''; } });
   window.qxUnsaved = () => !!dirty;        // asked by the app when the editor is closed from inside it
+  if (CUSTOMER || !PID || !store) LOADED = true;
   if (CUSTOMER) setStatus('');
   else if (!PID) setStatus(LINK ? 'Linked to the quote' : 'Open from Sales → Designs to save');
   else if (!store) setStatus('Saving is unavailable here');
@@ -4111,7 +4133,8 @@
         setStatus('Saved design');
       } else setStatus('Not saved yet');
     }).catch(err => setStatus(err.message)).finally(() => {
-      saveBtn.disabled = false;
+      saveBtn.disabled = false; LOADED = true;
+      if (PACKET.length) return;        // drawing sheets for a crew packet: never saves
       onChange = () => { dirty = true; setStatus('Unsaved changes'); clearTimeout(saveT); saveT = setTimeout(saveNow, 1500); };
     });
   }
