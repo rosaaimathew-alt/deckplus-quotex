@@ -170,22 +170,19 @@ export async function alertMakerOfOpen({ kind, email = null, proposalId = null, 
   try { return await Promise.race([work, new Promise(resolve => setTimeout(() => resolve({ pushed: 0, slow: true }), 3000))]) } catch { return { pushed: 0 } }
 }
 
-// ── A customer signed their contract: every salesperson is told ─────────────
-// A pop-up to each salesperson who turned alerts on: everyone with the Sales
-// rep role, and everyone in the lead rotation (Booking: the owner sells too).
+// ── A customer signed their contract: their rep is told ─────────────────────
+// A pop-up to the rep who closed the sale (the job's owner) and to whoever
+// sent the contract, when that's someone else. Nobody else on the team.
 // Pop-ups only, like the other customer alerts: no email goes out through
 // anyone's mailbox. Once per contract; never holds up the signing.
-export async function alertSalesOfSigned({ orgId, client, contractNum, origin, quietKey, kv, sb, send = pushToEmails }) {
+export async function alertRepOfSigned({ createdBy = null, proposalId = null, client, contractNum, origin, quietKey, kv, send = pushToEmails, ownerOf = (id) => rpc('proposal_owner_email_s', { p_proposal_id: String(id) }) }) {
   const work = (async () => {
     if (kv && quietKey) {
       if (await kv.get(quietKey)) return { pushed: 0, quiet: true }
       await kv.set(quietKey, { at: Date.now() }, { ex: 86400 })
     }
-    const [{ data: reps }, { data: rotation }] = await Promise.all([
-      orgId ? sb.from('org_members').select('email').eq('org_id', orgId).eq('role', 'rep') : Promise.resolve({ data: [] }),
-      sb.from('rr_reps').select('email').eq('active', true),
-    ])
-    const to = [...new Set([...(reps || []), ...(rotation || [])].map(r => String(r?.email || '').toLowerCase()).filter(Boolean))]
+    const owner = proposalId != null && proposalId !== '' ? await ownerOf(proposalId) : null
+    const to = [...new Set([owner, createdBy].map(e => String(e || '').toLowerCase()).filter(Boolean))]
     if (!to.length) return { pushed: 0 }
     return send(to, openAlert('contract_signed', { client, contractNum, origin }))
   })()
