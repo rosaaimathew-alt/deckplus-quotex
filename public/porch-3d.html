@@ -643,6 +643,31 @@
     out.cols.push(a + (p + C / 2) / 12);
     return out;
   }
+  // An Eze-Breeze wall with a fireplace in it: windows up to each side of the fireplace, a column
+  // right beside it on both sides, no windows behind it.
+  function ezeWallAround(a, b, doorCenters, block) {
+    if (!block || block[1] <= a + 0.05 || block[0] >= b - 0.05) return ezeWall(a, b, doorCenters);
+    const out = { cols: [], open: [] }, C = EZE.col / 12;
+    [[a, Math.max(a, block[0])], [Math.min(b, block[1]), b]].forEach(([p, q]) => {
+      if (q - p > C + 1) { const r = ezeWall(p, q, doorCenters.filter(c => c > p && c < q)); out.cols.push(...r.cols); out.open.push(...r.open); }
+      else if (q - p > 0.05) out.cols.push(p === a ? a + C / 2 : q - C / 2);     // a sliver: just the column
+    });
+    out.cols.sort((u, v) => u - v);
+    return out;
+  }
+  // Where a porch fireplace sits on each wall, in that wall's own feet (front: from the middle; sides: from the back).
+  function fireBlocks(s) {
+    if (s.kind !== 'porch' || !s.fireplace) return {};
+    const hw = s.w / 2;
+    const CK = { 'front-left': [-1, 1], 'front-right': [1, 1], 'back-left': [-1, -1], 'back-right': [1, -1] }[s.fireWall];
+    if (CK) { const W = Math.max(3.5, Math.min(5, Math.min(s.w, s.d) / 2)), leg = W / Math.SQRT2, out = {};
+      out[CK[1] > 0 ? 'front' : 'back'] = CK[0] < 0 ? [-hw, -hw + leg] : [hw - leg, hw];
+      out[CK[0] < 0 ? 'left' : 'right'] = CK[1] > 0 ? [s.d - leg, s.d] : [0, leg];
+      return out; }
+    const wall = ['left', 'right', 'front'].includes(s.fireWall) ? s.fireWall : 'front', W = Math.max(3.5, Math.min(5.5, (wall === 'front' ? s.w : s.d) - 2));
+    const len = wall === 'front' ? s.w : s.d, lim = Math.max(0, len / 2 - W / 2 - 0.5), off = Math.max(-lim, Math.min(lim, Number(s.firePos) || 0)), c = wall === 'front' ? off : s.d / 2 + off;
+    return { [wall]: [c - W / 2, c + W / 2] };
+  }
   // Window and door holes on one sunroom wall from a to b (ft).
   function sunWall(a, b, bufA, bufB, doorCenter) {
     const lo = a + bufA / 12, hi = b - bufB / 12, holes = [], gap = SUN.gap / 12;
@@ -675,8 +700,9 @@
       return { g, dp, walls, windows: all.filter(h => !h.door).length, doors, kneeSF: Math.round(kneeLF * SUN.knee / 12), kneeLF: Math.round(kneeLF * 10) / 10 };
     }
     if (s.type === 'open') return { g, dp, windows: 0, doors: 0, transoms: 0 };
-    const walls = { front: ezeWall(-hw, hw, dp.front), left: ezeWall(sideStart(s, 'left'), D, dp.left), right: ezeWall(sideStart(s, 'right'), D, dp.right) };
-    if (g.free) walls.back = ezeWall(-hw, hw, []);
+    const fb = fireBlocks(s);
+    const walls = { front: ezeWallAround(-hw, hw, dp.front, fb.front), left: ezeWallAround(sideStart(s, 'left'), D, dp.left, fb.left), right: ezeWallAround(sideStart(s, 'right'), D, dp.right, fb.right) };
+    if (g.free) walls.back = ezeWallAround(-hw, hw, [], fb.back);
     houseSides(s).forEach(k => { walls[k] = { cols: [], open: [] }; });
     let windows = 0, transoms = 0, doors = 0;
     [['front', () => g.frontTop], ['left', g.sideTop], ['right', g.sideTop], ...(g.free ? [['back', () => g.frontTop]] : [])].forEach(([k, top]) => walls[k].open.forEach(o => {
@@ -2315,7 +2341,7 @@
       } else if (s.type !== 'sunroom') {
         pl.walls.front.cols.forEach(x => lamCol(x, zF, frontTop));   // house sides have no columns (empty layout)
         if (free) pl.walls.back.cols.forEach(x => lamCol(x, col / 2, frontTop));
-        [['left', xL], ['right', xR]].forEach(([k, x]) => pl.walls[k].cols.slice(0, -1).forEach(z => lamCol(x, Math.max(z, col / 2), sideTop(z))));
+        [['left', xL], ['right', xR]].forEach(([k, x]) => pl.walls[k].cols.filter(z => z < zF - 0.1).forEach(z => lamCol(x, Math.max(z, col / 2), sideTop(z))));   // not the front corner: the front wall has it
       }
 
       // ── Coach lights: a lantern on every other column, on the front and on each side that
