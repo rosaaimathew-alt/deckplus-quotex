@@ -492,6 +492,19 @@
   // A porch fireplace: its width on a wall, how far it can slide from the wall's middle, and where it sits.
   const fireW = (e, wl) => Math.max(3.5, Math.min(5.5, (wl === 'front' ? e.w : e.d) - 2));
   const fireLim = (e, wl) => Math.max(0, (wl === 'front' ? e.w : e.d) / 2 - fireW(e, wl) / 2 - 0.5);
+  // An outdoor kitchen's counters in its own frame (u along it, v across, front +v): the main run and an
+  // L leg at either end (legA at −u, legB at +u; signed: + to the front, − to the back) → [[u0, v0, u1, v1]…]
+  function kitchenParts(e) {
+    const hw = e.w / 2, hd = e.d / 2, out = [[-hw, -hd, hw, hd]];
+    [[-1, Number(e.legA) || 0], [1, Number(e.legB) || 0]].forEach(([sd, L]) => { if (Math.abs(L) < 1) return;
+      const u0 = sd * hw, u1 = sd * (hw - e.d); out.push([Math.min(u0, u1), L > 0 ? hd : -hd + L, Math.max(u0, u1), L > 0 ? hd + L : -hd]); });
+    return out;
+  }
+  const kitchenPolys = (e) => { const c = Math.cos(rad(e.rot || 0)), sn = Math.sin(rad(e.rot || 0)), W = (u, v) => [e.x + u * c + v * sn, e.z - u * sn + v * c];
+    return kitchenParts(e).map(([u0, v0, u1, v1]) => [W(u0, v0), W(u1, v0), W(u1, v1), W(u0, v1)]); };
+  // the end dots of a kitchen: at each end, in the middle of its last 'depth' of counter (or at the tip of its leg)
+  const kitchenEnd = (e, sd) => { const L = Number(sd < 0 ? e.legA : e.legB) || 0, hd = e.d / 2, c = Math.cos(rad(e.rot || 0)), sn = Math.sin(rad(e.rot || 0)), u = sd * (e.w / 2 - hd), v = Math.abs(L) >= 1 ? Math.sign(L) * (hd + Math.abs(L)) : 0;
+    return [e.x + u * c + v * sn, e.z - u * sn + v * c]; };
   // A fireplace across a porch corner (fireWall 'front-left' …): 45° to both walls, inside the porch,
   // its back corners on the two walls. → its corner C, n (into the porch), width W, depth D, at: its middle
   const FIRE_CORNERS = { 'front-left': [-1, 1], 'front-right': [1, 1], 'back-left': [-1, -1], 'back-right': [1, -1] };
@@ -1438,6 +1451,7 @@
         box(-hw * 0.2, -hd + 0.4, hw * 0.2, hd - 1.9, { fill: 'none', stroke: ink, 'stroke-width': P, 'stroke-dasharray': `${P * 3} ${P * 3}` });   // flue
         label(e.label || 'Fireplace', null, -hd - P * 10);
       } else if (e.kind === 'kitchen') {
+        kitchenParts(e).slice(1).forEach(([u0, v0, u1, v1]) => box(u0, v0, u1, v1, { fill: '#cfd3d6', stroke: ink, 'stroke-width': P * 2, 'stroke-linejoin': 'round' }));
         box(-hw, -hd, hw, hd, { fill: '#cfd3d6', stroke: ink, 'stroke-width': P * 2, 'stroke-linejoin': 'round' });
         if (e.style === 'bar') box(-hw, -hd - 1.2, hw, -hd, { fill: '#e3e5e7', stroke: ink, 'stroke-width': P });
         const gx = e.style === 'grill-sink' ? -hw + 2 : 0;
@@ -1745,6 +1759,8 @@
         for (let i = 0; i + 1 < e.path.length; i++) { const a = e.path[i], b = e.path[i + 1]; el('circle', { cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2, r: hs * 0.36, fill: '#1d758b', stroke: '#fff', 'stroke-width': P, 'data-h': `wm${i}`, style: 'cursor:copy' }); }
         e.path.forEach((q, i) => el('circle', { cx: q[0], cy: q[1], r: hs * 0.6, fill: '#fff', stroke: '#1d758b', 'stroke-width': P * 2, 'data-h': `w${i}`, style: 'cursor:move' }));
       }
+      if (e.type === 'yard' && e.kind === 'kitchen') [-1, 1].forEach(sd => { const q = kitchenEnd(e, sd);
+        el('circle', { cx: q[0], cy: q[1], r: hs * 0.55, fill: '#1d758b', stroke: '#fff', 'stroke-width': P * 2, 'data-h': `kend${sd}`, style: 'cursor:move' }); });
       if (e.type === 'landing' || e.type === 'yard') {
         const [, b, c2] = rectPts(e);
         el('rect', { x: c2[0] - hs / 2, y: c2[1] - hs / 2, width: hs, height: hs, fill: '#fff', stroke: '#1d758b', 'stroke-width': P * 2, 'data-h': 'size', style: 'cursor:nwse-resize' });
@@ -2028,6 +2044,7 @@
       }
       else if (h === 'rot') drag = { kind: 'rot', e, c: e.type === 'stairs' ? [e.x, e.z] : centroid(polyOf(e)), pts0: e.pts ? e.pts.map(p => [...p]) : null, rot0: e.rot || 0, a0: null };
       else if (h === 'size') drag = { kind: 'size', e };
+      else if (h.startsWith('kend')) { const sd = Number(h.slice(4)), c = Math.cos(rad(e.rot || 0)), sn = Math.sin(rad(e.rot || 0)); drag = { kind: 'kend', e, sd, o: [e.x - sd * (e.w / 2) * c, e.z + sd * (e.w / 2) * sn], c, sn }; }
       else if (h === 'door') drag = { kind: 'door', e };
       else if (h === 'fire') drag = { kind: 'fire', e };
       else if (h === 'box') drag = { kind: 'box', e, x0: e.x - e.w / 2 };
@@ -2158,6 +2175,14 @@
     if (drag.kind === 'vertex') { const n = e.pts.length; let q = snapCornerNear(x, z, e.pts[(drag.i + n - 1) % n], e.pts[(drag.i + 1) % n], ev.altKey); if (!ev.altKey) q = snapPoint(q, x, z, drag.L || (drag.L = snapLines([e.id]))); e.pts[drag.i] = [q[0], Math.max(0, q[1])]; }
     if (drag.kind === 'box') { const L = drag.L || (drag.L = snapLines([e.id])), bx = nearLine(x, L.xs, e.z, z), bz = nearLine(z, L.zs, drag.x0, x);
       e.w = Math.max(6, bx != null ? bx - drag.x0 : Math.round(x - drag.x0)); e.x = drag.x0 + e.w / 2; e.d = Math.max(4, bz != null ? bz - e.z : Math.round(z - e.z)); }
+    if (drag.kind === 'kend') {
+      // a kitchen's end: along it, longer or shorter (the other end stays); out to the front or back, an L leg
+      const { sd, o, c, sn } = drag, dx = x - o[0], dz = z - o[1], u = sd * (dx * c - dz * sn), v = dx * sn + dz * c, hd = e.d / 2;
+      e.w = Math.max(e.d + 1, snapV(u + hd, 0.5));
+      const leg = Math.abs(v) > hd + 1.5 ? Math.sign(v) * Math.max(1, snapV(Math.abs(v) - hd, 0.5)) : 0, k = sd < 0 ? 'legA' : 'legB';
+      if (leg) e[k] = leg; else delete e[k];
+      e.x = o[0] + sd * (e.w / 2) * c; e.z = o[1] - sd * (e.w / 2) * sn;
+    }
     if (drag.kind === 'size' && e.type === 'yard' && YARD[e.kind]?.round) e.w = e.d = Math.max(1, snapV(2 * Math.max(Math.abs(x - e.x), Math.abs(z - e.z)), 0.5));   // round: its centre stays put
     else if (drag.kind === 'size') {
       const c = Math.cos(rad(e.rot)), s = Math.sin(rad(e.rot)), [cx, cz] = [e.x, e.z];
@@ -2580,10 +2605,11 @@
       if (host && (host.type === 'deck' || host.type === 'porch' || host.type === 'patio')) {
         const q = polyOf(host), xs = q.map(v => v[0]), zs = q.map(v => v[1]), cxh = (Math.min(...xs) + Math.max(...xs)) / 2
         const spanW = Math.max(...xs) - Math.min(...xs), spanD = Math.max(...zs) - Math.min(...zs)
-        if (spanW < e.w + 1 && spanD >= e.w + 1) e.rot = 90           // a narrow, deep deck: along its side instead
-        const along = e.rot ? e.d : e.w, across = e.rot ? e.w : e.d
-        e.x = snapV(e.rot ? Math.max(...xs) - along / 2 - 0.5 : cxh, 0.5)
-        e.z = snapV(e.rot ? (Math.min(...zs) + Math.max(...zs)) / 2 : Math.max(...zs) - across / 2 - 0.5, 0.5)
+        const side = spanW < e.w + 1 && spanD >= e.w + 1           // a narrow, deep deck: along its side instead
+        e.rot = side ? 270 : 180                                     // its front (grill doors) facing into the deck
+        const along = side ? e.d : e.w, across = side ? e.w : e.d
+        e.x = snapV(side ? Math.max(...xs) - along / 2 - 0.5 : cxh, 0.5)
+        e.z = snapV(side ? (Math.min(...zs) + Math.max(...zs)) / 2 : Math.max(...zs) - across / 2 - 0.5, 0.5)
         if (!inPoly(e.x, e.z, q)) { const [ccx, ccz] = centroid(q); e.x = snapV(ccx, 0.5); e.z = snapV(ccz, 0.5) }   // an odd shape: its middle
       }
       const a = box(e), others = S.els.filter(o => !(e.type === 'yard' && (o.type === 'patio' || o.type === 'yard' || (onFloor && (o.type === 'deck' || o.type === 'porch'))))).map(box);
@@ -3436,6 +3462,14 @@
       if (houseWalls?.length >= 3) along(houseWalls);
       return cuts;
     };
+    // No railing where an outdoor kitchen stands against the edge: the rail stops at its end, a post right beside it
+    const kitchenCuts = (a, b, self) => {
+      const cuts = [], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, deck = polyOf(self);
+      S.els.forEach(o => { if (o.type !== 'yard' || o.kind !== 'kitchen' || !inPoly(o.x, o.z, deck)) return;
+        kitchenPolys(o).forEach(P => { const ts = P.map(q => (q[0] - a[0]) * ux + (q[1] - a[1]) * uz), ds = P.map(q => Math.abs((q[0] - a[0]) * uz - (q[1] - a[1]) * ux));
+          if (Math.min(...ds) < 1.25 && Math.max(...ts) > 0 && Math.min(...ts) < L) cuts.push([Math.min(...ts), Math.max(...ts)]); }); });
+      return cuts;
+    };
     S.els.filter(e => e.type === 'deck' || e.type === 'landing').forEach(e => {
       const pts = polyOf(e), h = e.h, [cx, cz] = centroid(pts), eds = [], posts = [];
       let houseSpan = null;
@@ -3443,7 +3477,7 @@
         const L = Math.hypot(b[0] - a[0], b[1] - a[1]), house = Math.abs(a[1]) < .05 && Math.abs(b[1]) < .05;
         if (house) houseSpan = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
         const rails = [];
-        if (!house && h >= 2) subtract(0, L, [...stairCuts(a, b), ...sharedCuts(a, b, e), ...porchCuts(a, b, e)]).forEach(([p, q]) => {
+        if (!house && h >= 2) subtract(0, L, [...stairCuts(a, b), ...sharedCuts(a, b, e), ...porchCuts(a, b, e), ...kitchenCuts(a, b, e)]).forEach(([p, q]) => {
           const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, inx = cx - (a[0] + b[0]) / 2, inz = cz - (a[1] + b[1]) / 2, il = Math.hypot(inx, inz) || 1, ox = inx / il * .2, oz = inz / il * .2;
           rails.push([a[0] + ux * p + ox, a[1] + uz * p + oz, a[0] + ux * q + ox, a[1] + uz * q + oz]);
         });
@@ -3471,7 +3505,7 @@
     plats.forEach((q, i) => { q.kind = S.els.filter(e => e.type === 'deck' || e.type === 'landing')[i].type; });
     const meta = DESIGN ? { client: DESIGN.client || '', address: DESIGN.address || '', phone: DESIGN.phone || '', email: DESIGN.email || '', contract: DESIGN.contractNum || '' } : null;
     const floorAt = (e) => { const pf = platformAt(e.x, e.z, e.id), po = S.els.find(o => o.type === 'porch' && inPoly(e.x, e.z, polyOf(o))); return Math.max(pf ? elH(pf) : 0, po ? elH(po) : 0); };
-    const yard = S.els.filter(e => e.type === 'yard').map(e => ({ kind: e.kind, x: e.x, z: e.z, w: e.w, d: e.d, rot: e.rot || 0, h: Number(e.h) || 0, style: e.style || '', stone: e.stone || 'gray', y: ON_FLOOR.includes(e.kind) ? floorAt(e) : 0 }));
+    const yard = S.els.filter(e => e.type === 'yard').map(e => ({ kind: e.kind, x: e.x, z: e.z, w: e.w, d: e.d, rot: e.rot || 0, h: Number(e.h) || 0, style: e.style || '', stone: e.stone || 'gray', legA: Number(e.legA) || 0, legB: Number(e.legB) || 0, y: ON_FLOOR.includes(e.kind) ? floorAt(e) : 0 }));
     return { type: 'qx-design-3d', sections, free: { plats, stairs, wraps, yard }, H, build: S.build, meta, house: S.house || null };
   }
   // ═══ What the builders price from ════════════════════════════════════════
