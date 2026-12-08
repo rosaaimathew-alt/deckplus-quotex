@@ -3270,7 +3270,7 @@
         + (stoneKinds.includes(e.kind) ? pick('stone', 'Stone', [['gray', 'Gray block'], ['tan', 'Tan block'], ['brick', 'Brick']], e.stone || 'gray') : '')
         + `<span class="ro" style="flex-basis:100%">For the picture only, not on the quote</span>`;
     } else if (e.type === 'landing') {
-      const fl = landingFlight(e), flRow = fl ? `<label>On the stairs<span class="ro">${fl.n1} step${fl.n1 > 1 ? 's' : ''} above · ${fl.n - fl.n1} below</span></label><span class="hrow"><button type="button" class="ghost-btn" data-st="lmove:-1">Up a step</button><button type="button" class="ghost-btn" data-st="lmove:1">Down a step</button></span>` : '';
+      const fl = landingFlight(e), flRow = fl ? `<label>On the stairs<span class="ro">${fl.n1} step${fl.n1 > 1 ? 's' : ''} above · ${fl.n - fl.n1} below · drag it along the stairs</span></label>` : '';
       h = `<b class="ptitle">Landing</b>${flRow}${pick('skirt', 'Skirting', [['', 'Same as all decks'], ...[['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']]], e.skirt || '')}${num('h', 'Height (ft)', e.h, 0.25)}${num('w', 'Width', e.w, 0.5, 3)}${num('d', 'Depth', e.d, 0.5, 3)}${num('rot', 'Angle°', e.rot, 1, -180)}`;
     } else if (e.of != null) {
       const i = stairInfo(e), o = byId(e.of);
