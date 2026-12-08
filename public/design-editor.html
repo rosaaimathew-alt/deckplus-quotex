@@ -1755,6 +1755,10 @@
         const t = el('text', { x: cx + nx * P * 16, y: cz + nz * P * 16 + P * 4, 'font-size': P * 10.5, 'text-anchor': 'middle', fill: '#475569', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600, 'pointer-events': 'none' }); t.textContent = fmt(L);
         if (L >= 1.5) el('rect', { x: cx - hs * (vert ? 0.35 : 0.9), y: cz - hs * (vert ? 0.9 : 0.35), width: hs * (vert ? 0.7 : 1.8), height: hs * (vert ? 1.8 : 0.7), rx: hs * 0.3, fill: '#1d758b', stroke: '#fff', 'stroke-width': P, 'data-hd': `side:${i}`, style: `cursor:${vert ? 'ew' : 'ns'}-resize` });
       });
+      // bay windows added on the outline: grab one to pick it (its settings on the right) and slide it along the wall
+      (S.house?.obays || []).forEach((r, bi) => { const on = hsel?.ref === r;
+        el('polygon', { points: ptsAttr(r.pts), fill: on ? 'rgba(224,122,31,.28)' : 'rgba(29,117,139,.10)', stroke: on ? '#e07a1f' : '#1d758b', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 4} ${P * 3}`, 'data-hd': `obay:${bi}`, style: 'cursor:move' });
+        const c = bayCentre(r); const t = el('text', { x: c[0] + r.n[0] * (r.d / 2), y: c[1] + r.n[1] * (r.d / 2) + P * 3, 'font-size': P * 9, 'text-anchor': 'middle', fill: on ? '#e07a1f' : '#1d758b', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'pointer-events': 'none' }); t.textContent = 'BAY'; });
       HO.forEach((q, i) => { const on = pickedCorner === i; el('rect', { x: q[0] - hs * (on ? 0.75 : 0.5), y: q[1] - hs * (on ? 0.75 : 0.5), width: hs * (on ? 1.5 : 1), height: hs * (on ? 1.5 : 1), fill: on ? '#e07a1f' : '#fff', stroke: on ? '#fff' : '#1d758b', 'stroke-width': P * 2, 'data-hd': `pt:${i}`, style: 'cursor:crosshair' }); });
     }
     if (draft && POLY_FOR === 'walk') {
@@ -2252,6 +2256,7 @@
     if (keep) { H.roof.parts.forEach(p => { p.pts = p.pts.map(turn); }); delete H.roof.map; delete H.roof.mapPts; H.roof.key = HouseRoof.key(H.outline); } else freshRoof(H);
     const A = S.lot?.auto;
     if (A) { const ox = A.ox, oz = A.oz; A.rot = (((A.rot || 0) + 90) % 360 + 360) % 360; A.ox = C[0] + C[1] - oz; A.oz = C[1] + ox - C[0]; lotOf().north = A.rot; }
+    (H.obays || []).forEach(r => { r.pts = r.pts.map(turn); r.u = [-r.u[1], r.u[0]]; r.n = [-r.n[1], r.n[0]]; });
     const ref = [H.outline[0][0], H.outline[0][1]]; applyOutline(H);
     if (A) { A.ox += H.outline[0][0] - ref[0]; A.oz += H.outline[0][1] - ref[1]; }
   }
@@ -2290,11 +2295,44 @@
     const P = [at(m0 - W / 2, 0), at(m0 - W / 4, D), at(m0 + W / 4, D), at(m0 + W / 2, 0)];
     const keep = H.roof && window.HouseRoof && H.roof.key === HouseRoof.key(o);
     o.splice(k + 1, 0, ...P);
+    const rec = { pts: P.map(q => [q[0], q[1]]), u, n, w: W, d: Math.round(D * 10) / 10, shape: 'hex' }; (H.obays = H.obays || []).push(rec); hsel = { what: 'obay', ref: rec };
     if (keep) {                                                   // its own roof, a story lower on a taller house
       H.roof.parts.push({ pts: P.map(q => [q[0], q[1]]), drop: Math.max(1.5, ((Number(H.stories) || 1) - 1) * 9.5), pitch: null, bay: true, abut: [false, false, false, true], gables: [false, false, false, false] });
       H.roof.key = HouseRoof.key(o);
     }
     applyOutline(H); return true;
+  }
+  // A bay on the outline (house.obays): its four corners in the outline, and how it sits on its wall.
+  const bayCentre = (r) => [(r.pts[0][0] + r.pts[3][0]) / 2, (r.pts[0][1] + r.pts[3][1]) / 2];
+  const samePt = (p, q) => Math.abs(p[0] - q[0]) < 0.06 && Math.abs(p[1] - q[1]) < 0.06;
+  function bayAt(H, r) { const o = H.outline, n = o.length; for (let i = 0; i < n; i++) if (samePt(o[i], r.pts[0]) && samePt(o[(i + 3) % n], r.pts[3])) return i; return -1; }
+  function bayPts(c, u, nn, w, d, shape) {
+    const inset = shape === 'box' ? 0 : shape === '45' ? d : d / Math.tan(Math.PI / 3), r2 = (v) => Math.round(v * 100) / 100;
+    const at = (along, out) => [r2(c[0] + u[0] * along + nn[0] * out), r2(c[1] + u[1] * along + nn[1] * out)];
+    return [at(-w / 2, 0), at(-w / 2 + inset, d), at(w / 2 - inset, d), at(w / 2, 0)];
+  }
+  // Change a bay (c: its middle on the wall, w, d, shape); it stays on its own wall. → a note when it couldn't
+  function setBay(H, r, ch) {
+    const o = H.outline, n = o.length, i = bayAt(H, r); if (i < 0) return 'That bay was changed by hand; delete it and add it again';
+    const prev = o[(i + n - 1) % n], next = o[(i + 4) % n], along = (p) => (p[0] - prev[0]) * r.u[0] + (p[1] - prev[1]) * r.u[1], wallEnd = along(next);
+    const w = Math.max(3, Math.min(wallEnd - 1, ch.w ?? r.w)), shape = ch.shape || r.shape || 'hex';
+    let d = Math.max(0.5, ch.d ?? r.d); const k = shape === 'box' ? 0 : shape === '45' ? 1 : 1 / Math.tan(Math.PI / 3); if (k && d * k * 2 > w - 1) d = (w - 1) / (2 * k);
+    const c0 = ch.c || bayCentre(r), t = Math.max(w / 2 + 0.5, Math.min(wallEnd - w / 2 - 0.5, along(c0)));
+    const c = [prev[0] + r.u[0] * t, prev[1] + r.u[1] * t], P = bayPts(c, r.u, r.n, w, Math.round(d * 10) / 10, shape);
+    const keyed = H.roof && window.HouseRoof && H.roof.key === HouseRoof.key(o), part = keyed && H.roof.parts.find(p => p.bay && p.pts.length === 4 && samePt(p.pts[0], r.pts[0]) && samePt(p.pts[3], r.pts[3]));
+    for (let k2 = 0; k2 < 4; k2++) o[(i + k2) % n] = P[k2];
+    if (part) part.pts = P.map(q => [q[0], q[1]]);
+    if (keyed) H.roof.key = HouseRoof.key(o);
+    Object.assign(r, { pts: P.map(q => [q[0], q[1]]), w: Math.round(w * 10) / 10, d: Math.round(d * 10) / 10, shape });
+    return ch.d != null && d < ch.d ? 'That bay can’t stick out that far at that width' : '';
+  }
+  function removeBay(H, r) {
+    const o = H.outline, i = bayAt(H, r); H.obays = (H.obays || []).filter(x => x !== r); if (i < 0) return;
+    const keyed = H.roof && window.HouseRoof && H.roof.key === HouseRoof.key(o);
+    if (keyed) H.roof.parts = H.roof.parts.filter(p => !(p.bay && p.pts.length === 4 && samePt(p.pts[0], r.pts[0]) && samePt(p.pts[3], r.pts[3])));
+    const n = o.length; [3, 2, 1, 0].map(k => (i + k) % n).sort((a, b) => b - a).forEach(j => o.splice(j, 1));
+    if (keyed) H.roof.key = HouseRoof.key(o);
+    const t = { pts: o }; tidyPts(t); H.outline = t.pts; applyOutline(H);
   }
   // The outline → what the 3D builds: width, depth, and the back wall's sections left to right.
   function applyOutline(h) {
@@ -2334,6 +2372,7 @@
     // the main wall onto the wall line, the house centred; everything else slides sideways with it
     const roofKept = h.roof && window.HouseRoof && h.roof.key === HouseRoof.key(o);
     if (Array.isArray(h.cuts) && Math.abs(cx) > 0.001) h.cuts = h.cuts.map(c => r2(c - cx));
+    (h.obays || []).forEach(r => { r.pts = r.pts.map(q => [r2(q[0] - cx), r2(q[1] - wall)]); });
     o.forEach(q => { q[0] = r2(q[0] - cx); q[1] = r2(q[1] - wall); });
     if (roofKept) { h.roof.parts.forEach(pt => { if (pt.pts !== o) pt.pts = pt.pts.map(q => [r2(q[0] - cx), r2(q[1] - wall)]); }); h.roof.key = HouseRoof.key(o); }
     if (Math.abs(cx) > 0.001) { S.els.forEach(e => { if (e.pts) e.pts.forEach(q => { q[0] -= cx; }); if (typeof e.x === 'number') e.x -= cx; }); vb.x -= cx; }
@@ -2366,6 +2405,8 @@
     if (tag.startsWith('lot')) { const A = lotOf().auto; if (!A) return; hsel = null; sel = null;
       drag = { kind: 'lot', what: tag.split(':')[0], x0: x, z0: z, ox: A.ox, oz: A.oz, rot: A.rot || 0, a0: Math.atan2(z - A.oz, x - A.ox) }; return; }
     const [what, si] = tag.split(':'), H = ownHouse(); let i = +si;
+    if (what === 'obay') { const r = (H.obays || [])[i]; if (!r) return; hsel = { what: 'obay', ref: r }; sel = null;
+      drag = { kind: 'house', what: 'obay', i, x0: x, z0: z, snap0: JSON.stringify(H), c0: bayCentre(r) }; return; }
     if (what === 'pt' || what === 'side') {
       if (!H.outline) { H.outline = outlineFromSpec(H); H.outlineKey = houseKey(H); }
       if (what === 'pt' && pickedCorner === i && Date.now() - pickedAt < 450) { pickedCorner = null; delCorner(i); return; }   // a double-click on a corner
@@ -2392,6 +2433,7 @@
   }
   function moveHouse(x, z) {
     const H = S.house, o = JSON.parse(drag.snap0), W = H.wallWidthFt || 44, dx = snapV(x - drag.x0, 0.25), i = drag.i, c01 = (v) => Math.max(0, Math.min(1, v));
+    if (drag.what === 'obay') { const r = (H.obays || [])[i]; if (r) { const t = snapV((x - drag.x0) * r.u[0] + (z - drag.z0) * r.u[1], 0.5); setBay(H, r, { c: [drag.c0[0] + r.u[0] * t, drag.c0[1] + r.u[1] * t] }); } return; }
     if (drag.what === 'pt') { const n = H.outline.length, q = snapCornerNear(x, z, H.outline[(i + n - 1) % n], H.outline[(i + 1) % n]); H.outline[i] = [q[0], q[1]]; }
     else if (drag.what === 'side') {              // a wall moves square to itself; its two corners go with it
       const n = o.outline.length, j = (i + 1) % n, a = o.outline[i], b = o.outline[j], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L;
@@ -2740,9 +2782,11 @@
     commit(); changed(); send3D(true);
   }
   document.querySelectorAll('[data-hadd]').forEach(b => b.addEventListener('click', () => houseAdd(b.dataset.hadd)));
-  function hselList(h) { return !hsel || !h ? null : hsel.what === 'win' ? h.windows : hsel.what === 'door' ? h.doors : hsel.what === 'seg' ? h.segments : h.crossGables; }
+  function hselList(h) { return !hsel || !h ? null : hsel.what === 'win' ? h.windows : hsel.what === 'door' ? h.doors : hsel.what === 'seg' ? h.segments : hsel.what === 'obay' ? h.obays : h.crossGables; }
   function hselIndex() { const l = hselList(S.house); return l ? l.indexOf(hsel.ref) : -1; }
-  function delHouseSel() { const l = hselList(S.house), i = l ? l.indexOf(hsel.ref) : -1; if (i < 0) return false; l.splice(i, 1); hsel = null; commit(); changed(); send3D(true); return true; }
+  function delHouseSel() { const l = hselList(S.house), i = l ? l.indexOf(hsel.ref) : -1; if (i < 0) return false;
+    if (hsel.what === 'obay') { removeBay(S.house, hsel.ref); hsel = null; commit(); changed(); send3D(true); return true; }
+    l.splice(i, 1); hsel = null; commit(); changed(); send3D(true); return true; }
 
   // The house has its own button: its settings are the House tab of the same panel.
   $('b-house').addEventListener('click', () => {
@@ -2856,6 +2900,7 @@
       const nf = (attr, label, v, step = 0.5) => `<label>${label}<input type="number" ${attr} step="${step}" min="0" value="${+(+v).toFixed(2)}"></label>`;
       const sf = (attr, label, opts, v) => `<label>${label}<select ${attr}>${opts.map(([a, t]) => `<option value="${a}"${String(a) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
       const del = `<button type="button" class="ghost-btn" id="hsel-del">Delete</button>`;
+      if (i >= 0 && hsel.what === 'obay') { const r = hsel.ref; out += grp('Bay window', nf('data-obay="w"', 'Width along the wall (ft)', r.w) + nf('data-obay="d"', 'Sticks out (ft)', r.d) + sf('data-obay="shape"', 'Shape', [['hex', 'Six-sided (60° sides)'], ['45', 'Angled (45° sides)'], ['box', 'Box']], r.shape || 'hex') + del); }
       if (i >= 0 && hsel.what === 'win') { const w = hsel.ref; out += grp('Window', nf(`data-win="${i}:widthFt"`, 'Width (ft)', w.widthFt) + nf(`data-win="${i}:heightFt"`, 'Height (ft)', w.heightFt) + sf(`data-win="${i}:story"`, 'Floor', [[0, 'Walkout'], [1, '1st'], [2, '2nd'], [3, '3rd']], w.story ?? 1) + nf(`data-win="${i}:at"`, 'From the left (ft)', w.center * W0) + del); }
       else if (i >= 0 && hsel.what === 'door') { const d = hsel.ref; out += grp('Door', sf(`data-door="${i}:kind"`, 'Kind', [['slider', 'Sliding glass door'], ['entry', 'Single door']], d.kind) + nf(`data-door="${i}:at"`, 'From the left (ft)', d.center * W0) + del); }
       else if (i >= 0 && hsel.what === 'seg') { const g = hsel.ref; out += grp(g.shape === 'bay' ? 'Bay window' : 'Bump-out', nf(`data-seg="${i}:widthFt"`, 'Width (ft)', g.widthFt) + nf(`data-seg="${i}:outFt"`, 'Sticks out (ft)', g.outFt) + sf(`data-seg="${i}:shape"`, 'Shape', [['box', 'Square'], ['bay', 'Bay (45°)']], g.shape || 'box') + sf(`data-seg="${i}:stories"`, 'Stories', [[1, '1'], [2, '2'], [3, '3']], g.stories || 1) + sf(`data-seg="${i}:roof"`, 'Roof', [['main', 'Main wall'], ['shed', 'Shed'], ['gable', 'Gable'], ['hip', 'Hip']], g.roof || 'main') + del); }
@@ -3010,6 +3055,9 @@
     p.querySelectorAll('[data-windel]').forEach(b => b.addEventListener('click', () => { h0.windows.splice(+b.dataset.windel, 1); commit(); changed(); }));
     $('win-add')?.addEventListener('click', () => { (h0.windows = h0.windows || []).push({ center: 0.5, story: 1, widthFt: 3, heightFt: 5 }); commit(); changed(); });
     $('hsel-del')?.addEventListener('click', () => delHouseSel());
+    p.querySelectorAll('[data-obay]').forEach(inp => inp.addEventListener('change', () => { const r = hsel?.what === 'obay' ? hsel.ref : null; if (!r) return;
+      const k = inp.dataset.obay, v = k === 'shape' ? inp.value : parseFloat(inp.value); if (k !== 'shape' && !(v > 0)) return;
+      const msg = setBay(S.house, r, { [k]: v }); if (msg) setStatus(msg); commit(); changed(); send3D(true); }));
     p.querySelectorAll('[data-door]').forEach(inp => inp.addEventListener('change', () => {
       const [i, k] = inp.dataset.door.split(':'), d = ownHouse().doors?.[+i]; if (!d) return;
       if (k === 'kind') d.kind = inp.value === 'slider' ? 'slider' : 'entry';
@@ -3209,7 +3257,7 @@
     }
     p.innerHTML = h; p.hidden = false; bindHouse(p);
     p.querySelectorAll('[data-ptab]').forEach(b => b.addEventListener('click', () => { propTab = b.dataset.ptab; renderProps(); }));
-    p.querySelectorAll('select:not([data-hk]):not([data-seg]):not([data-win]):not([data-cg]):not([data-sec])').forEach(sl => sl.addEventListener('change', () => {
+    p.querySelectorAll('select:not([data-hk]):not([data-seg]):not([data-win]):not([data-cg]):not([data-sec]):not([data-obay])').forEach(sl => sl.addEventListener('change', () => {
       const k = sl.dataset.k, v = sl.value;
       if (k.startsWith('b:')) {
         const bk = k.slice(2); S.build[bk] = v;
@@ -3233,7 +3281,7 @@
       }
       commit(); changed();
     }));
-    p.querySelectorAll('input:not([data-hk]):not([type=file]):not(#h-known):not(#h-inset):not(#lot-addr):not(#h-photo-on):not(#h-photo-rot):not([data-seg]):not([data-win]):not([data-cg])').forEach(inp => inp.addEventListener('change', () => {
+    p.querySelectorAll('input:not([data-hk]):not([type=file]):not(#h-known):not(#h-inset):not(#lot-addr):not(#h-photo-on):not(#h-photo-rot):not([data-seg]):not([data-win]):not([data-cg]):not([data-obay])').forEach(inp => inp.addEventListener('change', () => {
       const v = parseFloat(inp.value); if (!Number.isFinite(v)) return;
       if (inp.dataset.k === 'dw' || inp.dataset.k === 'dd') {     // stretch the deck: house side and left side stay put
         const i = inp.dataset.k === 'dw' ? 0 : 1, vs = e.pts.map(q => q[i]), lo = Math.min(...vs), span = Math.max(...vs) - lo;
