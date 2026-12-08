@@ -47,13 +47,16 @@ const WEAK = new Set(['N', 'S', 'E', 'W', 'NORTH', 'SOUTH', 'EAST', 'WEST', 'ST'
 
 // The lot among the candidates: the one whose site address shares the most street words;
 // when that is a tie, the one nearest the geocoded point.
+// The county may write the street as one word or two ("CHANDLERSFIELD" for Chandlers Field), so
+// the street's words run together count as all of them.
 export function pickParcel(features, street, lon, lat) {
-  const want = words(street).filter(w => !WEAK.has(w) && !/^\d+$/.test(w))
+  const want = words(street).filter(w => !WEAK.has(w) && !/^\d+$/.test(w)), wantJoined = want.join('')
   let best = null
   for (const f of features || []) {
     const ring = f.geometry?.rings?.[0]; if (!ring || ring.length < 4) continue
-    const have = new Set(words(f.attributes?.siteadd))
-    const hits = want.filter(w => have.has(w)).length
+    const all = words(f.attributes?.siteadd), have = new Set(all), haveJoined = all.filter(w => !WEAK.has(w) && !/^\d+$/.test(w)).join('')
+    let hits = want.filter(w => have.has(w)).length
+    if (hits < want.length && wantJoined.length >= 4 && (haveJoined.includes(wantJoined) || (haveJoined.length >= 4 && wantJoined.includes(haveJoined)))) hits = want.length
     const cx = ring.reduce((a, p) => a + p[0], 0) / ring.length, cy = ring.reduce((a, p) => a + p[1], 0) / ring.length
     const far = Math.hypot((cx - lon) * Math.cos(lat * Math.PI / 180), cy - lat)
     if (!best || hits > best.hits || (hits === best.hits && far < best.far)) best = { f, hits, far }
