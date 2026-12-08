@@ -18,6 +18,7 @@ import { houseHandler } from './_house.js'
 import { propertyHandler } from './_property.js'
 import { plotHandler } from './_plot.js'
 import { roofHandler } from './_roof.js'
+import { tilesHandler } from './_tiles.js'
 
 export const config = { api: { bodyParser: { sizeLimit: '10mb' } } }
 
@@ -68,6 +69,8 @@ export default async function handler(req, res) {
   if (req.query?.task === 'plot') return plotHandler(req, res)
   // Design editor: the house's roof read from the overhead photo (api/_roof.js).
   if (req.query?.task === 'roof') return roofHandler(req, res)
+  // Design editor: Google's 3D map of the house for the 3D view, key kept here (api/_tiles.js).
+  if (req.query?.task === 'tiles') return tilesHandler(req, res)
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!(await requireAuth(req, res))) return
 
