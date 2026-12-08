@@ -493,7 +493,7 @@ export default function DeckPlusContract({
   scopeLines = [], projectSummary = '', total = 0, payments = [],
   editable = false, onValue, onCheck, renderSig, renderSigDate, renderInit, answerChecks, onAnswer,
   scopeSlot = null, renderBold, includeScope = true, showPaymentPct = false,
-  formsOnly = false, sheets = null, drawing = [],
+  formsOnly = false, sheets = null, drawing = [], crew = null,
   innerRef, className = '', style,
 }) {
   const ctx = makeCtx({ values, checks, editable, onValue, onCheck, renderSig, renderSigDate, renderInit, answerChecks, onAnswer })
@@ -514,6 +514,24 @@ export default function DeckPlusContract({
             {f.key === 'electrical' ? <ElectricalPage ctx={ctx} /> : <GridForm form={FORMS[f.key]} ctx={ctx} />}
           </Fragment>
         ))}
+      </div>
+    )
+  }
+  // A crew's packet (Jobs › Forms › Roofer / Carpenter / Mason): the Processing
+  // Form, that trade's spec sheets, and the Scope of Work without the payment
+  // schedule; each page exactly as it prints in the packet.
+  if (crew) {
+    return (
+      <div ref={innerRef} className={`dp-doc contract-doc ${className}`} style={style}>
+        <ProcessingPage ctx={ctx} />
+        {PACKET_FORMS.filter(f => (crew.specs || []).includes(f.key) && packet.includes(f.key) && FORMS[f.key]).map(f => (
+          <Fragment key={f.key}>
+            <PageBreak />
+            <GridForm form={FORMS[f.key]} ctx={ctx} />
+          </Fragment>
+        ))}
+        {crew.scope && <><PageBreak /><ScopePages values={values} scopeLines={scopeLines} projectSummary={projectSummary} total={0} payments={[]} renderBold={renderBold} /></>}
+        {crew.drawing && drawingPage}
       </div>
     )
   }

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { Loader2, Printer } from 'lucide-react'
 import { contractNumberFor } from '../store'
 import SignedContractDoc from './SignedContractDoc'
+import CrewPackets from './CrewPackets'
 import { btnGhost } from '../pages/books/ui'
 
 async function getJson(url) {
@@ -58,6 +59,7 @@ export default function JobForms({ proposal, phone = false }) {
         <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${signed ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>{signed ? 'Signed' : 'Not fully signed'}</span>
         <div className="flex-1" />
         {!phone && <a href={`/view/${record.recordId}?forms=1`} target="_blank" rel="noopener noreferrer" className={btnGhost}><Printer size={14} /> Print</a>}
+        {!phone && <CrewPackets record={record} proposal={proposal} />}
       </div>
       <div className="qx-ink dp-signing border border-gray-200 rounded-xl bg-white">
         <SignedContractDoc record={record} formsOnly />
