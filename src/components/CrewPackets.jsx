@@ -17,6 +17,10 @@ import { editorUrl } from '../lib/designLink'
 import { jobPhotos, photoUrl } from '../lib/taskPhotos'
 import { btnGhost } from '../pages/books/ui'
 import { buildContractPdf } from '../lib/contractPdf'
+import { BUCKET } from '../lib/taskPhotos'
+import { supabase } from '../supabase'
+import { DEMO } from '../demo'
+import { useStore } from '../store'
 
 const CREWS = {
   roofer: { label: 'Roofer', specs: [], scope: false, sketches: 1, plans: ['roof'], letter: true },   // all on letter paper
@@ -86,8 +90,9 @@ async function packetPdf({ crew, record, proposal, sheets, photos }) {
   holder.style.cssText = 'position:fixed;left:-30000px;top:0;width:816px'
   holder.innerHTML = renderToStaticMarkup(<SignedContractDoc record={record} crew={{ specs: crew.specs, scope: crew.scope, drawing: !sketch }} />)
   document.body.appendChild(holder)
-  let pdf
+  let pdf, plans = null   // the letter pages; the plan sheets (their own paper), when any
   try { pdf = await buildContractPdf(holder.querySelector('.dp-doc') || holder) } finally { holder.remove() }
+  const { default: jsPDF } = await import('jspdf')
 
   const LW = 612, LH = 792, M = 14.4      // letter in points; 0.2in margin for pictures on letter
   const sheetPage = async (s) => {
@@ -95,8 +100,9 @@ async function packetPdf({ crew, record, proposal, sheets, photos }) {
       const im = await sheetImage(s, true), k = Math.min((LW - 2 * M) / im.w, (LH - 2 * M) / im.h)
       pdf.addPage('letter', 'portrait'); pdf.addImage(im.data, 'JPEG', (LW - im.w * k) / 2, (LH - im.h * k) / 2, im.w * k, im.h * k)
     } else {
-      const im = await sheetImage(s, false), W = s.w * 72, H = s.h * 72
-      pdf.addPage([W, H], W > H ? 'landscape' : 'portrait'); pdf.addImage(im.data, 'JPEG', 0, 0, W, H)   // full sheet, no margin: 1/4″ scale
+      const im = await sheetImage(s, false), W = s.w * 72, H = s.h * 72, o = W > H ? 'landscape' : 'portrait'
+      if (!plans) plans = new jsPDF({ orientation: o, unit: 'pt', format: [W, H], compress: true }); else plans.addPage([W, H], o)
+      plans.addImage(im.data, 'JPEG', 0, 0, W, H)   // full sheet, no margin: 1/4″ scale
     }
   }
   for (let k = 0; k < (sketch ? crew.sketches : 0); k++) await sheetPage(sketch)
@@ -112,12 +118,37 @@ async function packetPdf({ crew, record, proposal, sheets, photos }) {
     })
   }
   for (const kd of crew.plans) for (const s of sheets.filter(x => x.kind === kd)) await sheetPage(s)
-  return pdf
+  const big = sheets[0], media = big && (big.w === 17 && big.h === 11 ? 'tabloid' : `${big.h}x${big.w}in`)
+  return [{ pdf, media: 'letter', tag: 'letter' }, ...(plans ? [{ pdf: plans, media, tag: 'plans' }] : [])]
+}
+
+// Straight to the office printer: each part saved in the job's folder and put
+// in the print queue (supabase/print_jobs.sql) with its paper; the Deck Plus
+// print helper on the office computer (public/print/) prints it. 'sent' once
+// the helper has it; 'nohelper' when nobody picked it up (then it's cancelled).
+async function sendToPrinter({ orgId, proposal, title, parts }) {
+  const id = crypto.randomUUID(), files = []
+  for (const p of parts) {
+    const path = `${orgId}/job-${proposal.id}/print-${id}-${p.tag}.pdf`
+    const { error } = await supabase.storage.from(BUCKET).upload(path, p.pdf.output('blob'), { contentType: 'application/pdf', upsert: false })
+    if (error) throw new Error(error.message)
+    files.push({ path, media: p.media })
+  }
+  const { error } = await supabase.from('print_jobs').insert({ id, title, files })
+  if (error) throw new Error(/print_jobs/.test(error.message) ? 'Printing is not set up yet.' : error.message)
+  for (let t = 0; t < 12; t++) {
+    await new Promise(r => setTimeout(r, 2000))
+    const { data } = await supabase.from('print_jobs').select('status').eq('id', id).maybeSingle()
+    if (data && data.status !== 'pending') return data.status === 'failed' ? 'failed' : 'sent'
+  }
+  const { data } = await supabase.from('print_jobs').update({ status: 'cancelled' }).eq('id', id).eq('status', 'pending').select('id')
+  return data?.length ? 'nohelper' : 'sent'
 }
 
 export default function CrewPackets({ record, proposal }) {
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState('')
+  const orgId = useStore(s => s.orgId)
   const run = async (key) => {
     const crew = CREWS[key]
     setBusy(key); setMsg('')
@@ -126,12 +157,15 @@ export default function CrewPackets({ record, proposal }) {
         designSheets(proposal, ['deck', ...crew.plans]),
         Promise.all(jobPhotos(proposal).map(p => photoUrl(p).catch(() => null))).then(l => l.filter(Boolean)),
       ])
-      const pdf = await packetPdf({ crew, record, proposal, sheets, photos })
-      const name = `${crew.label}-packet-${record.contractNum || ''}-${proposal.client || 'job'}.pdf`.replace(/[^\w.-]+/g, '-').replace(/-+/g, '-')
-      pdf.save(name)
+      const parts = await packetPdf({ crew, record, proposal, sheets, photos })
+      const name = (tag) => `${crew.label}-packet-${record.contractNum || ''}-${proposal.client || 'job'}${tag}.pdf`.replace(/[^\w.-]+/g, '-').replace(/-+/g, '-')
+      const title = `${crew.label} packet · ${proposal.client || ''}`
+      const how = DEMO || !supabase || !orgId ? 'nohelper' : await sendToPrinter({ orgId, proposal, title, parts })
+      if (how === 'nohelper') parts.forEach(p => p.pdf.save(name(parts.length > 1 ? (p.tag === 'plans' ? '-plans-11x17' : '-letter') : '')))
+      const said = how === 'sent' ? 'Sent to the office printer.' : how === 'failed' ? 'The office printer did not take it.' : 'The office print helper is not running, so the PDF downloaded instead.'
       const missing = [!sheets.some(s => s.kind === 'deck') && 'no saved design (the contract drawing is used)', crew.plans.includes('roof') && !sheets.some(s => s.kind === 'roof') && 'no roof plan',
         !photos.length && 'no photos on the job'].filter(Boolean)
-      if (missing.length) setMsg(`${crew.label}: ${missing.join(', ')}.`)
+      setMsg([said, missing.length ? `${crew.label}: ${missing.join(', ')}.` : ''].filter(Boolean).join(' '))
     } catch (err) {
       console.error('crew packet', err)
       setMsg(err.message || 'The packet could not be made.')
@@ -140,11 +174,11 @@ export default function CrewPackets({ record, proposal }) {
   return (
     <>
       {Object.entries(CREWS).map(([key, c]) => (
-        <button key={key} type="button" onClick={() => run(key)} disabled={!!busy} className={btnGhost} title={`The ${c.label.toLowerCase()} packet as a PDF, each page on its own paper size`}>
+        <button key={key} type="button" onClick={() => run(key)} disabled={!!busy} className={btnGhost} title={`Print the ${c.label.toLowerCase()} packet on the office printer`}>
           {busy === key ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} {c.label}
         </button>
       ))}
-      {msg && <span className="basis-full text-xs text-amber-700">{msg}</span>}
+      {msg && <span className={`basis-full text-xs ${/^Sent/.test(msg) ? 'text-green-700' : 'text-amber-700'}`}>{msg}</span>}
     </>
   )
 }
