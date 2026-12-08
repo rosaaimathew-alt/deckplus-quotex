@@ -3703,7 +3703,7 @@
         + `body[data-step="a"] #b,body[data-step="b"] #a{display:none}.note{display:none}@media screen{.note{display:block;font:600 14px system-ui,sans-serif;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 12px;margin:12px}}</style></head>`
         + `<body data-step="a"><div id="a">${two ? `<p class="note">Print 1 of 2: ${lbl(a.plot)} paper. The ${lbl(a.sheet)} sheets come up next.</p>` : ''}${(up.length ? up : big).join('')}</div>`
         + `<div id="b">${two ? `<p class="note">Print 2 of 2: ${lbl(a.sheet)} paper.</p>${big.join('')}` : ''}</div>`
-        + `<script>const two=${two ? 'true' : 'false'};onload=()=>{if(two)addEventListener('afterprint',()=>{document.body.dataset.step='b';document.getElementById('pg').textContent='@page{size:${a.sheet.w}in ${a.sheet.h}in;margin:0}';setTimeout(()=>print(),300)},{once:true});print()}<\/script></body></html>`;
+        + `<script>const two=${two ? 'true' : 'false'};onload=()=>{if(two)addEventListener('afterprint',()=>{document.body.dataset.step='b';document.getElementById('pg').textContent='@page{size:${a.sheet.w}in ${a.sheet.h}in;margin:0}';setTimeout(()=>{print()},300)},{once:true});print()}<\/script></body></html>`;
       if (!window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank')) alert(`Allow pop-ups to print. Print at 100% (Actual size).`);
     }
     // The plot plan on the upright sheet: the lot and the work, at the largest engineer's scale that holds it.

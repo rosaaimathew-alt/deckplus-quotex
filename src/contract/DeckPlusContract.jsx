@@ -518,13 +518,14 @@ export default function DeckPlusContract({
     )
   }
   // A crew's packet (Jobs › Forms › Roofer / Carpenter / Mason): the Processing
-  // Form, that trade's spec sheets, and the Scope of Work without the payment
-  // schedule; each page exactly as it prints in the packet.
+  // Form, that trade's spec sheets (always, in the crew's order, filled where the
+  // contract has them), and the Scope of Work without the payment schedule;
+  // each page exactly as it prints in the packet.
   if (crew) {
     return (
       <div ref={innerRef} className={`dp-doc contract-doc ${className}`} style={style}>
         <ProcessingPage ctx={ctx} />
-        {PACKET_FORMS.filter(f => (crew.specs || []).includes(f.key) && packet.includes(f.key) && FORMS[f.key]).map(f => (
+        {(crew.specs || []).map(k => PACKET_FORMS.find(f => f.key === k)).filter(f => f && FORMS[f.key]).map(f => (
           <Fragment key={f.key}>
             <PageBreak />
             <GridForm form={FORMS[f.key]} ctx={ctx} />
