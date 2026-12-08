@@ -288,6 +288,9 @@
   <nav class="rail tools" role="toolbar" aria-label="Tools">
     <div class="tgrp" data-for="house" hidden>
       <button type="button" data-tool="poly" data-poly="house" aria-pressed="false" title="Draw the house corner by corner, like a deck"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l3-1 11-11-2-2L5 17z"/><path d="M14 6l2 2"/></svg><span>Draw house</span></button>
+      <button type="button" data-hadd="tidy" title="Tidy corners: take out the little jogs and extra corners, keep the real ones"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V6h16v12z"/><path d="M8 3l-2 3 2 3M16 21l2-3-2-3"/></svg><span>Tidy corners</span></button>
+      <button type="button" data-hadd="turn" title="Turn house: a quarter turn each click, so the right wall faces the yard (the decks stay on the back wall)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></svg><span>Turn house</span></button>
+      <button type="button" data-tool="roofside" aria-pressed="false" title="Roof sides: click a wall of the house to switch the roof on that side between a hip (sloping back) and a gable (a peaked wall)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l9-8 9 8"/><path d="M6 11v8h12v-8"/></svg><span>Roof sides</span></button>
       <button type="button" data-tool="addpt" aria-pressed="false" title="Add a corner: click a side of the house where it goes, then drag it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19L10 5l11 14z"/><path d="M12 10v6M9 13h6"/></svg><span>Add corner</span></button>
       <button type="button" data-hadd="fill" title="Put windows along the whole back of the house in one click"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="5" height="12" rx="1"/><rect x="10" y="6" width="5" height="12" rx="1"/><rect x="17" y="6" width="4" height="12" rx="1"/></svg><span>Fill windows</span></button>
       <button type="button" data-hadd="window" title="Add a window to the back of the house, then drag it along the wall"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="1"/><path d="M12 4v16M5 12h14"/></svg><span>Window</span></button>
@@ -464,6 +467,7 @@
   };
   let sel = null;                 // selected element id
   let POLY_FOR = 'deck';          // what the pen is drawing: a deck, or the house
+  let pickedCorner = null, pickedAt = 0;   // the house corner last clicked (Delete removes it for a while after)
   let STEP = 'build', hsel = null; // the toolbar's step; the window, door, bump-out or gable picked on the plan { what, ref }
   const byId = (id) => S.els.find(e => e.id === id);
 
@@ -1151,7 +1155,11 @@
         if (pi === 0) el('polygon', { points: ptsAttr(R.eave), fill: 'none', stroke: '#64748b', 'stroke-width': P * 1.2, 'stroke-dasharray': `${P * 5} ${P * 4}`, 'pointer-events': 'none' });
         else el('polygon', { points: ptsAttr(part.pts), fill: 'none', stroke: '#111827', 'stroke-width': P * 1.6, 'pointer-events': 'none' });
         R.lines.forEach(([x1, z1, x2, z2]) => { if (under((x1 + x2) / 2, (z1 + z2) / 2)) return;
-          el('line', { x1, y1: z1, x2, y2: z2, stroke: '#475569', 'stroke-width': P * 1.6, 'stroke-linecap': 'round', 'pointer-events': 'none' }); }); }); }
+          el('line', { x1, y1: z1, x2, y2: z2, stroke: '#475569', 'stroke-width': P * 1.6, 'stroke-linecap': 'round', 'pointer-events': 'none' }); });
+        // gable ends: the wall drawn red with its label (Roof sides switches them)
+        if (STEP === 'house' && !CUSTOMER && !EXPORT) R.sides.forEach(sd => { if (sd.kind !== 'gable') return; const [a, b] = [sd.wa, sd.wb], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#b03a2e', 'stroke-width': P * 5, 'stroke-linecap': 'round', 'pointer-events': 'none' });
+          const t = el('text', { x: m[0], y: m[1] - P * 8, 'font-size': P * 10, 'text-anchor': 'middle', fill: '#b03a2e', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'pointer-events': 'none' }); t.textContent = 'GABLE'; }); }); }
     if (!S.house && !HO) [-1, 1].forEach(sd => el('line', { x1: sd * 22, y1: -40, x2: sd * 22, y2: 0, stroke: '#8e8c86', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 6} ${P * 4}` }));   // stock house corners
     if (S.house) {
       const H = S.house, W = H.wallWidthFt || 44;
@@ -1742,7 +1750,7 @@
         const t = el('text', { x: cx + nx * P * 16, y: cz + nz * P * 16 + P * 4, 'font-size': P * 10.5, 'text-anchor': 'middle', fill: '#475569', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600, 'pointer-events': 'none' }); t.textContent = fmt(L);
         if (L >= 1.5) el('rect', { x: cx - hs * (vert ? 0.35 : 0.9), y: cz - hs * (vert ? 0.9 : 0.35), width: hs * (vert ? 0.7 : 1.8), height: hs * (vert ? 1.8 : 0.7), rx: hs * 0.3, fill: '#1d758b', stroke: '#fff', 'stroke-width': P, 'data-hd': `side:${i}`, style: `cursor:${vert ? 'ew' : 'ns'}-resize` });
       });
-      HO.forEach((q, i) => el('rect', { x: q[0] - hs / 2, y: q[1] - hs / 2, width: hs, height: hs, fill: '#fff', stroke: '#1d758b', 'stroke-width': P * 2, 'data-hd': `pt:${i}`, style: 'cursor:crosshair' }));
+      HO.forEach((q, i) => { const on = pickedCorner === i; el('rect', { x: q[0] - hs * (on ? 0.75 : 0.5), y: q[1] - hs * (on ? 0.75 : 0.5), width: hs * (on ? 1.5 : 1), height: hs * (on ? 1.5 : 1), fill: on ? '#e07a1f' : '#fff', stroke: on ? '#fff' : '#1d758b', 'stroke-width': P * 2, 'data-hd': `pt:${i}`, style: 'cursor:crosshair' }); });
     }
     if (draft && POLY_FOR === 'walk') {
       const all = draft.pts.concat(draft.hover && Math.hypot(draft.hover[0] - draft.pts[draft.pts.length - 1][0], draft.hover[1] - draft.pts[draft.pts.length - 1][1]) > 0.75 ? [draft.hover] : []);
@@ -1920,6 +1928,10 @@
       } else draft.pts.push(p);
       draft.typed = ''; draft.m = [x, z]; draft.alt = ev.altKey;
       drawPlan(); return;
+    }
+    if (tool === 'roofside' && STEP === 'house') {    // the roof on the wall clicked: hip ⇄ gable
+      const H = ownHouse(); if (!(H.outline?.length >= 3) || !window.HouseRoof?.ready) { setStatus('Generate or draw the house first'); return; }
+      const msg = switchRoofSide(H, x, z); if (msg) setStatus(msg); commit(); changed(); send3D(true); return;
     }
     if (tool === 'baypt' && STEP === 'house') {       // a bay window on the wall clicked
       const H = ownHouse(); if (H.outline?.length >= 3 && addOutlineBay(H, x, z)) { commit(); changed(); send3D(true); setStatus('Bay window added: drag its corners to size it'); }
@@ -2145,6 +2157,73 @@
     if (h.outlineFrom || h.roof) { h.outlineKey = houseKey(h); return; }
     h.outline = outlineFromSpec(h); h.outlineKey = houseKey(h);
   }
+  // One roof over the whole outline, gable ends by the house's roof style (Roof sides changes them).
+  function freshRoof(H) { if (!window.HouseRoof) { delete H.roof; return; } const o = H.outline.map(q => [q[0], q[1]]);
+    H.roof = { key: HouseRoof.key(H.outline), parts: [{ pts: o, drop: 0, pitch: null, gables: HouseRoof.styleGables(o, H.roofStyle || 'hip') }] }; }
+  // A house corner taken out (Delete or double-click); a house keeps at least three.
+  function delCorner(i) {
+    const H = S.house; if (!H?.outline || H.outline.length <= 3 || !H.outline[i]) return;
+    H.outline.splice(i, 1); pickedCorner = null; const t = { pts: H.outline }; tidyPts(t); H.outline = t.pts; applyOutline(H);
+    setStatus('Corner removed'); commit(); changed(); send3D(true);
+  }
+  // Tidy corners: corners that sit within a foot of the line between their neighbours go, jogs under
+  // 2 ft are taken out, and sides within 8° of square are made square.
+  function tidyHouse(H) {
+    const P = tidyCorners(H.outline);
+    if (P.length >= 3) { H.outline = P; freshRoof(H); applyOutline(H); }
+  }
+  function tidyCorners(pts) {
+    let P = pts.map(q => [q[0], q[1]]);
+    const off = (p, a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / L; };
+    for (let pass = 0; pass < 200 && P.length > 4; pass++) {
+      let best = -1, bd = Infinity;
+      P.forEach((p, i) => { const d = off(p, P[(i + P.length - 1) % P.length], P[(i + 1) % P.length]); if (d < bd) { bd = d; best = i; } });
+      if (bd > 1.0) break; P.splice(best, 1);
+    }
+    for (let pass = 0; pass < 50 && P.length > 4; pass++) {          // a side under 2 ft: its two corners become one
+      const i = P.findIndex((a, k) => { const b = P[(k + 1) % P.length]; return Math.hypot(b[0] - a[0], b[1] - a[1]) < 2; }); if (i < 0) break;
+      const j = (i + 1) % P.length, m = [(P[i][0] + P[j][0]) / 2, (P[i][1] + P[j][1]) / 2]; P[i] = m; P.splice(j, 1);
+    }
+    const near = Math.sin(8 * Math.PI / 180);
+    for (const pass of ['z', 'x']) edges(P).forEach(([a, b]) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      if (pass === 'z' && Math.abs(b[1] - a[1]) / L < near) { const v = (a[1] + b[1]) / 2; a[1] = v; b[1] = v; }
+      if (pass === 'x' && Math.abs(b[0] - a[0]) / L < near) { const v = (a[0] + b[0]) / 2; a[0] = v; b[0] = v; } });
+    const t = { pts: P.map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) }; tidyPts(t);
+    return t.pts.length >= 3 ? t.pts : pts;
+  }
+  // Turn house: the house (and the overhead photo with it) a quarter turn about its middle, so another
+  // wall becomes the back; then its back wall goes onto the wall line as always.
+  function turnHouse(H) {
+    const o = H.outline, xs = o.map(q => q[0]), zs = o.map(q => q[1]), C = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2];
+    const turn = (q) => [Math.round((C[0] - (q[1] - C[1])) * 100) / 100, Math.round((C[1] + (q[0] - C[0])) * 100) / 100];
+    const keep = H.roof && H.roof.key === HouseRoof?.key?.(o);
+    H.outline = o.map(turn);
+    if (keep) { H.roof.parts.forEach(p => { p.pts = p.pts.map(turn); }); delete H.roof.map; delete H.roof.mapPts; H.roof.key = HouseRoof.key(H.outline); } else freshRoof(H);
+    const A = S.lot?.auto;
+    if (A) { const ox = A.ox, oz = A.oz; A.rot = (((A.rot || 0) + 90) % 360 + 360) % 360; A.ox = C[0] + C[1] - oz; A.oz = C[1] + ox - C[0]; lotOf().north = A.rot; }
+    const ref = [H.outline[0][0], H.outline[0][1]]; applyOutline(H);
+    if (A) { A.ox += H.outline[0][0] - ref[0]; A.oz += H.outline[0][1] - ref[1]; }
+  }
+  // Roof sides: the wall nearest (x, z) switches between a hip and a gable. The house's roof parts
+  // are kept on the house from then on (house.roof), so the choice stays. → a line for the status bar
+  function switchRoofSide(H, x, z) {
+    if (!H.roof || H.roof.key !== HouseRoof.key(H.outline)) {
+      freshRoof(H);
+    }
+    const tol = Math.max(3, vb.w / (svg.getBoundingClientRect().width || 1) * 18); let best = null;
+    H.roof.parts.forEach((p, pi) => edges(p.pts).forEach(([a, b], k) => { if (p.abut?.[k]) return; const q = projSeg(x, z, a, b); if (q.d < tol && (!best || q.d < best.d)) best = { d: q.d, pi, k }; }));
+    if (!best) return 'Click right on a wall of the house';
+    const p = H.roof.parts[best.pi];
+    if (p.shed != null) return 'That part has a one-way (shed) roof';
+    if (!Array.isArray(p.gables)) p.gables = p.pts.map(() => false);
+    const want = !p.gables[best.k]; p.gables[best.k] = want;
+    if (!want) return 'That side now slopes back (hip)';
+    // did it take? a side where other roof planes meet stays a hip
+    const R = HouseRoof.roof(p, 1), a = p.pts[best.k], b = p.pts[(best.k + 1) % p.pts.length];
+    const on = R && R.sides.some(sd => sd.kind === 'gable' && [[sd.wa, sd.wb], [sd.wb, sd.wa]].some(([u, v]) => Math.hypot(u[0] - a[0], u[1] - a[1]) < 0.1 && Math.hypot(v[0] - b[0], v[1] - b[1]) < 0.1));
+    if (!on) { p.gables[best.k] = false; return 'That side can’t be a gable: other roof planes meet the roof there, so it stays a hip'; }
+    return 'That side is now a gable (a peaked wall)';
+  }
   // A bay window on the house's outline where the wall was clicked: half a hexagon, 8′ across the
   // wall (three 4′ faces, the sides at 60°), under its own roof at the first floor's eaves.
   function addOutlineBay(H, x, z) {
@@ -2178,7 +2257,13 @@
       secs.push({ a, b, z: Math.max(...all), lo: Math.min(...all), slant: Math.max(...all) - Math.min(...all) > 0.3 });
     }
     if (!secs.length) return;
-    const flat = secs.filter(q => !q.slant), wall = flat.length ? Math.min(...flat.map(q => q.z)) : Math.min(...secs.map(q => q.lo));
+    const flat = secs.filter(q => !q.slant);
+    let wall = flat.length ? Math.min(...flat.map(q => q.z)) : Math.min(...secs.map(q => q.lo));
+    // the back wall is the one along most of the back: when one line holds more than half the width
+    // and sits further out than the furthest-back section (a house turned round), that one
+    if (flat.length) { const by = new Map(); flat.forEach(q => { const k = Math.round(q.z * 2) / 2; by.set(k, (by.get(k) || 0) + (q.b - q.a)); });
+      const total = secs.reduce((a, q) => a + (q.b - q.a), 0); let bk = null, bw = 0; by.forEach((w2, k) => { if (w2 > bw) { bw = w2; bk = k; } });
+      if (bk != null && bw > total * 0.5 && bk > wall + 0.5) wall = Math.min(...flat.filter(q => Math.abs(q.z - bk) <= 0.3).map(q => q.z)); }
     const x0 = xs[0], x1 = xs[xs.length - 1], cx = (x0 + x1) / 2, rear = Math.min(...o.map(q => q[1]));
     // sections: a slope up, a flat and a slope down that start and end on the main wall are one bay
     const out = [];
@@ -2231,6 +2316,8 @@
     const [what, si] = tag.split(':'), H = ownHouse(); let i = +si;
     if (what === 'pt' || what === 'side') {
       if (!H.outline) { H.outline = outlineFromSpec(H); H.outlineKey = houseKey(H); }
+      if (what === 'pt' && pickedCorner === i && Date.now() - pickedAt < 450) { pickedCorner = null; delCorner(i); return; }   // a double-click on a corner
+      pickedCorner = what === 'pt' ? i : null; pickedAt = Date.now(); if (what === 'pt') setStatus('Corner picked: drag it, or press Delete (or double-click it) to remove it');
       hsel = null; sel = null; drag = { kind: 'house', what, i, x0: x, z0: z, snap0: JSON.stringify(H) }; return;
     }
     let carry = [];
@@ -2281,6 +2368,8 @@
   svg.addEventListener('pointerup', liftFinger); svg.addEventListener('pointercancel', liftFinger);
   svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
   svg.addEventListener('dblclick', (ev) => {
+    const hd = ev.target?.closest?.('[data-hd]')?.dataset.hd; if (hd && /^pt:\d+$/.test(hd)) { delCorner(+hd.split(':')[1]); return; }
+    if (STEP === 'house' && pickedCorner != null && Date.now() - pickedAt < 900) { delCorner(pickedCorner); return; }   // the click grabbed the corner first
     if (tool === 'poly' && draft && draft.pts.length >= (POLY_FOR === 'walk' ? 2 : 3)) finishDraft();
   });
   svg.addEventListener('wheel', (ev) => {
@@ -2299,7 +2388,7 @@
   }
 
   // ── Toolbar & keys ───────────────────────────────────────────────────────
-  function setTool(t) { tool = t; draft = null; edgeHover = null; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === t))); svg.style.cursor = t === 'poly' || t === 'addpt' || t === 'bump' || t === 'baypt' ? 'crosshair' : ''; $('tip').textContent = t === 'poly' ? 'Click each corner · type a length (16 or 12\'6) and press Enter for an exact side · Backspace takes a corner back · click the first corner to finish' : t === 'addpt' ? 'Click a deck’s or patio’s edge exactly where the new point goes (drag to pull it out) · click again for more · V or Esc to stop' : t === 'bump' ? 'Click the side of the deck where the bump-out goes · then drag its sides to size it · Esc cancels' : 'Drag to move · drag a side to stretch · scroll or pinch to zoom · ? for shortcuts'; drawPlan(); }
+  function setTool(t) { tool = t; draft = null; edgeHover = null; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === t))); svg.style.cursor = t === 'poly' || t === 'addpt' || t === 'bump' || t === 'baypt' || t === 'roofside' ? 'crosshair' : ''; $('tip').textContent = t === 'poly' ? 'Click each corner · type a length (16 or 12\'6) and press Enter for an exact side · Backspace takes a corner back · click the first corner to finish' : t === 'addpt' ? 'Click a deck’s or patio’s edge exactly where the new point goes (drag to pull it out) · click again for more · V or Esc to stop' : t === 'bump' ? 'Click the side of the deck where the bump-out goes · then drag its sides to size it · Esc cancels' : 'Drag to move · drag a side to stretch · scroll or pinch to zoom · ? for shortcuts'; drawPlan(); }
   document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.tool === 'poly') POLY_FOR = b.dataset.poly || 'deck';
     setTool(b.dataset.tool);
@@ -2307,6 +2396,7 @@
     if (b.dataset.poly === 'walk') $('tip').textContent = 'Click along the walkway’s route: it bends through the points · click the last point again (or press Enter) to finish · Backspace takes a point back';
     if (STEP === 'house' && b.dataset.tool === 'poly') $('tip').textContent = 'Click each corner of the house · type a length and press Enter for an exact wall · Backspace takes a corner back · click the first corner to finish';
     if (STEP === 'house' && b.dataset.tool === 'addpt') $('tip').textContent = 'Click a side of the house where the new corner goes, then drag it · V or Esc to stop';
+    if (STEP === 'house' && b.dataset.tool === 'roofside') $('tip').textContent = 'Click a wall of the house: its roof switches between a hip (sloping back) and a gable (a peaked wall) · V or Esc to stop';
   }));
   function viewCentre() { return [snapV(vb.x + vb.w / 2, 1), Math.max(2, snapV(vb.z + vbH() / 2, 1))]; }
   function addPiece(t) {
@@ -2504,7 +2594,7 @@
     if (multi.length > 1) { const ids = new Set(multi);
       S.els.forEach(e => { if (ids.has(e.id) && e.of != null && byId(e.of)) byId(e.of).steps = false; });
       S.els = S.els.filter(x => !ids.has(x.id) && !ids.has(x.of)); multi = []; sel = null; commit(); changed(); return; }
-    if (!sel) { if (hsel) delHouseSel(); return; } const e = byId(sel);
+    if (!sel) { if (hsel) delHouseSel(); else if (pickedCorner != null && Date.now() - pickedAt < 20000) delCorner(pickedCorner); return; } const e = byId(sel);
     if (e?.of != null && byId(e.of)) byId(e.of).steps = false;          // deleting a porch's steps: the porch keeps none
     S.els = S.els.filter(x => x.id !== sel && x.of !== sel); sel = null; commit(); changed();
   }
@@ -2580,6 +2670,9 @@
       return { center: c01(((Math.min(...xs) + Math.max(...xs)) / 2 + (Number(e.hdoor) || 0) + W / 2) / W), kind: e.type === 'deck' ? 'slider' : 'entry' }; }).filter(Boolean); };
   function houseAdd(kind) {
     if (kind === 'photo') { if (STEP !== 'house') setStep('house'); $('h-photo')?.click(); return; }
+    if (kind === 'tidy' || kind === 'turn') { const H0 = ownHouse(); if (!(H0.outline?.length >= 3)) { setStatus('Generate or draw the house first'); return; }
+      if (kind === 'tidy') { const n0 = H0.outline.length; tidyHouse(H0); setStatus(`Corners tidied: ${n0} → ${H0.outline.length}`); } else { turnHouse(H0); setStatus('House turned a quarter turn: click again until the right wall faces the yard'); }
+      pickedCorner = null; commit(); changed(); send3D(true); fitPlan?.(); return; }
     const h = ownHouse();
     if (kind === 'fill') { h.windows = fillWindows(h); hsel = null; setStatus('Windows added along the back of the house'); }
     else if (kind === 'window') { if (!(h.windows || []).length) h.windows = stockWindows(h); const w = { center: wallSpot(h, 1.5, [...doorsUsed(h), ...windowsUsed(h)]), story: 1, widthFt: 3, heightFt: 4.6 }; h.windows.push(w); hsel = { what: 'win', ref: w }; setStatus('Window added: drag it along the wall'); }
@@ -2657,7 +2750,7 @@
         draft.typed = ''; draftHover(); drawPlan(); return;
       }
     }
-    if (k === 'escape') { if (!$('keys').hidden) toggleKeys(false); else if (draft) { draft = null; drawPlan(); } else if (tool === 'addpt' || tool === 'bump' || tool === 'baypt') setTool('select'); else { sel = null; multi = []; changed(false); } return; }
+    if (k === 'escape') { if (!$('keys').hidden) toggleKeys(false); else if (draft) { draft = null; drawPlan(); } else if (tool === 'addpt' || tool === 'bump' || tool === 'baypt' || tool === 'roofside') setTool('select'); else { sel = null; multi = []; changed(false); } return; }
     if (k === 'enter' && draft && draft.pts.length >= (POLY_FOR === 'walk' ? 2 : 3)) { finishDraft(); return; }
     if (k === 'delete' || k === 'backspace') { ev.preventDefault(); delSel(); return; }
     if (k === '?' || (k === '/' && ev.shiftKey)) { toggleKeys(); return; }
@@ -3431,7 +3524,7 @@
       if (pass === 'z' && Math.abs(b[1] - a[1]) / len < near) { const v = (a[1] + b[1]) / 2; a[1] = v; b[1] = v; }
       if (pass === 'x' && Math.abs(b[0] - a[0]) / len < near) { const v = (a[0] + b[0]) / 2; a[0] = v; b[0] = v; } });
     pts = insetPts(pts, Math.max(0, Math.min(3, Number(houseInset) || 0)));
-    const t = { pts }; tidyPts(t); pts = t.pts.map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]);
+    const t = { pts }; tidyPts(t); pts = tidyCorners(t.pts.map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]));   // no corners on top of each other (they draw doubled hips)
     // the house centred on the plan with its back near the wall line; applyOutline puts the main wall exactly on it
     const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]), dx = -(Math.min(...xs) + Math.max(...xs)) / 2, dz = -Math.max(...zs);
     pts.forEach(q => { q[0] += dx; q[1] += dz; });
