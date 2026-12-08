@@ -16,14 +16,13 @@ import SignedContractDoc from './SignedContractDoc'
 import { editorUrl } from '../lib/designLink'
 import { jobPhotos, photoUrl } from '../lib/taskPhotos'
 import { btnGhost } from '../pages/books/ui'
+import { buildContractPdf } from '../lib/contractPdf'
 
 const CREWS = {
   roofer: { label: 'Roofer', specs: [], scope: false, sketches: 1, plans: ['roof'], letter: true },   // all on letter paper
   carpenter: { label: 'Carpenter', specs: ['deck', 'porch'], scope: true, sketches: 2, plans: ['elev'] },
   mason: { label: 'Mason', specs: ['hardscape'], scope: true, sketches: 1, plans: [] },
 }
-
-const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 // The design's sheets (floor plan = the sketch, roof plan, elevations), or [] when the job has none.
 function designSheets(proposal, kinds) {
@@ -41,43 +40,79 @@ function designSheets(proposal, kinds) {
   })
 }
 
-// The packet as one print. Roofer: every page on letter paper, the plans
-// turned to fill the page (not to scale). Carpenter and mason: the forms and
-// photos on letter, the plans on their own sheet size (11×17, or 18×24 for a
-// big job) at 1/4″ with no margin, all in one file, in the packet's order.
-function packetHtml({ crew, record, proposal, sheets, photos }) {
+// ── The packet as a PDF file, each page at its own paper size ─────────────────
+// A browser prints every page on the one paper picked in its print window, so
+// the packet is a file instead: forms and photos on letter, the plans on their
+// sheet (11×17, or 18×24 for a big job) at exactly 1/4″ = 1′-0″ with no margin.
+// Printed from Adobe Reader with "Choose paper source by PDF page size", each
+// page goes to its own paper. Roofer: everything on letter, the plans turned to
+// fill the page (not to scale).
+const DPI = 200
+const loadImage = (src) => new Promise((resolve, reject) => { const im = new Image(); im.onload = () => resolve(im); im.onerror = () => reject(new Error('A picture did not load.')); im.src = src })
+const blobUrl = (blob) => URL.createObjectURL(blob)
+
+// A design sheet (SVG) as a picture, turned a quarter for a letter page when asked.
+async function sheetImage(s, turn) {
+  const W = Math.round(s.w * DPI), H = Math.round(s.h * DPI)
+  const url = blobUrl(new Blob([s.svg.replace(/^<svg ([^>]*?) width="[^"]+" height="[^"]+"/, `<svg $1 width="${W}" height="${H}"`)], { type: 'image/svg+xml' }))
+  try {
+    const im = await loadImage(url)
+    const c = document.createElement('canvas'); c.width = turn ? H : W; c.height = turn ? W : H
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
+    if (turn) { g.translate(H, 0); g.rotate(Math.PI / 2) }
+    g.drawImage(im, 0, 0, W, H)
+    return { data: c.toDataURL('image/jpeg', 0.9), w: c.width, h: c.height }
+  } finally { URL.revokeObjectURL(url) }
+}
+
+// A job photo as picture data (fetched, so the PDF can hold it).
+async function photoData(url) {
+  const blob = await (await fetch(url)).blob()
+  const local = blobUrl(blob)
+  try {
+    const im = await loadImage(local)
+    const c = document.createElement('canvas'), k = Math.min(1, 1800 / Math.max(im.width, im.height))
+    c.width = Math.round(im.width * k); c.height = Math.round(im.height * k)
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height)
+    return { data: c.toDataURL('image/jpeg', 0.85), w: c.width, h: c.height }
+  } finally { URL.revokeObjectURL(local) }
+}
+
+async function packetPdf({ crew, record, proposal, sheets, photos }) {
   const sketch = sheets.find(s => s.kind === 'deck')
-  const forms = renderToStaticMarkup(<SignedContractDoc record={record} crew={{ specs: crew.specs, scope: crew.scope, drawing: !sketch }} />)
-  const pageName = (s) => `sh${String(s.w).replace('.', '_')}x${String(s.h).replace('.', '_')}`
-  const sizes = crew.letter ? [] : [...new Map(sheets.map(s => [pageName(s), s])).values()]
-  const onSheet = (s) => `<section class="pk-sheet" style="page:${pageName(s)}">${s.svg.replace(/^<svg /, `<svg style="display:block;width:${s.w}in;height:${s.h}in" `)}</section>`
-  // roofer: each sheet turned to fill a letter page
-  const onLetter = (s) => { const W = s.w * 72, H = s.h * 72
-    return `<section class="pk-sheet"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${H} ${W}" preserveAspectRatio="xMidYMid meet" style="display:block;width:8.1in;height:10.55in"><g transform="translate(${H} 0) rotate(90)">${s.svg.replace(/^<svg ([^>]*?) width="[^"]+" height="[^"]+"/, `<svg $1 width="${W}" height="${H}"`)}</g></svg></section>` }
-  const sheet = crew.letter ? onLetter : onSheet
-  const who = [record?.contractData?.dp?.values?.clientName || proposal.client, proposal.address].filter(Boolean).join(' · ')
-  const parts = [`<div class="pk-forms qx-ink">${forms}</div>`]
-  for (let k = 0; k < (sketch ? crew.sketches : 0); k++) parts.push(sheet(sketch))
-  for (let i = 0; i < photos.length; i += 2) {
-    parts.push(`<section class="pk-photos"><h2>Photos of the house${photos.length > 2 ? ` (${i / 2 + 1} of ${Math.ceil(photos.length / 2)})` : ''}</h2><p>${esc(who)}</p>`
-      + photos.slice(i, i + 2).map(u => `<img src="${esc(u)}" alt="">`).join('') + '</section>')
+  // The contract's own pages, laid out and drawn exactly as the contract PDF does.
+  const holder = document.createElement('div')
+  holder.className = 'qx-ink'
+  holder.style.cssText = 'position:fixed;left:-30000px;top:0;width:816px'
+  holder.innerHTML = renderToStaticMarkup(<SignedContractDoc record={record} crew={{ specs: crew.specs, scope: crew.scope, drawing: !sketch }} />)
+  document.body.appendChild(holder)
+  let pdf
+  try { pdf = await buildContractPdf(holder.querySelector('.dp-doc') || holder) } finally { holder.remove() }
+
+  const LW = 612, LH = 792, M = 14.4      // letter in points; 0.2in margin for pictures on letter
+  const sheetPage = async (s) => {
+    if (crew.letter) {
+      const im = await sheetImage(s, true), k = Math.min((LW - 2 * M) / im.w, (LH - 2 * M) / im.h)
+      pdf.addPage('letter', 'portrait'); pdf.addImage(im.data, 'JPEG', (LW - im.w * k) / 2, (LH - im.h * k) / 2, im.w * k, im.h * k)
+    } else {
+      const im = await sheetImage(s, false), W = s.w * 72, H = s.h * 72
+      pdf.addPage([W, H], W > H ? 'landscape' : 'portrait'); pdf.addImage(im.data, 'JPEG', 0, 0, W, H)   // full sheet, no margin: 1/4″ scale
+    }
   }
-  crew.plans.forEach(kd => sheets.filter(s => s.kind === kd).forEach(s => parts.push(sheet(s))))
-  const styles = [...document.querySelectorAll('style, link[rel="stylesheet"]')].map(n => n.outerHTML).join('')
-  return `<!doctype html><html><head><meta charset="utf-8"><base href="${location.origin}/"><title>${esc(crew.label)} packet · ${esc(who)}</title>${styles}
-<style>
-@page { size: letter; margin: 0.2in }
-${sizes.map(s => `@page ${pageName(s)} { size: ${s.w}in ${s.h}in; margin: 0 }`).join('\n')}
-html, body { background: #fff; margin: 0 }
-/* each detail form on one page (a form's last line never spills onto a page of its own) */
-.pk-forms .dp-form { zoom: 0.9 }
-.pk-sheet, .pk-photos { break-before: page; page-break-before: always }
-.pk-photos { font-family: Helvetica, Arial, sans-serif; color: #111 }
-.pk-photos h2 { font-size: 16px; margin: 0 0 2px } .pk-photos p { margin: 0 0 8px; color: #444; font-size: 12px }
-.pk-photos img { display: block; width: 100%; height: 4.6in; object-fit: contain; margin: 0 0 10px }
-@media screen { body { padding: 16px } .pk-sheet svg { max-width: 100%; height: auto !important; border: 1px solid #ddd } }
-</style></head><body>${parts.join('')}
-<script>window.onload = () => setTimeout(() => print(), 400)${'<'}/script></body></html>`
+  for (let k = 0; k < (sketch ? crew.sketches : 0); k++) await sheetPage(sketch)
+  const who = [record?.contractData?.dp?.values?.clientName || proposal.client, proposal.address].filter(Boolean).join(' · ')
+  const pics = (await Promise.all(photos.map(u => photoData(u).catch(() => null)))).filter(Boolean)
+  for (let i = 0; i < pics.length; i += 2) {
+    pdf.addPage('letter', 'portrait')
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(13); pdf.text(`Photos of the house${pics.length > 2 ? ` (${i / 2 + 1} of ${Math.ceil(pics.length / 2)})` : ''}`, 36, 40)
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.text(who, 36, 54)
+    pics.slice(i, i + 2).forEach((im, n) => {
+      const boxW = LW - 72, boxH = 330, k = Math.min(boxW / im.w, boxH / im.h)
+      pdf.addImage(im.data, 'JPEG', 36 + (boxW - im.w * k) / 2, 66 + n * (boxH + 18), im.w * k, im.h * k)
+    })
+  }
+  for (const kd of crew.plans) for (const s of sheets.filter(x => x.kind === kd)) await sheetPage(s)
+  return pdf
 }
 
 export default function CrewPackets({ record, proposal }) {
@@ -85,30 +120,27 @@ export default function CrewPackets({ record, proposal }) {
   const [msg, setMsg] = useState('')
   const run = async (key) => {
     const crew = CREWS[key]
-    // open the window on the click (pop-up blockers), fill it when the drawing is ready
-    const w = window.open('', '_blank')
-    if (!w) { setMsg('Allow pop-ups to print.'); return }
-    w.document.write(`<p style="font:14px system-ui;padding:24px">Getting the ${crew.label.toLowerCase()} packet ready…</p>`)
     setBusy(key); setMsg('')
     try {
       const [sheets, photos] = await Promise.all([
         designSheets(proposal, ['deck', ...crew.plans]),
         Promise.all(jobPhotos(proposal).map(p => photoUrl(p).catch(() => null))).then(l => l.filter(Boolean)),
       ])
-      if (w.closed) return
-      w.document.open(); w.document.write(packetHtml({ crew, record, proposal, sheets, photos })); w.document.close()
+      const pdf = await packetPdf({ crew, record, proposal, sheets, photos })
+      const name = `${crew.label}-packet-${record.contractNum || ''}-${proposal.client || 'job'}.pdf`.replace(/[^\w.-]+/g, '-').replace(/-+/g, '-')
+      pdf.save(name)
       const missing = [!sheets.some(s => s.kind === 'deck') && 'no saved design (the contract drawing is used)', crew.plans.includes('roof') && !sheets.some(s => s.kind === 'roof') && 'no roof plan',
         !photos.length && 'no photos on the job'].filter(Boolean)
       if (missing.length) setMsg(`${crew.label}: ${missing.join(', ')}.`)
     } catch (err) {
-      if (!w.closed) w.close()
+      console.error('crew packet', err)
       setMsg(err.message || 'The packet could not be made.')
     } finally { setBusy(null) }
   }
   return (
     <>
       {Object.entries(CREWS).map(([key, c]) => (
-        <button key={key} type="button" onClick={() => run(key)} disabled={!!busy} className={btnGhost} title={`Print the ${c.label.toLowerCase()} packet`}>
+        <button key={key} type="button" onClick={() => run(key)} disabled={!!busy} className={btnGhost} title={`The ${c.label.toLowerCase()} packet as a PDF, each page on its own paper size`}>
           {busy === key ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} {c.label}
         </button>
       ))}
