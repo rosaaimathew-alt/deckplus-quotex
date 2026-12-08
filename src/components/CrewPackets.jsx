@@ -41,53 +41,43 @@ function designSheets(proposal, kinds) {
   })
 }
 
-// The packet in two prints, one per paper size, because a printer takes one
-// paper size per print: first the letter pages (forms and photos), then, as
-// soon as that print dialog closes, the design sheets (11×17, or 18×24 for a
-// big job).
+// The packet as one print. Roofer: every page on letter paper, the plans
+// turned to fill the page (not to scale). Carpenter and mason: the forms and
+// photos on letter, the plans on their own sheet size (11×17, or 18×24 for a
+// big job) at 1/4″ with no margin, all in one file, in the packet's order.
 function packetHtml({ crew, record, proposal, sheets, photos }) {
   const sketch = sheets.find(s => s.kind === 'deck')
   const forms = renderToStaticMarkup(<SignedContractDoc record={record} crew={{ specs: crew.specs, scope: crew.scope, drawing: !sketch }} />)
-  const sheet = (s) => `<div class="pk-sheet">${s.svg.replace(/^<svg /, `<svg style="display:block;width:${s.w}in;height:${s.h}in" `)}</div>`
+  const pageName = (s) => `sh${String(s.w).replace('.', '_')}x${String(s.h).replace('.', '_')}`
+  const sizes = crew.letter ? [] : [...new Map(sheets.map(s => [pageName(s), s])).values()]
+  const onSheet = (s) => `<section class="pk-sheet" style="page:${pageName(s)}">${s.svg.replace(/^<svg /, `<svg style="display:block;width:${s.w}in;height:${s.h}in" `)}</section>`
+  // roofer: each sheet turned to fill a letter page
+  const onLetter = (s) => { const W = s.w * 72, H = s.h * 72
+    return `<section class="pk-sheet"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${H} ${W}" preserveAspectRatio="xMidYMid meet" style="display:block;width:8.1in;height:10.55in"><g transform="translate(${H} 0) rotate(90)">${s.svg.replace(/^<svg ([^>]*?) width="[^"]+" height="[^"]+"/, `<svg $1 width="${W}" height="${H}"`)}</g></svg></section>` }
+  const sheet = crew.letter ? onLetter : onSheet
   const who = [record?.contractData?.dp?.values?.clientName || proposal.client, proposal.address].filter(Boolean).join(' · ')
-  const photoPages = []
+  const parts = [`<div class="pk-forms qx-ink">${forms}</div>`]
+  for (let k = 0; k < (sketch ? crew.sketches : 0); k++) parts.push(sheet(sketch))
   for (let i = 0; i < photos.length; i += 2) {
-    photoPages.push(`<section class="pk-photos"><h2>Photos of the house${photos.length > 2 ? ` (${i / 2 + 1} of ${Math.ceil(photos.length / 2)})` : ''}</h2><p>${esc(who)}</p>`
+    parts.push(`<section class="pk-photos"><h2>Photos of the house${photos.length > 2 ? ` (${i / 2 + 1} of ${Math.ceil(photos.length / 2)})` : ''}</h2><p>${esc(who)}</p>`
       + photos.slice(i, i + 2).map(u => `<img src="${esc(u)}" alt="">`).join('') + '</section>')
   }
-  // On letter paper (roofer): each sheet turned to fill the page, not to scale
-  const onLetter = (s) => { const W = s.w * 72, H = s.h * 72
-    return `<section class="pk-lsheet"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${H} ${W}" preserveAspectRatio="xMidYMid meet" style="display:block;width:8.1in;height:10.55in"><g transform="translate(${H} 0) rotate(90)">${s.svg.replace(/^<svg ([^>]*?) width="[^"]+" height="[^"]+"/, `<svg $1 width="${W}" height="${H}"`)}</g></svg></section>` }
-  const big = [], plansOnLetter = []
-  const put = (s) => (crew.letter ? plansOnLetter : big).push(crew.letter ? onLetter(s) : sheet(s))
-  const sketches = []
-  for (let k = 0; k < (sketch ? crew.sketches : 0); k++) (crew.letter ? sketches : big).push(crew.letter ? onLetter(sketch) : sheet(sketch))
-  crew.plans.forEach(kd => sheets.filter(s => s.kind === kd).forEach(put))
-  const size = big.length ? sheets[0] : null, sizeLabel = size ? `${size.h}×${size.w}` : ''
+  crew.plans.forEach(kd => sheets.filter(s => s.kind === kd).forEach(s => parts.push(sheet(s))))
   const styles = [...document.querySelectorAll('style, link[rel="stylesheet"]')].map(n => n.outerHTML).join('')
   return `<!doctype html><html><head><meta charset="utf-8"><base href="${location.origin}/"><title>${esc(crew.label)} packet · ${esc(who)}</title>${styles}
-<style id="pk-page">@page { size: letter; margin: 0.2in }</style>
 <style>
+@page { size: letter; margin: 0.2in }
+${sizes.map(s => `@page ${pageName(s)} { size: ${s.w}in ${s.h}in; margin: 0 }`).join('\n')}
 html, body { background: #fff; margin: 0 }
-body[data-step="a"] #pk-b, body[data-step="b"] #pk-a { display: none }
 /* each detail form on one page (a form's last line never spills onto a page of its own) */
 .pk-forms .dp-form { zoom: 0.9 }
-.pk-sheet + .pk-sheet { break-before: page; page-break-before: always }
-.pk-photos { break-before: page; page-break-before: always; font-family: Helvetica, Arial, sans-serif; color: #111 }
+.pk-sheet, .pk-photos { break-before: page; page-break-before: always }
+.pk-photos { font-family: Helvetica, Arial, sans-serif; color: #111 }
 .pk-photos h2 { font-size: 16px; margin: 0 0 2px } .pk-photos p { margin: 0 0 8px; color: #444; font-size: 12px }
 .pk-photos img { display: block; width: 100%; height: 4.6in; object-fit: contain; margin: 0 0 10px }
-.pk-lsheet { break-before: page; page-break-before: always }
-.pk-note { display: none }
-@media screen { body { padding: 16px } .pk-sheet svg { max-width: 100%; height: auto !important; border: 1px solid #ddd }
-  .pk-note { display: block; font: 600 14px system-ui, sans-serif; color: #92400e; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 8px 12px; margin: 0 0 12px } }
-</style></head><body data-step="a">
-<div id="pk-a">${big.length ? `<p class="pk-note">Print 1 of 2: letter paper. The ${sizeLabel} sheets come up next.</p>` : ''}<div class="pk-forms qx-ink">${forms}</div>${sketches.join('')}${photoPages.join('')}${plansOnLetter.join('')}</div>
-<div id="pk-b"><p class="pk-note">Print 2 of 2: ${sizeLabel} paper.</p>${big.join('')}</div>
-<script>
-const two = ${big.length ? 'true' : 'false'}
-const stepB = () => { document.body.dataset.step = 'b'; document.getElementById('pk-page').textContent = '@page { size: ${size ? `${size.w}in ${size.h}in` : 'letter'}; margin: 0 }'; setTimeout(() => print(), 300) }
-window.onload = () => setTimeout(() => { if (two) addEventListener('afterprint', stepB, { once: true }); print() }, 400)
-${'<'}/script></body></html>`
+@media screen { body { padding: 16px } .pk-sheet svg { max-width: 100%; height: auto !important; border: 1px solid #ddd } }
+</style></head><body>${parts.join('')}
+<script>window.onload = () => setTimeout(() => print(), 400)${'<'}/script></body></html>`
 }
 
 export default function CrewPackets({ record, proposal }) {
