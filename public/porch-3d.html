@@ -3392,16 +3392,24 @@
   // the porch floor (the deck, or the slab) and stops under the header.
   function porchFireplace(s) {
     const g = porchGeom(s), r = rect(s), st = yStone(s.fireStone || 'gray'), wood = s.fireplace === 'wood';
-    const wall = ['left', 'right', 'front'].includes(s.fireWall) ? s.fireWall : 'front', W = Math.max(3.5, Math.min(5.5, (wall === 'front' ? s.w : s.d) - 2)), D = 2.6;
+    // across a corner ('front-left' …): 45° to both walls, inside the porch, its back corners on the walls
+    const CK = { 'front-left': [-1, 1], 'front-right': [1, 1], 'back-left': [-1, -1], 'back-right': [1, -1] }[s.fireWall];
+    const wall = CK ? 'corner' : ['left', 'right', 'front'].includes(s.fireWall) ? s.fireWall : 'front', D = 2.6;
+    const W = CK ? Math.max(3.5, Math.min(5, Math.min(s.w, s.d) / 2)) : Math.max(3.5, Math.min(5.5, (wall === 'front' ? s.w : s.d) - 2));
     // firePos: feet along the wall from its middle (front: to the right; a side wall: away from the house)
     const len = wall === 'front' ? s.w : s.d, lim = Math.max(0, len / 2 - W / 2 - 0.5), off = Math.max(-lim, Math.min(lim, Number(s.firePos) || 0));
-    const at = wall === 'front' ? [s.x + off, r.z1 + 0.55, Math.PI] : wall === 'left' ? [r.x0 - 0.55, (r.z0 + r.z1) / 2 + off, Math.PI / 2] : [r.x1 + 0.55, (r.z0 + r.z1) / 2 + off, -Math.PI / 2];
+    let at;
+    if (CK) { const C = [CK[0] < 0 ? r.x0 : r.x1, CK[1] < 0 ? r.z0 : r.z1], c = W / 2 + D / 2, n = [-CK[0] / Math.SQRT2, -CK[1] / Math.SQRT2]; at = [C[0] + n[0] * c, C[1] + n[1] * c, Math.atan2(n[0], n[1])]; }
+    else { const o = wood ? 0.55 : -D / 2;                       // gas: inside the porch, its back flush with the wall; wood: mostly outside
+      at = wall === 'front' ? [s.x + off, r.z1 + o, Math.PI] : wall === 'left' ? [r.x0 - o, (r.z0 + r.z1) / 2 + off, Math.PI / 2] : [r.x1 + o, (r.z0 + r.z1) / 2 + off, -Math.PI / 2]; }
     withG(group(at[0], 0, at[1], at[2]), () => {                 // x across the wall, +z into the porch
       const fy = g.fy, base = wood ? 0 : fy, hearth = fy + 1.25, header = g.beamTop - g.beamH;
       const roofTop = g.shed ? g.roofAt(0) + 0.6 : g.beamTop + (s.w / 2) * g.gp + 0.6, top = wood ? roofTop + 3 : header, bodyTop = wood ? Math.min(top, Math.max(hearth + 5.2, header)) : top;
       B(W, bodyTop - base, D, st, 0, (base + bodyTop) / 2, 0);
+      // in a corner, the masonry behind it out to the corner (a square turned square to the walls)
+      if (CK) { const sq = W / Math.SQRT2, c = W / 2 + D / 2; withG(group(0, 0, -c + W / 2, Math.PI / 4), () => B(sq, bodyTop - base, sq, st, 0, (base + bodyTop) / 2, 0)); }
       // A gas unit on a raised floor: the part outside the wall sits on its own framing, on posts to footings.
-      const mid = wall === 'front' ? s.x + off : (r.z0 + r.z1) / 2 + off, onDeck = covered(s, wall).some(([a, b]) => a <= mid - W / 2 + 0.3 && b >= mid + W / 2 - 0.3);   // a deck at floor height already under it
+      const mid = wall === 'front' ? s.x + off : (r.z0 + r.z1) / 2 + off, onDeck = CK || !wood || covered(s, wall).some(([a, b]) => a <= mid - W / 2 + 0.3 && b >= mid + W / 2 - 0.3);   // a deck at floor height already under it
       if (!wood && fy > 0.9 && !onDeck) {
         const zo = -D / 2, zi = 0.55, bh = Math.min(0.8, fy - 0.3);
         B(W, bh, zi - zo, M.pt(), 0, fy - bh / 2, (zo + zi) / 2);
