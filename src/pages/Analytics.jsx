@@ -5,8 +5,9 @@ import { wonRevenueOf } from '../contractTotal'
 import { MenuChip, QuickPicks, RepToggle } from '../components/FilterBar'
 import { useScopedProposals } from '../lib/proposalScope'
 import { headlineNumbers, isSale, isImportedSale, saleDateOf, saleValueOf } from '../lib/headline'
+import { buildSalesReportHtml } from '../lib/salesReport'
 import { HISTORICAL_JOBS, HISTORICAL_APPTS } from '../historicalData'
-import { TrendingUp, DollarSign, Award, XCircle, Target, Plus, ChevronDown, ChevronUp, Trash2, Clock, MapPin, Settings2, Pencil, Check, X, MoreHorizontal, BarChart3 } from 'lucide-react'; import { shortMoney } from '../lib/shortMoney'
+import { TrendingUp, DollarSign, Award, XCircle, Target, Plus, ChevronDown, ChevronUp, Trash2, Clock, MapPin, Settings2, Pencil, Check, X, MoreHorizontal, BarChart3, Printer } from 'lucide-react'; import { shortMoney } from '../lib/shortMoney'
 
 // ── Sales Heat Map ────────────────────────────────────────────────────────────
 const GEO_CACHE_KEY = 'quotex-geo-cache'
@@ -786,6 +787,7 @@ function periodBounds(id, custom) {
     return [new Date(y0, m0 - 1, d0), new Date(y1, m1 - 1, d1, 23, 59, 59, 999)]
   }
   if (id === 'this-month') return span(y, now.getMonth(), y, now.getMonth())
+  if (id === 'last-month') { const lm = new Date(y, now.getMonth() - 1, 1); return span(lm.getFullYear(), lm.getMonth(), lm.getFullYear(), lm.getMonth()) }
   if (id === 'this-quarter') return span(y, q * 3, y, q * 3 + 2)
   if (id === 'last-quarter') { const lq = q === 0 ? 3 : q - 1, ly = q === 0 ? y - 1 : y; return span(ly, lq * 3, ly, lq * 3 + 2) }
   if (id === 'this-year') return span(y, 0, y, 11)
@@ -991,6 +993,7 @@ export default function Analytics() {
     proposals.forEach(p => { const y = new Date(p.closedAt || p.createdAt || p.sentAt).getFullYear(); if (!Number.isNaN(y) && y !== CURRENT_YEAR) priorYears.add(y) })
     return [
       { id: 'this-month',   label: 'This Month' },
+      { id: 'last-month',   label: 'Last Month' },
       { id: 'this-quarter', label: 'This Quarter' },
       { id: 'last-quarter', label: 'Last Quarter' },
       { id: 'this-year',    label: `${CURRENT_YEAR} YTD` },
@@ -1002,7 +1005,22 @@ export default function Analytics() {
   const shortDay = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
   const periodLabel = statsPeriod === 'custom'
     ? (bounds[0] ? `${bounds[0].getFullYear() === bounds[1].getFullYear() ? bounds[0].toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : shortDay(bounds[0])} – ${shortDay(bounds[1])}` : 'All time')
-    : statsPeriods.find(p => p.id === statsPeriod)?.label || 'All time'
+    : statsPeriod === 'this-month' || statsPeriod === 'last-month'
+      ? bounds[0].toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+      : statsPeriods.find(p => p.id === statsPeriod)?.label || 'All time'
+  // Print: the sales report for the period and sales rep picked (lib/salesReport.js)
+  const members = useStore(s => s.members)
+  const company = useStore(s => s.branding?.companyName)
+  const [printMsg, setPrintMsg] = useState('')
+  const printSales = () => {
+    const w = window.open('', '_blank')
+    if (!w) { setPrintMsg('Allow pop-ups for this site to print the report.'); return }
+    setPrintMsg('')
+    const h = headlineNumbers(proposals, bounds[0], bounds[1])
+    w.document.write(buildSalesReportHtml({ won: h.won, h, members, periodLabel, repLabel: repId ? reps.find(r => r.id === repId)?.name || '' : 'All sales reps', company }))
+    w.document.close(); w.focus()
+    setTimeout(() => w.print(), 300)
+  }
   const [activeTypes, setActiveTypes]   = useState(new Set(['Total', 'Appointments']))
   const [managingTypes, setManagingTypes] = useState(false)
   const [remapping, setRemapping] = useState(false)
@@ -1144,10 +1162,15 @@ export default function Analytics() {
       {/* Summary cards — scoped to the selected period (defaults to this year) */}
       <div className="flex items-center gap-x-5 gap-y-1 flex-wrap border-b border-gray-200 mb-4">
         {canChoose && <RepToggle reps={reps} repId={repId} setRep={setRep} />}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-3">
           <MenuChip label="Period" value={statsPeriod} onChange={setStatsPeriod} align="right"
             options={statsPeriods.map(p => ({ value: p.id, label: p.label }))} />
+          <button type="button" onClick={printSales} title="Print the sales report for this period"
+            className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-[var(--brand-600)] text-white text-sm font-medium hover:bg-[var(--brand-700)] whitespace-nowrap">
+            <Printer size={14} /> Print
+          </button>
         </div>
+        {printMsg && <p className="w-full text-xs text-red-600 pb-2">{printMsg}</p>}
         {statsPeriod === 'custom' && (
           <div className="w-full sm:w-auto flex items-center gap-2 pb-2 sm:pb-0 text-sm text-gray-500">
             <label className="flex items-center gap-1.5">From
