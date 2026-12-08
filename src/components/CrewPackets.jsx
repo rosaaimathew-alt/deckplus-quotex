@@ -16,7 +16,7 @@ import SignedContractDoc from './SignedContractDoc'
 import { editorUrl } from '../lib/designLink'
 import { jobPhotos, photoUrl } from '../lib/taskPhotos'
 import { btnGhost } from '../pages/books/ui'
-import { buildContractPdf } from '../lib/contractPdf'
+import { buildContractPdf, grayCopy } from '../lib/contractPdf'
 import { BUCKET } from '../lib/taskPhotos'
 import { supabase } from '../supabase'
 import { DEMO } from '../demo'
@@ -65,7 +65,7 @@ async function sheetImage(s, turn) {
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
     if (turn) { g.translate(H, 0); g.rotate(Math.PI / 2) }
     g.drawImage(im, 0, 0, W, H)
-    return { data: c.toDataURL('image/jpeg', 0.9), w: c.width, h: c.height }
+    return { data: grayCopy(c).toDataURL('image/jpeg', 0.9), w: c.width, h: c.height }   // black and white
   } finally { URL.revokeObjectURL(url) }
 }
 
@@ -78,7 +78,7 @@ async function photoData(url) {
     const c = document.createElement('canvas'), k = Math.min(1, 1800 / Math.max(im.width, im.height))
     c.width = Math.round(im.width * k); c.height = Math.round(im.height * k)
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height)
-    return { data: c.toDataURL('image/jpeg', 0.85), w: c.width, h: c.height }
+    return { data: grayCopy(c).toDataURL('image/jpeg', 0.85), w: c.width, h: c.height }   // black and white
   } finally { URL.revokeObjectURL(local) }
 }
 
@@ -91,7 +91,7 @@ async function packetPdf({ crew, record, proposal, sheets, photos }) {
   holder.innerHTML = renderToStaticMarkup(<SignedContractDoc record={record} crew={{ specs: crew.specs, scope: crew.scope, drawing: !sketch }} />)
   document.body.appendChild(holder)
   let pdf, plans = null   // the letter pages; the plan sheets (their own paper), when any
-  try { pdf = await buildContractPdf(holder.querySelector('.dp-doc') || holder) } finally { holder.remove() }
+  try { pdf = await buildContractPdf(holder.querySelector('.dp-doc') || holder, { gray: true }) } finally { holder.remove() }
   const { default: jsPDF } = await import('jspdf')
 
   const LW = 612, LH = 792, M = 14.4      // letter in points; 0.2in margin for pictures on letter

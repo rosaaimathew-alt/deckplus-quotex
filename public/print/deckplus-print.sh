@@ -26,7 +26,20 @@ paper() {
   esac
 }
 
+# Black and white, by every name printers use for it (a printer ignores the ones it doesn't know)
+BW="-o print-color-mode=monochrome -o ColorModel=Gray -o XROutputColor=PrintAsGrayscale -o XRXColor=Black -o BRMonoColor=Mono -o SelectColor=Grayscale"
+# Keep this helper up to date: a newer copy on deckplus.app replaces this one (macOS restarts it).
+update() {
+  local t="$DIR/new.sh"
+  if curl -fsS --max-time 30 -o "$t" "${DECKPLUS_SCRIPT:-https://www.deckplus.app/print/deckplus-print.sh}" 2>/dev/null && head -1 "$t" | grep -q '^#!/bin/bash' && ! cmp -s "$t" "$DIR/deckplus-print.sh"; then
+    mv "$t" "$DIR/deckplus-print.sh"; chmod +x "$DIR/deckplus-print.sh"; echo "$(date '+%F %T') updated" >> "$LOG"; exit 0
+  fi
+  rm -f "$t"
+}
+n=0
 while true; do
+  [ $((n % 450)) -eq 0 ] && [ -z "$DECKPLUS_API" ] && update   # about every half hour
+  n=$((n + 1))
   jobs="$(curl -fsS --max-time 25 -H "X-Print-Key: $KEY" "$API?print=next" 2>>"$LOG")"
   if [ -n "$jobs" ]; then
     while IFS=$'\t' read -r id media url; do
@@ -34,7 +47,7 @@ while true; do
       f="${TMPDIR:-/tmp}/deckplus-$$-$RANDOM.pdf"
       ok=0
       if curl -fsS --max-time 120 -o "$f" "$url" 2>>"$LOG"; then
-        if lp -d "$(printer)" -o media="$(paper "$media")" -o print-scaling=none -o fit-to-page=false -o sides=one-sided "$f" >>"$LOG" 2>&1; then ok=1; fi
+        if lp -d "$(printer)" -o media="$(paper "$media")" -o print-scaling=none -o fit-to-page=false -o sides=one-sided $BW "$f" >>"$LOG" 2>&1; then ok=1; fi
       fi
       echo "$(date '+%F %T') job $id $media ok=$ok" >> "$LOG"
       rm -f "$f"

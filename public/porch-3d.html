@@ -1195,19 +1195,28 @@
     const PT = 14, rightEdge = (F.notes?.right || sheet.w - 40)
     // the real width of a line at 14 pt Helvetica (measured, so capitals wrap right too)
     const mctx = (planSVG.ctx ||= document.createElement('canvas').getContext('2d'))
-    const widthOf = (t) => { mctx.font = `${PT}px Helvetica, Arial, sans-serif`; return mctx.measureText(String(t)).width }
-    const fitted = (x, v, right) => { const room = Math.max(20, right - x - 2); return widthOf(v) > room ? ` textLength="${room.toFixed(1)}" lengthAdjust="spacingAndGlyphs"` : ''; };
+    const widthOf = (t, size = PT) => { mctx.font = `${size}px Helvetica, Arial, sans-serif`; return mctx.measureText(String(t)).width }
+    const fitted = (x, v, right, size = PT) => { const room = Math.max(20, right - x - 2); return widthOf(v, size) > room ? ` textLength="${room.toFixed(1)}" lengthAdjust="spacingAndGlyphs"` : ''; };
     const put = (k, v, right = sheet.portrait ? (k === 'state' ? F.zip[0] - 44 : k === 'builder' ? F.builder[0] + 120 : F.notes.x - 14) : rightEdge) => { if (v && F[k]) fill.push(`<text class="fill" x="${F[k][0]}" y="${(F[k][1] - 2.2).toFixed(1)}" font-size="${PT}"${fitted(F[k][0], v, right)}>${esc(v)}</text>`); };
     put('client', S.meta.client); put('address', a.street); put('city', a.city); put('state', a.state, F.zip ? F.zip[0] - (sheet.portrait ? 44 : 30) : rightEdge); put('zip', a.zip);
     put('phone', S.meta.phone); put('email', S.meta.email); put('contract', S.meta.contract);
     put('date', new Date().toLocaleDateString('en-US')); put('builder', 'Deck Plus');
-    // Wrap each note to the width of the notes lines, at 14 pt (Helvetica ≈ 7.3 pt per character).
+    // The notes: 14 pt on the sheet's own lines when they fit. A longer description gets a smaller
+    // size (down to 5 pt) with its lines spaced to match, so every word is on the sheet, never cut off.
     // The office's own description (written in the editor's Plans step) when there is one.
-    const room = F.notes.right - F.notes.x - 6, nl = F.notes.lines, notes = [];
+    const room = F.notes.right - F.notes.x - 6, nl = F.notes.lines;
     const own = typeof S.meta.notes === 'string' && S.meta.notes.trim() ? S.meta.notes.split('\n').map(t => t.replace(/\s+$/, '')).filter(t => t.trim()) : null;
-    (own || planNotes()).forEach(t => { const ind = t.startsWith('  ') ? '  ' : ''; let cur = ''; t.trim().split(' ').forEach(w => { if (cur && widthOf(ind + cur + ' ' + w) > room) { notes.push(ind + cur); cur = w; } else cur = (cur + ' ' + w).trim(); }); notes.push(ind + cur); });
+    const src = own || planNotes();
+    const wrap = (size) => { const out = []; src.forEach(t => { const ind = t.startsWith('  ') ? '  ' : ''; let cur = ''; t.trim().split(' ').forEach(w => { if (cur && widthOf(ind + cur + ' ' + w, size) > room) { out.push(ind + cur); cur = w; } else cur = (cur + ' ' + w).trim(); }); out.push(ind + cur); }); return out; };
+    const step0 = nl.length > 1 ? (nl[nl.length - 1] - nl[0]) / (nl.length - 1) : 18.72, span = nl[nl.length - 1] - nl[0];
+    let size = PT, notes = wrap(PT), gap = step0;
+    while (notes.length > Math.floor(span / gap) + 1 && size > 5) { size = Math.max(5, size - 0.5); gap = step0 * size / PT; notes = wrap(size); }
+    if (size < PT) {   // the sheet's own lines are spaced for 14 pt: cover them and draw lines at the new spacing
+      fill.push(`<rect x="${(F.notes.x - 3).toFixed(1)}" y="${(nl[0] - step0 * 0.8).toFixed(1)}" width="${(F.notes.right - F.notes.x + 8).toFixed(1)}" height="${(span + step0 * 0.8 + 4).toFixed(1)}" fill="#ffffff"/>`);
+      for (let y = nl[0]; y <= nl[nl.length - 1] + 0.01; y += gap) fill.push(`<path d="M${F.notes.x.toFixed(1)} ${(y + 0.2).toFixed(2)}L${F.notes.right.toFixed(1)} ${(y + 0.2).toFixed(2)}" fill="none" stroke="#1a1c38" stroke-width="0.6"/>`);
+    }
     // a single word longer than the line is squeezed into it
-    notes.slice(0, nl.length).forEach((t, k) => fill.push(`<text class="fill" x="${F.notes.x + 2}" y="${(nl[k] - 2.4).toFixed(1)}" font-size="${PT}"${fitted(F.notes.x + 2, t, F.notes.right)}>${esc(t)}</text>`));
+    notes.forEach((t, k) => fill.push(`<text class="fill" x="${F.notes.x + 2}" y="${(nl[0] + k * gap - 2.4 * size / PT).toFixed(1)}" font-size="${size}"${fitted(F.notes.x + 2, t, F.notes.right, size)}>${esc(t)}</text>`));
     // The sheet prints "Scale: 1/4″"; at 1/8″ cover it and print the real scale.
     if (pick.ftPerDot !== 1) fill.push(`<rect x="${F.scale.x - 1}" y="${F.scale.top}" width="${F.scale.x1 - F.scale.x + 2}" height="${F.scale.y - F.scale.top + 3}" fill="#ffffff"/><text class="fill" x="${F.scale.x}" y="${F.scale.y}" font-size="7.5" font-weight="700">Scale: ${pick.label} (1 dot = 2′)</text>`);
 
