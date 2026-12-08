@@ -87,8 +87,16 @@
         for (let i = 0; i < n; i++) { const a = E[i], b = E[(i + 1) % n], d = Math.min(Math.hypot(low[0][0] - a[0], low[0][1] - a[1]) + Math.hypot(low[1][0] - b[0], low[1][1] - b[1]), Math.hypot(low[0][0] - b[0], low[0][1] - b[1]) + Math.hypot(low[1][0] - a[0], low[1][1] - a[1])); if (d < bd) { bd = d; best = i; } }
         return bd < 0.05 ? best : -1; });
       // a gable: its face's upper corners moved straight out onto the eave line (heights kept), so
-      // the planes beside it run to the end and the face stands up as a wall
+      // the planes beside it run to the end and the face stands up as a wall. Only a plain end
+      // (its top shared with just the planes on the two sides beside it); anywhere else moving
+      // its top would bend other planes out of shape, so that side stays a hip.
       const moved = new Map(), K = (v) => `${v[0].toFixed(4)},${v[1].toFixed(4)}`;
+      const usedBy = new Map(); sk.forEach((f, fi) => f.forEach(v => { if (v[2] < 1e-6) return; const k2 = K(v); if (!usedBy.has(k2)) usedBy.set(k2, new Set()); usedBy.get(k2).add(own[fi]); }));
+      sk.forEach((f, fi) => { const i = own[fi]; if (i < 0 || kind[i] !== 'gable') return;
+        const ok = new Set([i, (i + n - 1) % n, (i + 1) % n]);
+        if (!f.filter(v => v[2] >= 1e-6).every(v => [...usedBy.get(K(v))].every(j => ok.has(j)))) kind[i] = 'eave'; });
+      // two gables side by side would pull the same corner two ways: the shorter stays a hip
+      kind.forEach((k, i) => { const j = (i + 1) % n; if (k === 'gable' && kind[j] === 'gable') { if (side(i).L < side(j).L) kind[i] = 'eave'; else kind[j] = 'eave'; } });
       sk.forEach((f, fi) => { const i = own[fi]; if (i < 0 || kind[i] !== 'gable') return; const s = side(i);
         f.forEach(v => { if (v[2] < 1e-6 || moved.has(K(v))) return; const d = (v[0] - s.a[0]) * s.nin[0] + (v[1] - s.a[1]) * s.nin[1]; moved.set(K(v), [v[0] - s.nin[0] * d, v[1] - s.nin[1] * d, v[2]]); }); });
       faces = sk.filter((f, fi) => own[fi] < 0 || kind[own[fi]] !== 'gable').map(f => f.map(v => moved.get(K(v)) || v));

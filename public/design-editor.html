@@ -3467,7 +3467,8 @@
     const len = (P, i) => { const a = P[i], b = P[(i + 1) % P.length]; return Math.hypot(b[0] - a[0], b[1] - a[1]); };
     const main = G.parts?.main ? plan(G.parts.main) : h.outline.map(q => [q[0], q[1]]);
     const inMain = segs.filter(sg => HouseRoof.inside(main, sg.p[0], sg.p[1]));
-    const mh = served(main, inMain), parts = [{ pts: main, drop: 0, pitch: null, gables: main.map((_, i) => !mh[i] && len(main, i) >= 10) }];
+    // a hip roof (Google's planes drain every way) has no gable ends on the main roof
+    const mh = served(main, inMain), parts = [{ pts: main, drop: 0, pitch: null, gables: main.map((_, i) => h.roofStyle !== 'hip' && !mh[i] && len(main, i) >= 10) }];
     (G.parts?.low || []).forEach(lo => {
       const P = plan(lo.outline); if (P.length < 3) return;
       const N = HouseRoof.normals(P), own = segs.filter(sg => HouseRoof.inside(P, sg.p[0], sg.p[1]));
