@@ -2690,7 +2690,7 @@
       const so = new THREE.Shape(); so.moveTo(R.eave[0][0], -R.eave[0][1]); R.eave.slice(1).forEach(q => so.lineTo(q[0], -q[1])); so.closePath();
       const hole = new THREE.Path(), Wr = [...S2].reverse(); hole.moveTo(Wr[0][0], Wr[0][1]); Wr.slice(1).forEach(q => hole.lineTo(q[0], q[1])); hole.closePath(); so.holes.push(hole);
       const sm = new THREE.Mesh(new THREE.ShapeGeometry(so), M.trim()); sm.rotation.x = -Math.PI / 2; sm.position.y = Ep - 0.03; G.add(sm);
-      out.parts.push({ walls: R.walls, E: Ep, sides: R.sides });
+      out.parts.push({ walls: R.walls, E: Ep, sides: R.sides, bay: !!part.bay });
     });
     return out;
   }
@@ -2709,21 +2709,21 @@
   }
   // Windows along every straight wall of the outline 6′ or longer, one every 8′ on each floor,
   // facing out; kept 2′ from corners, clear of doors and porches.
-  function olWindows(outline, { stories, WIN_Y, STORY, E, doors, winClear, skip }) {
+  function olWindows(outline, { stories, WIN_Y, STORY, E, doors, winClear, skip, bay }) {
     const n = outline.length, area = outline.reduce((a, p, i) => { const q = outline[(i + 1) % n]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)
     outline.forEach((a, i) => {
-      const b = outline[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if (L < 6 || skip?.[i]) return
+      const b = outline[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if (L < (bay ? 2.5 : 6) || skip?.[i]) return
       // outward: the right of a→b on a ring that turns left (area > 0), else the left
       const ux = dx / L, uz = dz / L, nx = area > 0 ? uz : -uz, nz = area > 0 ? -ux : ux
-      const ry = Math.atan2(nx, nz), count = Math.max(1, Math.floor((L - 4) / 8))
+      const ry = Math.atan2(nx, nz), count = bay ? 1 : Math.max(1, Math.floor((L - 4) / 8)), ww = bay ? Math.min(3, L - 1) : 3
       for (let k = 0; k < count; k++) {
-        const t = 2 + (L - 4) * (k + 0.5) / count, x = a[0] + ux * t, z = a[1] + uz * t
+        const t = bay ? L / 2 : 2 + (L - 4) * (k + 0.5) / count, x = a[0] + ux * t, z = a[1] + uz * t
         const back = nz > 0.7
         if (back && !winClear(x, 3)) continue
         for (let st = 1; st <= stories; st++) {
           const y = WIN_Y + (st - 1) * STORY; if (y + 2.3 > E - 0.8) continue
           if (st === 1 && back && doors.some(d => Math.abs(x - d.x) < d.w / 2 + 2.2)) continue
-          windowAt(group(x + nx * 0.02, y, z + nz * 0.02, ry), 3, 4.6)
+          windowAt(group(x + nx * 0.02, y, z + nz * 0.02, ry), ww, 4.6)
           if (st === 1 && back) HOUSE_WIN.push([x - 2, x + 2])
         }
       }
@@ -2962,7 +2962,7 @@
     const porchSpans = att.filter(s => s.kind === 'porch').map(s => { const r = rect(s); return { a: r.x0, b: r.x1 }; });
     const winClear = (x, w) => { const a = x - w / 2 - 0.5, b = x + w / 2 + 0.5; return porchSpans.every(p => b <= p.a - 1.1 || a >= p.b + 1.1 || (a >= p.a + 0.3 && b <= p.b - 0.3)); };
     HOUSE_WIN.length = 0;
-    if (OL) OLP.forEach(p => olWindows(p.walls, { stories, WIN_Y, STORY, E: p.E, doors, winClear, skip: p.sides.map(sd => sd.kind === 'abut') }));
+    if (OL) OLP.forEach(p => olWindows(p.walls, { stories, WIN_Y, STORY, E: p.E, doors, winClear, skip: p.sides.map(sd => sd.kind === 'abut'), bay: p.bay }));
     else if (hs && hs.windows.length) {
       // Windows where they are in the photo (0 = left end of the wall, 1 = right end). These are
       // real, so they stay put; the editor slides the porch off them (it gets their spans).
