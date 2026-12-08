@@ -850,8 +850,10 @@
     const tag = (i) => (i < 26 ? '' : String.fromCharCode(65 + i % 26)) + String.fromCharCode(65 + (i < 26 ? i : i % 26));
     out.push(`<path d="M${L} ${B}L${R} ${B}L${R} ${T}L${L} ${T}Z" fill="none" stroke="${ink}" stroke-width="1.4"/>`);
     ln(L + 18, bandTop, L + 18, T); ln(L, T + 16, R, T + 16); ln(L, bandTop, R, bandTop);
+    out.push('<g id="grid-labels">');
     for (let i = 0; i < cols; i++) tx(x0 + i * step - (i < 9 ? 1.7 : 3.4), T + 11.8, String(i + 1), 7.5);
     for (let j = 0; j < rows; j++) { const t = tag(j); tx(L + 9 - (t.length > 1 ? 5 : 2.6), y0 + j * step + 2.8, t, 8); }
+    out.push('</g>');
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) out.push(`<circle cx="${x0 + i * step}" cy="${y0 + j * step}" r="0.75"/>`);
     const scale = { x: L + 26, y: bandTop - 7, x1: L + 26 + 96, top: bandTop - 15 };
     tx(scale.x, scale.y, 'Scale: 1/4" = 1\'-0"', 8.5); tx(scale.x + 165, scale.y, 'ALL DIMENSIONS ARE APPROXIMATE.', 8.5);
@@ -896,9 +898,9 @@
   function pickSheet() {
     const e = planExtents(), w = e.x1 - e.x0, h = e.z1 - e.z0;
     const fits = (sh, ftPerDot) => w <= (sh.grid.cols - 1) * ftPerDot && h <= (sh.grid.rows - 1) * ftPerDot;
-    // upright 8.5×14 unless another sheet is chosen; at 1/4″ when it fits, else 1/8″; too big for that, 18×24
-    const up = S.sheet === 'p11' ? 'p11' : 'p14';
-    const order = S.sheet === 's24' ? [['s24', 1]] : S.sheet === 's11' ? [['s11', 1], ['s24', 1]] : [[up, 1], [up, 2]];
+    // the upright sheets (8.5×14, 8.5×11: the plot plan) at 1/4″ when it fits, else 1/8″; too big for that, 18×24
+    const up = S.sheet === 'p11' || S.sheet === 'p14' ? S.sheet : null;
+    const order = up ? [[up, 1], [up, 2]] : S.sheet === 's24' ? [['s24', 1]] : [['s11', 1], ['s24', 1]];
     for (const [k, q] of order) if (fits(DESIGN_SHEETS[k], q)) return { key: k, sheet: DESIGN_SHEETS[k], ftPerDot: q, label: q === 1 ? '1/4″ = 1′-0″' : '1/8″ = 1′-0″' };
     return { key: 's24', sheet: DESIGN_SHEETS.s24, ftPerDot: 2, label: '1/8″ = 1′-0″' };
   }
@@ -3972,7 +3974,7 @@ ${CHECK} No split screen and no text.`;
       S.sheet = ev.data.sheet || 'auto';
       const pk = pickSheet();
       const svg = planSVG(false);
-      window.parent.postMessage({ type: 'qx-plan', svg, place: PLACE, w: pk.sheet.w / 72, h: pk.sheet.h / 72, label: pk.sheet.label, action: ev.data.action }, '*');
+      window.parent.postMessage({ type: 'qx-plan', svg, place: PLACE, w: pk.sheet.w / 72, h: pk.sheet.h / 72, label: pk.sheet.label, action: ev.data.action, plot: !!ev.data.plot }, '*');
     });
     const lines = Object.entries(LINES).map(([key, l]) => ({ key, label: l.label, brand: l.brand, colors: COLORS.filter(c => c.line === key).map(({ key: k2, name, hex }) => ({ key: k2, name, hex })) }));
     window.parent.postMessage({ type: 'qx-3d-ready', lines, trims: TRIMS, houses: HOUSES }, '*');
