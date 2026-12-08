@@ -1133,11 +1133,11 @@
 
   // ═══ History ═════════════════════════════════════════════════════════════
   const hist = [], fut = [];
-  const snap = () => JSON.stringify({ v: 2, els: S.els, color: S.color, build: S.build, nextId, house: S.house || null, lot: S.lot || null, share: S.share !== false });
+  const snap = () => JSON.stringify({ v: 2, els: S.els, color: S.color, build: S.build, nextId, house: S.house || null, lot: S.lot || null, share: S.share !== false, planNotes: S.planNotes ?? null });
   let lastSaved = snap();
   let onChange = () => {};        // set once the saved design has loaded (see Save to the proposal)
   function commit() { syncHouseShape(); if (S.house?.cuts?.length) rebuildSections(S.house); const now = snap(); if (now === lastSaved) return; hist.push(lastSaved); if (hist.length > 100) hist.shift(); fut.length = 0; lastSaved = now; refreshButtons(); onChange(); publish(); }
-  function restore(json) { const o = JSON.parse(json); S.els = o.els; S.color = o.color; S.house = o.house || null; S.lot = o.lot || null; S.share = o.share !== false; if ($('b-share')) $('b-share').checked = S.share; if (typeof shareNote === 'function') shareNote(); S.build = { ...BUILD_DEF, ...(o.build || legacyBuild(o.color)) }; nextId = o.nextId; lastSaved = json; if (!byId(sel)) sel = null; changed(); }
+  function restore(json) { const o = JSON.parse(json); S.els = o.els; S.color = o.color; S.house = o.house || null; S.lot = o.lot || null; S.planNotes = o.planNotes ?? null; S.share = o.share !== false; if ($('b-share')) $('b-share').checked = S.share; if (typeof shareNote === 'function') shareNote(); S.build = { ...BUILD_DEF, ...(o.build || legacyBuild(o.color)) }; nextId = o.nextId; lastSaved = json; if (!byId(sel)) sel = null; changed(); }
   function undo() { if (!hist.length) return; fut.push(snap()); restore(hist.pop()); refreshButtons(); onChange(); publish(); }
   function redo() { if (!fut.length) return; hist.push(snap()); restore(fut.pop()); refreshButtons(); onChange(); publish(); }
   // To the builder that opened this drawing: its measurements, a moment after each change.
@@ -2817,6 +2817,7 @@
     else if (st === 'finish') { if (propTab === 'house') propTab = 'deck'; finishesOpen = true; sel = null; }
     else finishesOpen = false;
     if (st !== 'build') setTool('select');
+    if (st === 'plans' && was !== 'plans') autoNotes = null;   // read the drawing's description afresh
     const refit = (was === 'house') !== (st === 'house');
     $('b-finish').setAttribute('aria-pressed', String(finishesOpen)); showStep(); changed(false);
     if (refit && fitted) requestAnimationFrame(fitPlan);
@@ -3279,6 +3280,17 @@
         commit(); changed(false); fitLot(); }));
       return;
     }
+    if (!e && STEP === 'plans') {
+      // The description down the side of the printed sheet: the office's own words, starting from
+      // what the drawing says. Cleared, it goes back to the drawing's own.
+      const val = S.planNotes != null ? S.planNotes : autoNotes
+      p.innerHTML = `<b class="ptitle">Plans</b>` + grp('Description on the sheet', `<textarea id="plan-notes" rows="14" style="flex-basis:100%;width:100%;font:inherit;font-size:13px;line-height:1.45;border:1px solid #d6d9e0;border-radius:8px;padding:8px;resize:vertical" spellcheck="true">${String(val || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea>`)
+      p.hidden = false
+      const ta = $('plan-notes'); let t = null
+      ta.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { S.planNotes = ta.value.trim() ? ta.value : null; commit(); send3D(); }, 400) })   // no redraw: the cursor stays put
+      if (autoNotes == null) askNotes()
+      return;
+    }
     if (!e) {
       // Nothing selected: the finishes for everything of a kind, one tab each
       const b = S.build, line = OPTS?.lines.find(l => l.key === b.decking);
@@ -3504,7 +3516,7 @@
     const porchOnDeck = S.els.filter(e => e.type === 'porch' && e.floor === 'deck').sort((a, b) => (Number(b.h) || 0) - (Number(a.h) || 0))[0];
     const H = porchOnDeck ? porchOnDeck.h : Math.max(3, ...plats.filter(q => q.houseSpan).map(q => q.h));
     plats.forEach((q, i) => { q.kind = S.els.filter(e => e.type === 'deck' || e.type === 'landing')[i].type; });
-    const meta = DESIGN ? { client: DESIGN.client || '', address: DESIGN.address || '', phone: DESIGN.phone || '', email: DESIGN.email || '', contract: DESIGN.contractNum || '' } : null;
+    const meta = { ...(DESIGN ? { client: DESIGN.client || '', address: DESIGN.address || '', phone: DESIGN.phone || '', email: DESIGN.email || '', contract: DESIGN.contractNum || '' } : {}), notes: S.planNotes || '' };
     const floorAt = (e) => { const pf = platformAt(e.x, e.z, e.id), po = S.els.find(o => o.type === 'porch' && inPoly(e.x, e.z, polyOf(o))); return Math.max(pf ? elH(pf) : 0, po ? elH(po) : 0); };
     const yard = S.els.filter(e => e.type === 'yard').map(e => ({ kind: e.kind, x: e.x, z: e.z, w: e.w, d: e.d, rot: e.rot || 0, h: Number(e.h) || 0, style: e.style || '', stone: e.stone || 'gray', legA: Number(e.legA) || 0, legB: Number(e.legB) || 0, y: ON_FLOOR.includes(e.kind) ? floorAt(e) : 0 }));
     return { type: 'qx-design-3d', sections, free: { plats, stairs, wraps, yard }, H, build: S.build, meta, house: S.house || null };
@@ -3538,6 +3550,8 @@
       gableEnd: e.gableEnd || null, steps: e.floor === 'deck' && e.steps !== false, stairW: e.stairW || 4, landing: e.landing || 'none', ...(e.conv ? { conv: true } : {}) }));
     return { decks, stairs, landings, porches, build: { decking: S.build.decking, rail: S.build.rail, railItem: S.build.infill === 'cable' ? 'TimberTech IRX Cable Rail' : S.build.infill === 'rod' ? 'Iron Rod Railing LF' : (RAIL_OPTS.find(([k]) => k === S.build.rail) || [])[2] || '', infill: S.build.infill || '', skirt: S.build.skirt } };
   }
+  let autoNotes = null;   // the sheet's own description, from the 3D page (Plans step)
+  const askNotes = () => { if (frame?.contentWindow && OPTS) { send3D(true); setTimeout(() => frame.contentWindow.postMessage({ type: 'qx-plan-notes-request' }, '*'), 400); } };
   function send3D(force) {
     clearTimeout(sendT);
     sendT = setTimeout(() => { if (!frame?.contentWindow || !OPTS) return; const m = renderModel(); if (firstSend || force) m.frame = true; firstSend = false; frame.contentWindow.postMessage(m, '*'); }, force ? 0 : 120);
@@ -3566,6 +3580,12 @@
       // Real windows from the photo: move any porch that cuts through one.
       const was = JSON.stringify(HWIN); HWIN = Array.isArray(ev.data.windows) ? ev.data.windows : [];
       if (JSON.stringify(HWIN) !== was && S.els.filter(e => e.type === 'porch').map(fitPorch).some(Boolean)) { commit(); changed(); }
+    });
+    // The description the sheet writes from the drawing (Plans step: the starting text to edit)
+    window.addEventListener('message', (ev) => {
+      if (ev.source !== frame.contentWindow || ev.data?.type !== 'qx-plan-notes') return;
+      autoNotes = Array.isArray(ev.data.lines) ? ev.data.lines.map(t => String(t).replace(/^\s+/, '')).join('\n') : '';
+      if (STEP === 'plans' && sel == null) renderProps();
     });
     // Floor plan on the design sheet, drawn from this same design
     window.addEventListener('message', (ev) => {
@@ -3678,7 +3698,7 @@
     S.els.forEach(syncBox); syncAttached(); drawPlan(); renderProps(); refreshButtons(); send3D();
     // Settings open beside the plan when a piece is picked (or Finishes is on). Not while
     // something is being dragged: the plan would narrow under the pointer and the drag jump.
-    if (!drag) document.body.classList.toggle('panel-open', !CUSTOMER && (sel != null || finishesOpen || PLAN === 'plot'));
+    if (!drag) document.body.classList.toggle('panel-open', !CUSTOMER && (sel != null || finishesOpen || PLAN === 'plot' || STEP === 'plans'));
     const nd = S.els.filter(e => e.type === 'deck').length, np = S.els.filter(e => e.type === 'porch').length, c = $('count');
     if (c) c.textContent = [nd && `${nd} deck${nd > 1 ? 's' : ''}`, np && `${np} porch${np > 1 ? 'es' : ''}`].filter(Boolean).join(' · ');
   }
@@ -3959,7 +3979,7 @@
     const w = Math.max(x1 - x0, (z1 - z0) / asp, 20); vb = { x: (x0 + x1) / 2 - w / 2, z: z0 - ((w * asp) - (z1 - z0)) / 2 * 0.55, w }; drawPlan();
   }
   $('b-fit').addEventListener('click', fitPlan);
-  if (!CUSTOMER && LINKED) { S.els = LINKED.els; if (LINKED.color) S.color = LINKED.color; S.build = { ...BUILD_DEF, ...(LINKED.build || {}) }; S.house = LINKED.house || null; S.lot = LINKED.lot || null; nextId = LINKED.nextId || S.els.length + 1; lastSaved = snap(); }
+  if (!CUSTOMER && LINKED) { S.els = LINKED.els; if (LINKED.color) S.color = LINKED.color; S.build = { ...BUILD_DEF, ...(LINKED.build || {}) }; S.house = LINKED.house || null; S.lot = LINKED.lot || null; S.planNotes = LINKED.planNotes ?? null; nextId = LINKED.nextId || S.els.length + 1; lastSaved = snap(); }
   if (CUSTOMER && SENT && Array.isArray(SENT.els) && SENT.els.length) { S.els = SENT.els; if (SENT.color) S.color = SENT.color; S.build = { ...BUILD_DEF, ...(SENT.build || {}) }; S.house = SENT.house || null; if (!SENT.build && SENT.color) S.pendingLegacy = SENT.color; nextId = SENT.nextId || SENT.els.length + 1; lastSaved = snap(); }
   init3D(); frame3D(); sel = DESIGN || CUSTOMER ? null : 3; changed(); refreshButtons(); requestAnimationFrame(fitPlan);
   if (EMPTY_NOTE && !CUSTOMER) $('tip').textContent = EMPTY_NOTE;

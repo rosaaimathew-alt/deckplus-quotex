@@ -1152,14 +1152,23 @@
 
     // Title block fields, written on the sheet's own lines
     const F = sheet.fields, a = splitAddress(S.meta.address), fill = [];
-    const put = (k, v, size = 8.5) => { if (v && F[k]) fill.push(`<text class="fill" x="${F[k][0]}" y="${(F[k][1] - 2.2).toFixed(1)}" font-size="${size}">${esc(v)}</text>`); };
-    put('client', S.meta.client); put('address', a.street); put('city', a.city); put('state', a.state); put('zip', a.zip);
-    put('phone', S.meta.phone); put('email', S.meta.email, 7.5); put('contract', S.meta.contract);
+    // 14 pt, so it reads when printed; a value too long for its line is squeezed to fit, never cut off.
+    const PT = 14, rightEdge = (F.notes?.right || sheet.w - 40)
+    // the real width of a line at 14 pt Helvetica (measured, so capitals wrap right too)
+    const mctx = (planSVG.ctx ||= document.createElement('canvas').getContext('2d'))
+    const widthOf = (t) => { mctx.font = `${PT}px Helvetica, Arial, sans-serif`; return mctx.measureText(String(t)).width }
+    const fitted = (x, v, right) => { const room = Math.max(20, right - x - 2); return widthOf(v) > room ? ` textLength="${room.toFixed(1)}" lengthAdjust="spacingAndGlyphs"` : ''; };
+    const put = (k, v, right = rightEdge) => { if (v && F[k]) fill.push(`<text class="fill" x="${F[k][0]}" y="${(F[k][1] - 2.2).toFixed(1)}" font-size="${PT}"${fitted(F[k][0], v, right)}>${esc(v)}</text>`); };
+    put('client', S.meta.client); put('address', a.street); put('city', a.city); put('state', a.state, F.zip ? F.zip[0] - 30 : rightEdge); put('zip', a.zip);
+    put('phone', S.meta.phone); put('email', S.meta.email); put('contract', S.meta.contract);
     put('date', new Date().toLocaleDateString('en-US')); put('builder', 'Deck Plus');
-    // Wrap each note to the width of the notes lines (Helvetica 7.2 pt ≈ 3.5 pt per character).
-    const maxCh = Math.floor((F.notes.right - F.notes.x - 4) / 3.5), nl = F.notes.lines, notes = [];
-    planNotes().forEach(t => { const ind = t.startsWith('  ') ? '  ' : ''; let cur = ''; t.trim().split(' ').forEach(w => { if ((ind + cur + ' ' + w).trim().length > maxCh) { notes.push(ind + cur); cur = w; } else cur = (cur + ' ' + w).trim(); }); notes.push(ind + cur); });
-    notes.slice(0, nl.length).forEach((t, k) => fill.push(`<text class="fill" x="${F.notes.x + 2}" y="${(nl[k] - 2.4).toFixed(1)}" font-size="7.2">${esc(t)}</text>`));
+    // Wrap each note to the width of the notes lines, at 14 pt (Helvetica ≈ 7.3 pt per character).
+    // The office's own description (written in the editor's Plans step) when there is one.
+    const room = F.notes.right - F.notes.x - 6, nl = F.notes.lines, notes = [];
+    const own = typeof S.meta.notes === 'string' && S.meta.notes.trim() ? S.meta.notes.split('\n').map(t => t.replace(/\s+$/, '')).filter(t => t.trim()) : null;
+    (own || planNotes()).forEach(t => { const ind = t.startsWith('  ') ? '  ' : ''; let cur = ''; t.trim().split(' ').forEach(w => { if (cur && widthOf(ind + cur + ' ' + w) > room) { notes.push(ind + cur); cur = w; } else cur = (cur + ' ' + w).trim(); }); notes.push(ind + cur); });
+    // a single word longer than the line is squeezed into it
+    notes.slice(0, nl.length).forEach((t, k) => fill.push(`<text class="fill" x="${F.notes.x + 2}" y="${(nl[k] - 2.4).toFixed(1)}" font-size="${PT}"${fitted(F.notes.x + 2, t, F.notes.right)}>${esc(t)}</text>`));
     // The sheet prints "Scale: 1/4″"; at 1/8″ cover it and print the real scale.
     if (pick.ftPerDot !== 1) fill.push(`<rect x="${F.scale.x - 1}" y="${F.scale.top}" width="${F.scale.x1 - F.scale.x + 2}" height="${F.scale.y - F.scale.top + 3}" fill="#ffffff"/><text class="fill" x="${F.scale.x}" y="${F.scale.y}" font-size="7.5" font-weight="700">Scale: ${pick.label} (1 dot = 2′)</text>`);
 
@@ -3914,6 +3923,11 @@ ${CHECK} No split screen and no text.`;
       const reply = async () => { const raw = snapshot(1400); window.parent.postMessage({ type: 'qx-render-data', image: housePhoto ? await composite(raw) : raw, prompt: housePhoto ? housePrompt() : promptText() }, '*'); };
       if (typeof ev.data.house === 'string' && ev.data.house) { const im = new Image(); im.onload = () => { housePhoto = im; reply(); }; im.onerror = () => { housePhoto = null; reply(); }; im.src = ev.data.house; }
       else { if (ev.data.house === null) housePhoto = null; reply(); }
+    });
+    // The editor asks for the description written from the drawing (Plans step, to edit it).
+    window.addEventListener('message', (ev) => {
+      if (ev.source !== window.parent || ev.data?.type !== 'qx-plan-notes-request') return;
+      window.parent.postMessage({ type: 'qx-plan-notes', lines: planNotes() }, '*');
     });
     // The editor asks for the floor plan on the design sheet (to print or export).
     window.addEventListener('message', (ev) => {
