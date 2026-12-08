@@ -5,6 +5,7 @@
  *   GET  /api/booking?report=1   → email the lead report that's due (cron; see _lead-report.js)
  *   GET/POST /api/booking?marketing=…  → the marketing partner's weekly report (office; see _marketing-report.js)
  *   GET/POST /api/booking?closedjobs=… → the monthly closed jobs profit report (office; see _closed-jobs-report.js)
+ *   GET/POST /api/booking?print=…      → the office print helper's queue (see _print.js, public/print/)
  *   POST /api/booking            → book { repId, start, firstName, lastName, street, city, state, zip, phone, email, notes? }
  *
  * The visitor only ever sees the turn-holder's times. rr_book() re-checks the
@@ -18,6 +19,7 @@ import { sendMail } from './_mailer.js'
 import { sendDueReport } from './_lead-report.js'
 import { sendDueMarketingReport, marketingApi } from './_marketing-report.js'
 import { sendDueClosedJobsReport, closedJobsApi } from './_closed-jobs-report.js'
+import { printApi } from './_print.js'
 import { dailyTimeClock } from './_timeclock.js'
 import { dailyHealth } from './_health.js'
 import { verifyStaff, staffRole } from './_auth.js'
@@ -467,6 +469,7 @@ export default async function handler(req, res) {
   try {
     if (req.query?.marketing) return await marketingApi(req, res)
     if (req.query?.closedjobs) return await closedJobsApi(req, res)
+    if (req.query?.print) return await printApi(req, res)
     if (req.method === 'POST' && (req.query?.step || req.query?.track)) return await trackEvent(req, res)
     if (req.method === 'GET' && (req.query?.check || req.query?.report) && !(await trusted(req))) {
       return res.status(401).json({ error: 'Unauthorized' })
