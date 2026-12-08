@@ -1921,6 +1921,10 @@
       draft.typed = ''; draft.m = [x, z]; draft.alt = ev.altKey;
       drawPlan(); return;
     }
+    if (tool === 'baypt' && STEP === 'house') {       // a bay window on the wall clicked
+      const H = ownHouse(); if (H.outline?.length >= 3 && addOutlineBay(H, x, z)) { commit(); changed(); send3D(true); setStatus('Bay window added: drag its corners to size it'); }
+      return;
+    }
     if (tool === 'addpt' && STEP === 'house') {       // a new corner on a side of the house, dragged straight away
       const H = ownHouse(); if (!H.outline) { H.outline = outlineFromSpec(H); H.outlineKey = houseKey(H); }
       const tol = vb.w / (svg.getBoundingClientRect().width || 1) * 16; let best = null;
@@ -2136,7 +2140,31 @@
   // A width, depth or bump-out changed some other way (the settings, a photo): redraw the shape from it.
   function syncHouseShape() {
     const h = S.house; if (!h?.outline || houseKey(h) === h.outlineKey || (drag?.kind === 'house' && ['pt', 'side'].includes(drag.what))) return;
+    // a house traced from the map or drawn with the pen keeps its shape: only a size typed in the
+    // House panel redraws it as a box (that clears outlineFrom)
+    if (h.outlineFrom || h.roof) { h.outlineKey = houseKey(h); return; }
     h.outline = outlineFromSpec(h); h.outlineKey = houseKey(h);
+  }
+  // A bay window on the house's outline where the wall was clicked: half a hexagon, 8′ across the
+  // wall (three 4′ faces, the sides at 60°), under its own roof at the first floor's eaves.
+  function addOutlineBay(H, x, z) {
+    const o = H.outline, tol = vb.w / (svg.getBoundingClientRect().width || 1) * 16, W = 8, s = W / 2, D = s * Math.sin(Math.PI / 3);
+    let best = null;
+    edges(o).forEach(([a, b], k) => { const q = projSeg(x, z, a, b); if (q.d < tol && (!best || q.d < best.d)) best = { d: q.d, k, a, b, t: q.t }; });
+    if (!best) return false;
+    const { a, b, k } = best, L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < W + 1) { setStatus('That wall is too short for a bay window'); return false; }
+    const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], m0 = Math.max(W / 2 + 0.5, Math.min(L - W / 2 - 0.5, best.t * L));
+    let n = [u[1], -u[0]]; const mid = [a[0] + u[0] * m0, a[1] + u[1] * m0];
+    if (window.HouseRoof ? HouseRoof.inside(o, mid[0] + n[0] * 0.5, mid[1] + n[1] * 0.5) : false) n = [-n[0], -n[1]];
+    const at = (along, out) => [Math.round((a[0] + u[0] * along + n[0] * out) * 100) / 100, Math.round((a[1] + u[1] * along + n[1] * out) * 100) / 100];
+    const P = [at(m0 - W / 2, 0), at(m0 - W / 4, D), at(m0 + W / 4, D), at(m0 + W / 2, 0)];
+    const keep = H.roof && window.HouseRoof && H.roof.key === HouseRoof.key(o);
+    o.splice(k + 1, 0, ...P);
+    if (keep) {                                                   // its own roof, a story lower on a taller house
+      H.roof.parts.push({ pts: P.map(q => [q[0], q[1]]), drop: Math.max(1.5, ((Number(H.stories) || 1) - 1) * 9.5), pitch: null, bay: true, abut: [false, false, false, true], gables: [false, false, false, false] });
+      H.roof.key = HouseRoof.key(o);
+    }
+    applyOutline(H); return true;
   }
   // The outline → what the 3D builds: width, depth, and the back wall's sections left to right.
   function applyOutline(h) {
@@ -2182,7 +2210,7 @@
       S.els.push(e); sel = e.id; commit(); changed(); return;
     }
     if (POLY_FOR === 'house') {
-      const H = ownHouse(), t = { pts }; tidyPts(t); H.outline = t.pts; applyOutline(H);
+      const H = ownHouse(), t = { pts }; tidyPts(t); H.outline = t.pts; H.outlineFrom = 'drawn'; delete H.roof; applyOutline(H);
       hsel = null; sel = null; setStatus('House drawn: drag a corner or a side to change it'); commit(); changed(); send3D(true); return;
     }
     const e = { id: nextId++, type: 'deck', h: 3, pts }; S.els.push(e); sel = e.id; commit(); changed();
@@ -2271,7 +2299,7 @@
   }
 
   // ── Toolbar & keys ───────────────────────────────────────────────────────
-  function setTool(t) { tool = t; draft = null; edgeHover = null; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === t))); svg.style.cursor = t === 'poly' || t === 'addpt' || t === 'bump' ? 'crosshair' : ''; $('tip').textContent = t === 'poly' ? 'Click each corner · type a length (16 or 12\'6) and press Enter for an exact side · Backspace takes a corner back · click the first corner to finish' : t === 'addpt' ? 'Click a deck’s or patio’s edge exactly where the new point goes (drag to pull it out) · click again for more · V or Esc to stop' : t === 'bump' ? 'Click the side of the deck where the bump-out goes · then drag its sides to size it · Esc cancels' : 'Drag to move · drag a side to stretch · scroll or pinch to zoom · ? for shortcuts'; drawPlan(); }
+  function setTool(t) { tool = t; draft = null; edgeHover = null; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === t))); svg.style.cursor = t === 'poly' || t === 'addpt' || t === 'bump' || t === 'baypt' ? 'crosshair' : ''; $('tip').textContent = t === 'poly' ? 'Click each corner · type a length (16 or 12\'6) and press Enter for an exact side · Backspace takes a corner back · click the first corner to finish' : t === 'addpt' ? 'Click a deck’s or patio’s edge exactly where the new point goes (drag to pull it out) · click again for more · V or Esc to stop' : t === 'bump' ? 'Click the side of the deck where the bump-out goes · then drag its sides to size it · Esc cancels' : 'Drag to move · drag a side to stretch · scroll or pinch to zoom · ? for shortcuts'; drawPlan(); }
   document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.tool === 'poly') POLY_FOR = b.dataset.poly || 'deck';
     setTool(b.dataset.tool);
@@ -2559,6 +2587,7 @@
     else if (kind === 'slider' || kind === 'entry') { if (!(h.doors || []).length) h.doors = seedDoors(h); const W = h.wallWidthFt || 44, half = kind === 'slider' ? 3 : 1.5, d = { center: wallSpot(h, half, doorsUsed(h)), kind }; h.doors.push(d);
       if (!(h.windows || []).length) h.windows = stockWindows(h);
       h.windows = h.windows.filter(w => !((w.story ?? 1) === 1 && Math.abs(w.center * W - d.center * W) < half + (Number(w.widthFt) || 3) / 2 + 0.5)); hsel = { what: 'door', ref: d }; setStatus('Door added: drag it along the wall'); }
+    else if (kind === 'bay' && h.outline?.length >= 3) { setTool('baypt'); $('tip').textContent = 'Click a wall of the house where the bay window goes · drag its corners to size it · V or Esc to stop'; return; }
     else if (kind === 'bay') { const g = addBay(); hsel = g ? { what: 'seg', ref: g } : null; setStatus('Bay window added: drag it along the wall'); }
     else if (kind === 'bump') { const g = { widthFt: 10, outFt: 4, stories: 1, roof: 'shed', shape: 'box' }; addSeg(g); hsel = { what: 'seg', ref: g }; setStatus('Bump-out added: drag it, and pull its front edge'); }
     else if (kind === 'gable') { const c = { center: Math.max(0.15, Math.min(0.85, (viewCentre()[0] + (h.wallWidthFt || 44) / 2) / (h.wallWidthFt || 44))), widthFt: 12 }; (h.crossGables = h.crossGables || []).push(c); hsel = { what: 'cg', ref: c }; setStatus('Gable added: drag it along the wall'); }
@@ -2628,7 +2657,7 @@
         draft.typed = ''; draftHover(); drawPlan(); return;
       }
     }
-    if (k === 'escape') { if (!$('keys').hidden) toggleKeys(false); else if (draft) { draft = null; drawPlan(); } else if (tool === 'addpt' || tool === 'bump') setTool('select'); else { sel = null; multi = []; changed(false); } return; }
+    if (k === 'escape') { if (!$('keys').hidden) toggleKeys(false); else if (draft) { draft = null; drawPlan(); } else if (tool === 'addpt' || tool === 'bump' || tool === 'baypt') setTool('select'); else { sel = null; multi = []; changed(false); } return; }
     if (k === 'enter' && draft && draft.pts.length >= (POLY_FOR === 'walk' ? 2 : 3)) { finishDraft(); return; }
     if (k === 'delete' || k === 'backspace') { ev.preventDefault(); delSel(); return; }
     if (k === '?' || (k === '/' && ev.shiftKey)) { toggleKeys(); return; }
@@ -2858,8 +2887,8 @@
         if (k === 'roofPitch') { h.roofPitch = Math.min(14, Math.max(3, v)); h.pitchFrom = 'photo'; }   // set by hand: the overhead estimate leaves it
         else if (k === 'lowerHeightFt') h.lowerHeightFt = Math.min(12, Math.max(1, v));
         else if (k === 'chimneyAtFt') h.chimneyAt = Math.min(1, Math.max(0, v / (h.wallWidthFt || 44)));
-        else if (k === 'depthFt') h.depthFt = Math.min(60, Math.max(16, v));
-        else h[k] = Math.min(120, Math.max(16, v));
+        else if (k === 'depthFt') { h.depthFt = Math.min(60, Math.max(16, v)); delete h.outlineFrom; }
+        else { h[k] = Math.min(120, Math.max(16, v)); if (k === 'wallWidthFt') delete h.outlineFrom; }
       }
       else h[k] = inp.value;
       commit(); changed();
@@ -3407,7 +3436,7 @@
     const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]), dx = -(Math.min(...xs) + Math.max(...xs)) / 2, dz = -Math.max(...zs);
     pts.forEach(q => { q[0] += dx; q[1] += dz; });
     const h = ownHouse(), ref = [pts[0][0], pts[0][1]];
-    h.outline = pts; applyOutline(h);
+    h.outline = pts; h.outlineFrom = 'map'; delete h.roof; applyOutline(h);
     A.rot = rot; L.north = rot; A.ox = dx + (h.outline[0][0] - ref[0]); A.oz = dz + (h.outline[0][1] - ref[1]); A.photo = true;
     clearOfHouse(h.outline);
     return true;
