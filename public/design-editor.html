@@ -314,6 +314,7 @@
       <button type="button" data-add="landing" title="Add a landing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/><path d="M12 18v3M9 21h6"/></svg><span>Landing</span></button>
       <button type="button" data-tool="poly" aria-pressed="false" title="Draw a deck corner by corner (P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l3-1 11-11-2-2L5 17z"/><path d="M14 6l2 2"/></svg><span>Draw deck</span></button>
       <button type="button" data-tool="poly" data-poly="walk" aria-pressed="false" title="Draw a paver walkway: click along its route and it bends through the points. Click the last point again to finish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21c0-7 6-6 6-11s4-5 8-6"/><path d="M9 21c0-6 6-5 6-10s2-4 5-4.500"/></svg><span>Walkway</span></button>
+      <button type="button" data-tool="bump" aria-pressed="false" title="Bump-out: click the side of a deck where it goes, then drag its sides to size it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15h6v-6h6v6h6"/></svg><span>Bump-out</span></button>
       <button type="button" data-tool="addpt" aria-pressed="false" title="Add a point: click a deck's edge where it goes, then drag it (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19L10 5l11 14z"/><circle cx="15.5" cy="12" r="2.6" fill="currentColor" stroke="none"/></svg><span>Add point</span></button>
     </div>
     <div class="tgrp" data-for="finish" hidden>
@@ -491,9 +492,48 @@
   // A porch fireplace: its width on a wall, how far it can slide from the wall's middle, and where it sits.
   const fireW = (e, wl) => Math.max(3.5, Math.min(5.5, (wl === 'front' ? e.w : e.d) - 2));
   const fireLim = (e, wl) => Math.max(0, (wl === 'front' ? e.w : e.d) / 2 - fireW(e, wl) / 2 - 0.5);
+  // An outdoor kitchen's counters in its own frame (u along it, v across, front +v): the main run and an
+  // L leg at either end (legA at −u, legB at +u; signed: + to the front, − to the back) → [[u0, v0, u1, v1]…]
+  function kitchenParts(e) {
+    const hw = e.w / 2, hd = e.d / 2, out = [[-hw, -hd, hw, hd]];
+    [[-1, Number(e.legA) || 0], [1, Number(e.legB) || 0]].forEach(([sd, L]) => { if (Math.abs(L) < 1) return;
+      const u0 = sd * hw, u1 = sd * (hw - e.d); out.push([Math.min(u0, u1), L > 0 ? hd : -hd + L, Math.max(u0, u1), L > 0 ? hd + L : -hd]); });
+    return out;
+  }
+  const kitchenPolys = (e) => { const c = Math.cos(rad(e.rot || 0)), sn = Math.sin(rad(e.rot || 0)), W = (u, v) => [e.x + u * c + v * sn, e.z - u * sn + v * c];
+    return kitchenParts(e).map(([u0, v0, u1, v1]) => [W(u0, v0), W(u1, v0), W(u1, v1), W(u0, v1)]); };
+  // the end dots of a kitchen: at each end, in the middle of its last 'depth' of counter (or at the tip of its leg)
+  const kitchenEnd = (e, sd) => { const L = Number(sd < 0 ? e.legA : e.legB) || 0, hd = e.d / 2, c = Math.cos(rad(e.rot || 0)), sn = Math.sin(rad(e.rot || 0)), u = sd * (e.w / 2 - hd), v = Math.abs(L) >= 1 ? Math.sign(L) * (hd + Math.abs(L)) : 0;
+    return [e.x + u * c + v * sn, e.z - u * sn + v * c]; };
+  // A fireplace across a porch corner (fireWall 'front-left' …): 45° to both walls, inside the porch,
+  // its back corners on the two walls. → its corner C, n (into the porch), width W, depth D, at: its middle
+  const FIRE_CORNERS = { 'front-left': [-1, 1], 'front-right': [1, 1], 'back-left': [-1, -1], 'back-right': [1, -1] };
+  function fireCorner(e, wl) {
+    const k = FIRE_CORNERS[wl]; if (!k) return null;
+    const z0 = e.tie === 'free' ? e.z : 0, C = [e.x + k[0] * e.w / 2, z0 + e.d / 2 + k[1] * e.d / 2], n = [-k[0] / Math.SQRT2, -k[1] / Math.SQRT2];
+    const W = Math.max(3.5, Math.min(5, Math.min(e.w, e.d) / 2)), D = 2.6, c = W / 2 + D / 2;
+    return { C, n, k, W, D, c, at: [C[0] + n[0] * c, C[1] + n[1] * c], leg: (W + D) / Math.SQRT2 };
+  }
+  // the porch corners a fireplace can go across: not on the house, clear of the door, the porch big enough
+  function fireCorners(e, door) {
+    const z0 = e.tie === 'free' ? e.z : 0, houseL = e.tie !== 'free' && (e.enclose === 'front0' || (e.enclose === 'front1' && (e.cornerSide || 'right') === 'left'));
+    const houseR = e.tie !== 'free' && (e.enclose === 'front0' || (e.enclose === 'front1' && (e.cornerSide || 'right') === 'right'));
+    if (Math.min(e.w, e.d) < 9) return [];
+    return Object.keys(FIRE_CORNERS).filter(wl => {
+      const f = fireCorner(e, wl), k = f.k;
+      if (k[1] < 0 && e.tie !== 'free') return false;
+      if ((k[0] < 0 && houseL) || (k[0] > 0 && houseR)) return false;
+      if (door) { const half = e.ptype === 'open' ? (e.stairW || 4) / 2 : 1.5, clear = f.leg + 1;
+        if (door.wall === 'front' && k[1] > 0 && Math.abs(e.x + (Number(door.pos) || 0) - f.C[0]) - half < clear) return false;
+        if ((door.wall === 'left' && k[0] < 0) || (door.wall === 'right' && k[0] > 0)) { if (Math.abs(z0 + (Number(door.pos) || 0) - f.C[1]) - half < clear) return false; } }
+      return true;
+    });
+  }
   function fireAt(e) {
+    const fc = fireCorner(e, e.fireWall); if (fc) return fc.at;
     const wl = e.fireWall || 'front', z0 = e.tie === 'free' ? e.z : 0, lim = fireLim(e, wl), off = Math.max(-lim, Math.min(lim, Number(e.firePos) || 0));
-    return wl === 'front' ? [e.x + off, z0 + e.d + 0.55] : [e.x + (wl === 'left' ? -1 : 1) * (e.w / 2 + 0.55), z0 + e.d / 2 + off];
+    const o = e.fireplace === 'gas' ? -1.3 : 0.55;              // gas: inside, its back flush with the wall; wood: mostly outside
+    return wl === 'front' ? [e.x + off, z0 + e.d + o] : [e.x + (wl === 'left' ? -1 : 1) * (e.w / 2 + o), z0 + e.d / 2 + off];
   }
   const hidGreen = (e) => noGreen() && e.type === 'yard' && ['tree', 'shrub', 'bed'].includes(e.kind);
   let DESIGN = null; try { DESIGN = QS.get('design') ? JSON.parse(QS.get('design')) : null; } catch { DESIGN = null; }
@@ -1411,6 +1451,7 @@
         box(-hw * 0.2, -hd + 0.4, hw * 0.2, hd - 1.9, { fill: 'none', stroke: ink, 'stroke-width': P, 'stroke-dasharray': `${P * 3} ${P * 3}` });   // flue
         label(e.label || 'Fireplace', null, -hd - P * 10);
       } else if (e.kind === 'kitchen') {
+        kitchenParts(e).slice(1).forEach(([u0, v0, u1, v1]) => box(u0, v0, u1, v1, { fill: '#cfd3d6', stroke: ink, 'stroke-width': P * 2, 'stroke-linejoin': 'round' }));
         box(-hw, -hd, hw, hd, { fill: '#cfd3d6', stroke: ink, 'stroke-width': P * 2, 'stroke-linejoin': 'round' });
         if (e.style === 'bar') box(-hw, -hd - 1.2, hw, -hd, { fill: '#e3e5e7', stroke: ink, 'stroke-width': P });
         const gx = e.style === 'grill-sink' ? -hw + 2 : 0;
@@ -1520,13 +1561,21 @@
         const t2 = el('text', { x: cx, y: cz + P * 12, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#4a4c5e', 'font-family': 'Inter, system-ui, sans-serif' }, grp);
         t2.textContent = e.type === 'porch' ? `${ROOF_NAMES[e.roof]} roof · ${TIE_NAMES[e.tie].toLowerCase()}` : e.path ? `${fmt(Number(e.pw) || 4)} wide · ${fmt(Math.round(walkLen(e)))} long` : [e.mat !== 'concrete' && window.QX_PAVERS ? `${QX_PAVERS.spec(e).name.replace(/ \(.*\)$/, '')} · ${QX_PAVERS.spec(e).patternName}` : '', Number(e.wallH) > 0 ? `raised ${fmt(e.wallH)} on retaining wall` : 'at grade'].filter(Boolean).join(' · ');
         if (e.path) { const c = walkLine(e), q = c[Math.floor(c.length / 2)]; [t1, t2].forEach((t, k) => { t.setAttribute('x', q[0]); t.setAttribute('y', q[1] + (k ? P * 12 : -P * 4)); t.setAttribute('stroke', '#fbfcfd'); t.setAttribute('stroke-width', P * 4); t.setAttribute('paint-order', 'stroke'); }); }
-        if (e.type === 'porch' && e.fireplace) {                  // the fireplace on its wall, mostly outside it
+        const fc = e.type === 'porch' && e.fireplace ? fireCorner(e, e.fireWall) : null;
+        if (fc) {                                                   // across a corner, inside the porch
+          const { C, n, W, D, c } = fc, t = [-n[1], n[0]], at = (u, v) => [C[0] + n[0] * v + t[0] * u, C[1] + n[1] * v + t[1] * u];
+          el('polygon', { points: ptsAttr([C, at(-W / 2, c - D / 2), at(-W / 2, c + D / 2), at(W / 2, c + D / 2), at(W / 2, c - D / 2)]), fill: '#d9d4c9', stroke: '#1a1c38', 'stroke-width': P * 2 }, grp);
+          el('polygon', { points: ptsAttr([at(-W / 4, c + D / 2 - 0.9), at(-W / 4, c + D / 2), at(W / 4, c + D / 2), at(W / 4, c + D / 2 - 0.9)]), fill: '#3b3632' }, grp);
+          const q = at(0, c + D / 2 + 1.2), ft = el('text', { x: q[0], y: q[1] + P * 4, 'font-size': P * 11, 'text-anchor': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke' }, grp);
+          ft.textContent = e.fireplace === 'wood' ? 'Fireplace · wood' : 'Fireplace · gas';
+        } else if (e.type === 'porch' && e.fireplace) {                  // the fireplace on its wall: gas inside, flush with it; wood mostly outside
           const wl = e.fireWall || 'front', fw = fireW(e, wl), z0 = e.tie === 'free' ? e.z : 0, across = wl === 'front';
           const c = fireAt(e), hw = (across ? fw : 2.6) / 2, hd = (across ? 2.6 : fw) / 2;
           el('rect', { x: c[0] - hw, y: c[1] - hd, width: hw * 2, height: hd * 2, fill: '#d9d4c9', stroke: '#1a1c38', 'stroke-width': P * 2 }, grp);
           const bw = across ? fw * 0.5 : 0.9, bd = across ? 0.9 : fw * 0.5, bx = across ? c[0] : c[0] + (wl === 'left' ? 1 : -1) * (hw - 0.45), bz = across ? c[1] - hd + 0.45 : c[1];
           el('rect', { x: bx - bw / 2, y: bz - bd / 2, width: bw, height: bd, fill: '#3b3632' }, grp);
-          const ft = el('text', { x: across ? c[0] : c[0] + (wl === 'left' ? -1 : 1) * (hw + P * 4), y: across ? c[1] + hd + P * 13 : c[1] + P * 4, 'font-size': P * 11, 'text-anchor': across ? 'middle' : wl === 'left' ? 'end' : 'start', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp);
+          const sd = (wl === 'left' ? -1 : 1) * (e.fireplace === 'gas' ? -1 : 1);    // its label outside it: past the wall, or (gas, inside) toward the porch's middle
+          const ft = el('text', { x: across ? c[0] : c[0] + sd * (hw + P * 4), y: across ? (e.fireplace === 'gas' ? c[1] - hd - P * 5 : c[1] + hd + P * 13) : c[1] + P * 4, 'font-size': P * 11, 'text-anchor': across ? 'middle' : sd < 0 ? 'end' : 'start', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp);
           ft.textContent = e.fireplace === 'wood' ? 'Fireplace · wood' : 'Fireplace · gas';
         }
         if (!e.path) edgeLabels(pts, e);
@@ -1710,6 +1759,8 @@
         for (let i = 0; i + 1 < e.path.length; i++) { const a = e.path[i], b = e.path[i + 1]; el('circle', { cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2, r: hs * 0.36, fill: '#1d758b', stroke: '#fff', 'stroke-width': P, 'data-h': `wm${i}`, style: 'cursor:copy' }); }
         e.path.forEach((q, i) => el('circle', { cx: q[0], cy: q[1], r: hs * 0.6, fill: '#fff', stroke: '#1d758b', 'stroke-width': P * 2, 'data-h': `w${i}`, style: 'cursor:move' }));
       }
+      if (e.type === 'yard' && e.kind === 'kitchen') [-1, 1].forEach(sd => { const q = kitchenEnd(e, sd);
+        el('circle', { cx: q[0], cy: q[1], r: hs * 0.55, fill: '#1d758b', stroke: '#fff', 'stroke-width': P * 2, 'data-h': `kend${sd}`, style: 'cursor:move' }); });
       if (e.type === 'landing' || e.type === 'yard') {
         const [, b, c2] = rectPts(e);
         el('rect', { x: c2[0] - hs / 2, y: c2[1] - hs / 2, width: hs, height: hs, fill: '#fff', stroke: '#1d758b', 'stroke-width': P * 2, 'data-h': 'size', style: 'cursor:nwse-resize' });
@@ -1755,6 +1806,10 @@
         const t = el('text', { x: cx + nx * P * 16, y: cz + nz * P * 16 + P * 4, 'font-size': P * 10.5, 'text-anchor': 'middle', fill: '#475569', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600, 'pointer-events': 'none' }); t.textContent = fmt(L);
         if (L >= 1.5) el('rect', { x: cx - hs * (vert ? 0.35 : 0.9), y: cz - hs * (vert ? 0.9 : 0.35), width: hs * (vert ? 0.7 : 1.8), height: hs * (vert ? 1.8 : 0.7), rx: hs * 0.3, fill: '#1d758b', stroke: '#fff', 'stroke-width': P, 'data-hd': `side:${i}`, style: `cursor:${vert ? 'ew' : 'ns'}-resize` });
       });
+      // bay windows added on the outline: grab one to pick it (its settings on the right) and slide it along the wall
+      (S.house?.obays || []).forEach((r, bi) => { const on = hsel?.ref === r;
+        el('polygon', { points: ptsAttr(r.pts), fill: on ? 'rgba(224,122,31,.28)' : 'rgba(29,117,139,.10)', stroke: on ? '#e07a1f' : '#1d758b', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 4} ${P * 3}`, 'data-hd': `obay:${bi}`, style: 'cursor:move' });
+        const c = bayCentre(r); const t = el('text', { x: c[0] + r.n[0] * (r.d / 2), y: c[1] + r.n[1] * (r.d / 2) + P * 3, 'font-size': P * 9, 'text-anchor': 'middle', fill: on ? '#e07a1f' : '#1d758b', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700, 'pointer-events': 'none' }); t.textContent = 'BAY'; });
       HO.forEach((q, i) => { const on = pickedCorner === i; el('rect', { x: q[0] - hs * (on ? 0.75 : 0.5), y: q[1] - hs * (on ? 0.75 : 0.5), width: hs * (on ? 1.5 : 1), height: hs * (on ? 1.5 : 1), fill: on ? '#e07a1f' : '#fff', stroke: on ? '#fff' : '#1d758b', 'stroke-width': P * 2, 'data-hd': `pt:${i}`, style: 'cursor:crosshair' }); });
     }
     if (draft && POLY_FOR === 'walk') {
@@ -1831,7 +1886,12 @@
     if (!best || best.len < 0.01) return null;
     const { a, b, len } = best, ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len, s = Math.max(0, Math.min(len, snapV(best.t * len)));
     let nx = -uz, nz = ux; if (inPoly((a[0] + b[0]) / 2 + nx * 0.05, (a[1] + b[1]) / 2 + nz * 0.05, pts)) { nx = -nx; nz = -nz; }
-    return { i: best.i, a, b, len, ux, uz, nx, nz, s, x: a[0] + ux * s, z: a[1] + uz * s, house: Math.abs(a[1]) < 0.05 && Math.abs(b[1]) < 0.05 };
+    return { i: best.i, a, b, len, ux, uz, nx, nz, s, x: a[0] + ux * s, z: a[1] + uz * s, house: Math.abs(a[1]) < 0.05 && Math.abs(b[1]) < 0.05 , d: best.d };
+  }
+  // Bump-out: the nearest deck side to the pointer (within 3 ft), on any deck
+  function bumpEdge(x, z) {
+    let best = null; S.els.forEach(e => { if (e.type !== 'deck') return; const h = nearEdge(e, x, z); if (h && !h.house && h.d < 3 && (!best || h.d < best.d)) best = { ...h, id: e.id }; });
+    return best;
   }
   // The deck or patio edge under the pointer (within a few pixels): where Add point would put a point.
   function deckEdgeAt(x, z) {
@@ -1965,9 +2025,9 @@
       svg.setPointerCapture(ev.pointerId); changed(false); return;
     }
     if (tool === 'bump') {
-      const e = byId(sel), h = e?.type === 'deck' ? nearEdge(e, x, z) : null;
+      const h = bumpEdge(x, z), e = h && byId(h.id);
       setTool('select');
-      if (h) { const bp = bumpPts(h); if (bp) { e.pts.splice(h.i + 1, 0, ...bp); commit(); changed(); } }
+      if (h) { const bp = bumpPts(h); if (bp) { e.pts.splice(h.i + 1, 0, ...bp); sel = e.id; commit(); changed(); } }
       return;
     }
     const hd = !CUSTOMER && !spaceDown && ev.target.closest('[data-hd]');
@@ -1984,6 +2044,7 @@
       }
       else if (h === 'rot') drag = { kind: 'rot', e, c: e.type === 'stairs' ? [e.x, e.z] : centroid(polyOf(e)), pts0: e.pts ? e.pts.map(p => [...p]) : null, rot0: e.rot || 0, a0: null };
       else if (h === 'size') drag = { kind: 'size', e };
+      else if (h.startsWith('kend')) { const sd = Number(h.slice(4)), c = Math.cos(rad(e.rot || 0)), sn = Math.sin(rad(e.rot || 0)); drag = { kind: 'kend', e, sd, o: [e.x - sd * (e.w / 2) * c, e.z + sd * (e.w / 2) * sn], c, sn }; }
       else if (h === 'door') drag = { kind: 'door', e };
       else if (h === 'fire') drag = { kind: 'fire', e };
       else if (h === 'box') drag = { kind: 'box', e, x0: e.x - e.w / 2 };
@@ -2039,7 +2100,7 @@
     }
     if (tool === 'poly' && draft) { if (ev.pointerType === 'touch') return; draft.m = toFt(ev); draft.alt = ev.altKey; draftHover(); drawPlan(); return; }
     if (tool === 'addpt' && !drag) { const [x, z] = toFt(ev); edgeHover = deckEdgeAt(x, z); drawPlan(); return; }
-    if (tool === 'bump' && !drag) { const d = byId(sel); if (d?.type === 'deck') { const [x, z] = toFt(ev); edgeHover = nearEdge(d, x, z); drawPlan(); } return; }
+    if (tool === 'bump' && !drag) { const [x, z] = toFt(ev); edgeHover = bumpEdge(x, z); drawPlan(); return; }
     if (!drag) return;
     const [x, z] = toFt(ev), e = drag.e;
     if (drag.kind === 'pan') { const r = svg.getBoundingClientRect(), k = vb.w / r.width; vb.x = drag.vb0.x - (ev.clientX - drag.s0[0]) * k; vb.z = drag.vb0.z - (ev.clientY - drag.s0[1]) * k; drawPlan(); return; }
@@ -2050,12 +2111,17 @@
       const o = JSON.parse(drag.snap0); let dx = x - drag.f0[0], dz = z - drag.f0[1];
       if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dz)) dz = 0; else dx = 0; }   // constrain to one axis
       if (e.type === 'deck') { const [ddx, ddz] = snapShift(o.pts, dx, dz, drag.L); e.pts = o.pts.map(p => [p[0] + ddx, Math.max(0, p[1] + ddz) === 0 && p[1] + ddz < 0 ? 0 : p[1] + ddz]); }
-      else if (e.type === 'landing') { const sh = snapShift(polyOf(o), dx, dz, drag.L); e.x = o.x + sh[0]; e.z = o.z + sh[1]; }
+      else if (e.type === 'landing') {
+        const fl = drag.flight || (drag.flight = landingFlight(e) || false);
+        if (fl) { const t = dx * fl.dir[0] + dz * fl.dir[1], k = Math.round(t / RUN); setLandingSteps(e, fl.n1 + k, fl); }   // along the stairs, a step at a time
+        else { const sh = snapShift(polyOf(o), dx, dz, drag.L); e.x = o.x + sh[0]; e.z = o.z + sh[1]; }
+      }
       else if (e.type === 'yard') { const g = [snapV(o.x + dx, 0.5) - o.x, snapV(o.z + dz, 0.5) - o.z], sh = YARD[e.kind]?.round ? g : snapShift(polyOf(o), dx, dz, drag.L, g); e.x = o.x + sh[0]; e.z = Math.max(0.5, o.z + sh[1]); }
       else if (e.type === 'porch') { const sh = snapShift(boxPts(o), dx, e.tie === 'free' ? dz : 0, drag.L); e.x = o.x + sh[0]; e.z = e.tie === 'free' ? Math.max(2, o.z + sh[1]) : 0; }
       else if (e.type === 'patio' && o.pts) { const gs = snapShift(o.pts, dx, dz, drag.L), ddx = gs[0], ddz = Math.max(-Math.min(...o.pts.map(p => p[1])), gs[1]); e.pts = o.pts.map(p => [p[0] + ddx, p[1] + ddz]); syncBox(e); }
       else if (e.type === 'patio') { const sh = snapShift(boxPts(o), dx, dz, drag.L); e.x = o.x + sh[0]; e.z = Math.max(0, o.z + sh[1]); }
       // stairs: onto the side of a deck the pointer is beside (within 4′) or over; loose anywhere else
+      else if (e.of == null && cornerSnap(e, x, z)) { /* on a deck corner, at 45° */ }
       else if (e.of == null && !snapStairs(e, 4, [x, z])) { e.x = o.x + dx; e.z = o.z + dz; snapStairs(e); }
       if (drag.riders?.length) { const q0 = polyOf(o)[0], q1 = polyOf(e)[0]; drag.riders.forEach(r => { r.o.x = r.x + q1[0] - q0[0]; r.o.z = r.z + q1[1] - q0[1]; }); }
     }
@@ -2072,7 +2138,12 @@
       if (door !== 'front') cand.push({ wall: 'front', d: Math.abs(z - (z0 + e.d)), pos: x - e.x });
       if (door !== 'left' && !houseL) cand.push({ wall: 'left', d: Math.abs(x - (e.x - e.w / 2)), pos: z - (z0 + e.d / 2) });
       if (door !== 'right' && !houseR) cand.push({ wall: 'right', d: Math.abs(x - (e.x + e.w / 2)), pos: z - (z0 + e.d / 2) });
-      const cur = e.fireWall || 'front', best = cand.filter(c => c.wall === cur || c.d < 2.5).sort((a, b) => a.d - b.d)[0];   // it stays on its wall until the pointer is at another
+      // a porch corner: the pointer at the corner puts it across that corner; it stays there until dragged well away
+      const corners = fireCorners(e, PDOOR[e.id] || { wall: door, pos: e.doorPos }), curC = fireCorner(e, e.fireWall);
+      if (curC && corners.includes(e.fireWall) && Math.hypot(x - curC.C[0], z - curC.C[1]) < curC.c + 1.5) return changed(false);
+      const hitC = corners.map(wl => ({ wl, d: Math.hypot(x - fireCorner(e, wl).C[0], z - fireCorner(e, wl).C[1]) })).filter(h => h.d < 2).sort((a, b) => a.d - b.d)[0];
+      if (hitC) { e.fireWall = hitC.wl; e.firePos = 0; return changed(false); }
+      const cur = e.fireWall || 'front', best = cand.filter(c => (c.wall === cur && !curC) || c.d < 2.5).sort((a, b) => a.d - b.d)[0] || (curC ? cand.sort((a, b) => a.d - b.d)[0] : null);   // it stays on its wall until the pointer is at another
       if (best) { const lim = fireLim(e, best.wall); e.fireWall = best.wall; e.firePos = Math.max(-lim, Math.min(lim, snapV(best.pos, 0.5))); }
     }
     if (drag.kind === 'door') {
@@ -2104,6 +2175,14 @@
     if (drag.kind === 'vertex') { const n = e.pts.length; let q = snapCornerNear(x, z, e.pts[(drag.i + n - 1) % n], e.pts[(drag.i + 1) % n], ev.altKey); if (!ev.altKey) q = snapPoint(q, x, z, drag.L || (drag.L = snapLines([e.id]))); e.pts[drag.i] = [q[0], Math.max(0, q[1])]; }
     if (drag.kind === 'box') { const L = drag.L || (drag.L = snapLines([e.id])), bx = nearLine(x, L.xs, e.z, z), bz = nearLine(z, L.zs, drag.x0, x);
       e.w = Math.max(6, bx != null ? bx - drag.x0 : Math.round(x - drag.x0)); e.x = drag.x0 + e.w / 2; e.d = Math.max(4, bz != null ? bz - e.z : Math.round(z - e.z)); }
+    if (drag.kind === 'kend') {
+      // a kitchen's end: along it, longer or shorter (the other end stays); out to the front or back, an L leg
+      const { sd, o, c, sn } = drag, dx = x - o[0], dz = z - o[1], u = sd * (dx * c - dz * sn), v = dx * sn + dz * c, hd = e.d / 2;
+      e.w = Math.max(e.d + 1, snapV(u + hd, 0.5));
+      const leg = Math.abs(v) > hd + 1.5 ? Math.sign(v) * Math.max(1, snapV(Math.abs(v) - hd, 0.5)) : 0, k = sd < 0 ? 'legA' : 'legB';
+      if (leg) e[k] = leg; else delete e[k];
+      e.x = o[0] + sd * (e.w / 2) * c; e.z = o[1] - sd * (e.w / 2) * sn;
+    }
     if (drag.kind === 'size' && e.type === 'yard' && YARD[e.kind]?.round) e.w = e.d = Math.max(1, snapV(2 * Math.max(Math.abs(x - e.x), Math.abs(z - e.z)), 0.5));   // round: its centre stays put
     else if (drag.kind === 'size') {
       const c = Math.cos(rad(e.rot)), s = Math.sin(rad(e.rot)), [cx, cz] = [e.x, e.z];
@@ -2252,6 +2331,7 @@
     if (keep) { H.roof.parts.forEach(p => { p.pts = p.pts.map(turn); }); delete H.roof.map; delete H.roof.mapPts; H.roof.key = HouseRoof.key(H.outline); } else freshRoof(H);
     const A = S.lot?.auto;
     if (A) { const ox = A.ox, oz = A.oz; A.rot = (((A.rot || 0) + 90) % 360 + 360) % 360; A.ox = C[0] + C[1] - oz; A.oz = C[1] + ox - C[0]; lotOf().north = A.rot; }
+    (H.obays || []).forEach(r => { r.pts = r.pts.map(turn); r.u = [-r.u[1], r.u[0]]; r.n = [-r.n[1], r.n[0]]; });
     const ref = [H.outline[0][0], H.outline[0][1]]; applyOutline(H);
     if (A) { A.ox += H.outline[0][0] - ref[0]; A.oz += H.outline[0][1] - ref[1]; }
   }
@@ -2290,11 +2370,44 @@
     const P = [at(m0 - W / 2, 0), at(m0 - W / 4, D), at(m0 + W / 4, D), at(m0 + W / 2, 0)];
     const keep = H.roof && window.HouseRoof && H.roof.key === HouseRoof.key(o);
     o.splice(k + 1, 0, ...P);
+    const rec = { pts: P.map(q => [q[0], q[1]]), u, n, w: W, d: Math.round(D * 10) / 10, shape: 'hex' }; (H.obays = H.obays || []).push(rec); hsel = { what: 'obay', ref: rec };
     if (keep) {                                                   // its own roof, a story lower on a taller house
       H.roof.parts.push({ pts: P.map(q => [q[0], q[1]]), drop: Math.max(1.5, ((Number(H.stories) || 1) - 1) * 9.5), pitch: null, bay: true, abut: [false, false, false, true], gables: [false, false, false, false] });
       H.roof.key = HouseRoof.key(o);
     }
     applyOutline(H); return true;
+  }
+  // A bay on the outline (house.obays): its four corners in the outline, and how it sits on its wall.
+  const bayCentre = (r) => [(r.pts[0][0] + r.pts[3][0]) / 2, (r.pts[0][1] + r.pts[3][1]) / 2];
+  const samePt = (p, q) => Math.abs(p[0] - q[0]) < 0.06 && Math.abs(p[1] - q[1]) < 0.06;
+  function bayAt(H, r) { const o = H.outline, n = o.length; for (let i = 0; i < n; i++) if (samePt(o[i], r.pts[0]) && samePt(o[(i + 3) % n], r.pts[3])) return i; return -1; }
+  function bayPts(c, u, nn, w, d, shape) {
+    const inset = shape === 'box' ? 0 : shape === '45' ? d : d / Math.tan(Math.PI / 3), r2 = (v) => Math.round(v * 100) / 100;
+    const at = (along, out) => [r2(c[0] + u[0] * along + nn[0] * out), r2(c[1] + u[1] * along + nn[1] * out)];
+    return [at(-w / 2, 0), at(-w / 2 + inset, d), at(w / 2 - inset, d), at(w / 2, 0)];
+  }
+  // Change a bay (c: its middle on the wall, w, d, shape); it stays on its own wall. → a note when it couldn't
+  function setBay(H, r, ch) {
+    const o = H.outline, n = o.length, i = bayAt(H, r); if (i < 0) return 'That bay was changed by hand; delete it and add it again';
+    const prev = o[(i + n - 1) % n], next = o[(i + 4) % n], along = (p) => (p[0] - prev[0]) * r.u[0] + (p[1] - prev[1]) * r.u[1], wallEnd = along(next);
+    const w = Math.max(3, Math.min(wallEnd - 1, ch.w ?? r.w)), shape = ch.shape || r.shape || 'hex';
+    let d = Math.max(0.5, ch.d ?? r.d); const k = shape === 'box' ? 0 : shape === '45' ? 1 : 1 / Math.tan(Math.PI / 3); if (k && d * k * 2 > w - 1) d = (w - 1) / (2 * k);
+    const c0 = ch.c || bayCentre(r), t = Math.max(w / 2 + 0.5, Math.min(wallEnd - w / 2 - 0.5, along(c0)));
+    const c = [prev[0] + r.u[0] * t, prev[1] + r.u[1] * t], P = bayPts(c, r.u, r.n, w, Math.round(d * 10) / 10, shape);
+    const keyed = H.roof && window.HouseRoof && H.roof.key === HouseRoof.key(o), part = keyed && H.roof.parts.find(p => p.bay && p.pts.length === 4 && samePt(p.pts[0], r.pts[0]) && samePt(p.pts[3], r.pts[3]));
+    for (let k2 = 0; k2 < 4; k2++) o[(i + k2) % n] = P[k2];
+    if (part) part.pts = P.map(q => [q[0], q[1]]);
+    if (keyed) H.roof.key = HouseRoof.key(o);
+    Object.assign(r, { pts: P.map(q => [q[0], q[1]]), w: Math.round(w * 10) / 10, d: Math.round(d * 10) / 10, shape });
+    return ch.d != null && d < ch.d ? 'That bay can’t stick out that far at that width' : '';
+  }
+  function removeBay(H, r) {
+    const o = H.outline, i = bayAt(H, r); H.obays = (H.obays || []).filter(x => x !== r); if (i < 0) return;
+    const keyed = H.roof && window.HouseRoof && H.roof.key === HouseRoof.key(o);
+    if (keyed) H.roof.parts = H.roof.parts.filter(p => !(p.bay && p.pts.length === 4 && samePt(p.pts[0], r.pts[0]) && samePt(p.pts[3], r.pts[3])));
+    const n = o.length; [3, 2, 1, 0].map(k => (i + k) % n).sort((a, b) => b - a).forEach(j => o.splice(j, 1));
+    if (keyed) H.roof.key = HouseRoof.key(o);
+    const t = { pts: o }; tidyPts(t); H.outline = t.pts; applyOutline(H);
   }
   // The outline → what the 3D builds: width, depth, and the back wall's sections left to right.
   function applyOutline(h) {
@@ -2334,6 +2447,7 @@
     // the main wall onto the wall line, the house centred; everything else slides sideways with it
     const roofKept = h.roof && window.HouseRoof && h.roof.key === HouseRoof.key(o);
     if (Array.isArray(h.cuts) && Math.abs(cx) > 0.001) h.cuts = h.cuts.map(c => r2(c - cx));
+    (h.obays || []).forEach(r => { r.pts = r.pts.map(q => [r2(q[0] - cx), r2(q[1] - wall)]); });
     o.forEach(q => { q[0] = r2(q[0] - cx); q[1] = r2(q[1] - wall); });
     if (roofKept) { h.roof.parts.forEach(pt => { if (pt.pts !== o) pt.pts = pt.pts.map(q => [r2(q[0] - cx), r2(q[1] - wall)]); }); h.roof.key = HouseRoof.key(o); }
     if (Math.abs(cx) > 0.001) { S.els.forEach(e => { if (e.pts) e.pts.forEach(q => { q[0] -= cx; }); if (typeof e.x === 'number') e.x -= cx; }); vb.x -= cx; }
@@ -2366,6 +2480,8 @@
     if (tag.startsWith('lot')) { const A = lotOf().auto; if (!A) return; hsel = null; sel = null;
       drag = { kind: 'lot', what: tag.split(':')[0], x0: x, z0: z, ox: A.ox, oz: A.oz, rot: A.rot || 0, a0: Math.atan2(z - A.oz, x - A.ox) }; return; }
     const [what, si] = tag.split(':'), H = ownHouse(); let i = +si;
+    if (what === 'obay') { const r = (H.obays || [])[i]; if (!r) return; hsel = { what: 'obay', ref: r }; sel = null;
+      drag = { kind: 'house', what: 'obay', i, x0: x, z0: z, snap0: JSON.stringify(H), c0: bayCentre(r) }; return; }
     if (what === 'pt' || what === 'side') {
       if (!H.outline) { H.outline = outlineFromSpec(H); H.outlineKey = houseKey(H); }
       if (what === 'pt' && pickedCorner === i && Date.now() - pickedAt < 450) { pickedCorner = null; delCorner(i); return; }   // a double-click on a corner
@@ -2392,6 +2508,7 @@
   }
   function moveHouse(x, z) {
     const H = S.house, o = JSON.parse(drag.snap0), W = H.wallWidthFt || 44, dx = snapV(x - drag.x0, 0.25), i = drag.i, c01 = (v) => Math.max(0, Math.min(1, v));
+    if (drag.what === 'obay') { const r = (H.obays || [])[i]; if (r) { const t = snapV((x - drag.x0) * r.u[0] + (z - drag.z0) * r.u[1], 0.5); setBay(H, r, { c: [drag.c0[0] + r.u[0] * t, drag.c0[1] + r.u[1] * t] }); } return; }
     if (drag.what === 'pt') { const n = H.outline.length, q = snapCornerNear(x, z, H.outline[(i + n - 1) % n], H.outline[(i + 1) % n]); H.outline[i] = [q[0], q[1]]; }
     else if (drag.what === 'side') {              // a wall moves square to itself; its two corners go with it
       const n = o.outline.length, j = (i + 1) % n, a = o.outline[i], b = o.outline[j], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L;
@@ -2415,7 +2532,7 @@
     }
     if (drag.kind === 'group' && !drag.moved) { if (!drag.keep) multi = []; drag = null; changed(false); return; }     // a plain click on one of them: just that piece
     if (drag.kind === 'house' && ['pt', 'side'].includes(drag.what) && S.house?.outline) { const t = { pts: S.house.outline }; tidyPts(t); S.house.outline = t.pts; applyOutline(S.house); }
-    if (drag.kind === 'house' && S.house?.segments) S.house.segments = S.house.segments.filter(g => (Number(g.widthFt) || 0) > 0.05); if (['move', 'box'].includes(drag.kind)) { snapToBump(drag.e); fitPorch(drag.e); } if (['vertex', 'edge'].includes(drag.kind)) tidyPts(drag.e); if (drag.selectAfter) sel = drag.e.id; if (drag.kind === 'stairEnd') { const r = stairRun(drag.e); if (r) { const q = pointOn(r.o, (r.lo + r.hi) / 2); Object.assign(drag.e, { w: snapV(r.len), x: q[0], z: q[1] }); } } drag = null; commit(); changed(); };
+    if (drag.kind === 'house' && S.house?.segments) S.house.segments = S.house.segments.filter(g => (Number(g.widthFt) || 0) > 0.05); if (['move', 'box'].includes(drag.kind)) { snapToBump(drag.e); fitPorch(drag.e); } if (['vertex', 'edge'].includes(drag.kind)) tidyPts(drag.e); if (drag.selectAfter) sel = drag.e.id; if (drag.kind === 'move' && drag.e?.type === 'landing' && !drag.flight) dropLandingOnStairs(drag.e); if (drag.kind === 'stairEnd') { const r = stairRun(drag.e); if (r) { const q = pointOn(r.o, (r.lo + r.hi) / 2); Object.assign(drag.e, { w: snapV(r.len), x: q[0], z: q[1] }); } } drag = null; commit(); changed(); };
   const liftFinger = (ev) => { fingers.delete(ev.pointerId); if (!fingers.size) pinch = null; };
   svg.addEventListener('pointerup', liftFinger); svg.addEventListener('pointercancel', liftFinger);
   svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
@@ -2488,10 +2605,11 @@
       if (host && (host.type === 'deck' || host.type === 'porch' || host.type === 'patio')) {
         const q = polyOf(host), xs = q.map(v => v[0]), zs = q.map(v => v[1]), cxh = (Math.min(...xs) + Math.max(...xs)) / 2
         const spanW = Math.max(...xs) - Math.min(...xs), spanD = Math.max(...zs) - Math.min(...zs)
-        if (spanW < e.w + 1 && spanD >= e.w + 1) e.rot = 90           // a narrow, deep deck: along its side instead
-        const along = e.rot ? e.d : e.w, across = e.rot ? e.w : e.d
-        e.x = snapV(e.rot ? Math.max(...xs) - along / 2 - 0.5 : cxh, 0.5)
-        e.z = snapV(e.rot ? (Math.min(...zs) + Math.max(...zs)) / 2 : Math.max(...zs) - across / 2 - 0.5, 0.5)
+        const side = spanW < e.w + 1 && spanD >= e.w + 1           // a narrow, deep deck: along its side instead
+        e.rot = side ? 270 : 180                                     // its front (grill doors) facing into the deck
+        const along = side ? e.d : e.w, across = side ? e.w : e.d
+        e.x = snapV(side ? Math.max(...xs) - along / 2 - 0.5 : cxh, 0.5)
+        e.z = snapV(side ? (Math.min(...zs) + Math.max(...zs)) / 2 : Math.max(...zs) - across / 2 - 0.5, 0.5)
         if (!inPoly(e.x, e.z, q)) { const [ccx, ccz] = centroid(q); e.x = snapV(ccx, 0.5); e.z = snapV(ccz, 0.5) }   // an odd shape: its middle
       }
       const a = box(e), others = S.els.filter(o => !(e.type === 'yard' && (o.type === 'patio' || o.type === 'yard' || (onFloor && (o.type === 'deck' || o.type === 'porch'))))).map(box);
@@ -2740,9 +2858,11 @@
     commit(); changed(); send3D(true);
   }
   document.querySelectorAll('[data-hadd]').forEach(b => b.addEventListener('click', () => houseAdd(b.dataset.hadd)));
-  function hselList(h) { return !hsel || !h ? null : hsel.what === 'win' ? h.windows : hsel.what === 'door' ? h.doors : hsel.what === 'seg' ? h.segments : h.crossGables; }
+  function hselList(h) { return !hsel || !h ? null : hsel.what === 'win' ? h.windows : hsel.what === 'door' ? h.doors : hsel.what === 'seg' ? h.segments : hsel.what === 'obay' ? h.obays : h.crossGables; }
   function hselIndex() { const l = hselList(S.house); return l ? l.indexOf(hsel.ref) : -1; }
-  function delHouseSel() { const l = hselList(S.house), i = l ? l.indexOf(hsel.ref) : -1; if (i < 0) return false; l.splice(i, 1); hsel = null; commit(); changed(); send3D(true); return true; }
+  function delHouseSel() { const l = hselList(S.house), i = l ? l.indexOf(hsel.ref) : -1; if (i < 0) return false;
+    if (hsel.what === 'obay') { removeBay(S.house, hsel.ref); hsel = null; commit(); changed(); send3D(true); return true; }
+    l.splice(i, 1); hsel = null; commit(); changed(); send3D(true); return true; }
 
   // The house has its own button: its settings are the House tab of the same panel.
   $('b-house').addEventListener('click', () => {
@@ -2856,6 +2976,7 @@
       const nf = (attr, label, v, step = 0.5) => `<label>${label}<input type="number" ${attr} step="${step}" min="0" value="${+(+v).toFixed(2)}"></label>`;
       const sf = (attr, label, opts, v) => `<label>${label}<select ${attr}>${opts.map(([a, t]) => `<option value="${a}"${String(a) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
       const del = `<button type="button" class="ghost-btn" id="hsel-del">Delete</button>`;
+      if (i >= 0 && hsel.what === 'obay') { const r = hsel.ref; out += grp('Bay window', nf('data-obay="w"', 'Width along the wall (ft)', r.w) + nf('data-obay="d"', 'Sticks out (ft)', r.d) + sf('data-obay="shape"', 'Shape', [['hex', 'Six-sided (60° sides)'], ['45', 'Angled (45° sides)'], ['box', 'Box']], r.shape || 'hex') + del); }
       if (i >= 0 && hsel.what === 'win') { const w = hsel.ref; out += grp('Window', nf(`data-win="${i}:widthFt"`, 'Width (ft)', w.widthFt) + nf(`data-win="${i}:heightFt"`, 'Height (ft)', w.heightFt) + sf(`data-win="${i}:story"`, 'Floor', [[0, 'Walkout'], [1, '1st'], [2, '2nd'], [3, '3rd']], w.story ?? 1) + nf(`data-win="${i}:at"`, 'From the left (ft)', w.center * W0) + del); }
       else if (i >= 0 && hsel.what === 'door') { const d = hsel.ref; out += grp('Door', sf(`data-door="${i}:kind"`, 'Kind', [['slider', 'Sliding glass door'], ['entry', 'Single door']], d.kind) + nf(`data-door="${i}:at"`, 'From the left (ft)', d.center * W0) + del); }
       else if (i >= 0 && hsel.what === 'seg') { const g = hsel.ref; out += grp(g.shape === 'bay' ? 'Bay window' : 'Bump-out', nf(`data-seg="${i}:widthFt"`, 'Width (ft)', g.widthFt) + nf(`data-seg="${i}:outFt"`, 'Sticks out (ft)', g.outFt) + sf(`data-seg="${i}:shape"`, 'Shape', [['box', 'Square'], ['bay', 'Bay (45°)']], g.shape || 'box') + sf(`data-seg="${i}:stories"`, 'Stories', [[1, '1'], [2, '2'], [3, '3']], g.stories || 1) + sf(`data-seg="${i}:roof"`, 'Roof', [['main', 'Main wall'], ['shed', 'Shed'], ['gable', 'Gable'], ['hip', 'Hip']], g.roof || 'main') + del); }
@@ -2863,7 +2984,7 @@
     }
     if (h.cuts?.length) { const nS = h.cuts.length + 1, st = h.secStories || [];
       out += grp('Sections', Array.from({ length: nS }, (_, i) => `<label>${nS === 2 ? (i ? 'Right part' : 'Left part') : i === 0 ? 'Left part' : i === nS - 1 ? 'Right part' : `Part ${i + 1}`} (as on the plan)<select data-sec="${i}">${[[1, '1 story'], [1.5, '1½ stories'], [2, '2 stories'], [3, '3 stories']].map(([v, t]) => `<option value="${v}"${Number(st[i] || h.stories || 1) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')
-        + `<button type="button" class="ghost-btn" id="sec-clear">Remove the cuts</button>`); }
+); }
     out += grp('Shape', sel('stories', 'Stories', [[1, '1 story'], [2, '2 story'], [3, '3 story']], h.stories || 1)
         + sel('split', 'Split level', [['', 'No'], ['left', 'Left half higher'], ['right', 'Right half higher']], h.split || '')
         + sel('walkout', 'Walkout basement', [['', 'No'], ['1', 'Yes']], h.walkout ? '1' : '')
@@ -2883,22 +3004,7 @@
       const W = h.wallWidthFt || 44, segs = h.segments || [], sum = segs.reduce((a, g) => a + (Number(g.widthFt) || 0), 0);
       const ni = (attr, v, step = 0.5) => `<input type="number" ${attr} step="${step}" min="0" value="${+(+v).toFixed(2)}">`;
       const si = (attr, opts, v) => `<select ${attr}>${opts.map(([a, t]) => `<option value="${a}"${String(a) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
-      out += `<details class="hmore"><summary>Every window, bump-out and gable as a list</summary>`;
-      out += `<div class="htable"><b>Bay windows and bump-outs</b><span class="ro">${sum ? `Back wall, left to right · ${fmt(sum)} of ${fmt(W)}` : 'The back wall is flat'}</span>`
-        + `<div class="hgrid sec"><span>Width (ft)</span><span>Bumps out (ft)</span><span>Shape</span><span>Stories</span><span>Roof</span><span></span>`
-        + segs.map((g, i) => ni(`data-seg="${i}:widthFt"`, g.widthFt) + ni(`data-seg="${i}:outFt"`, g.outFt) + si(`data-seg="${i}:shape"`, [['box', 'Square'], ['bay', 'Bay (45°)']], g.shape || 'box') + si(`data-seg="${i}:stories"`, [[1, '1'], [2, '2'], [3, '3']], g.stories || 1)
-          + si(`data-seg="${i}:roof"`, [['main', 'Main wall'], ['shed', 'Shed'], ['gable', 'Gable'], ['hip', 'Hip']], g.roof || 'main') + `<button type="button" class="ghost-btn" data-segdel="${i}">✕</button>`).join('')
-        + `</div><span class="hrow"><button type="button" class="ghost-btn" id="bay-add">Add a bay window</button><button type="button" class="ghost-btn" id="seg-add">Add a bump-out</button></span></div>`;
-      out += `<div class="htable"><b>Windows</b><span class="ro">Centre measured from the left end of the house</span>`
-        + `<div class="hgrid win"><span>Centre (ft)</span><span>Width (ft)</span><span>Height (ft)</span><span>Floor</span><span></span>`
-        + (h.windows || []).map((w, i) => ni(`data-win="${i}:at"`, w.center * W) + ni(`data-win="${i}:widthFt"`, w.widthFt) + ni(`data-win="${i}:heightFt"`, w.heightFt)
-          + si(`data-win="${i}:story"`, [[0, 'Walkout'], [1, '1st'], [2, '2nd'], [3, '3rd']], w.story ?? 1) + `<button type="button" class="ghost-btn" data-windel="${i}">✕</button>`).join('')
-        + `</div><button type="button" class="ghost-btn" id="win-add">Add a window</button></div>`;
-      out += `<div class="htable"><b>Gables on the back wall</b><span class="ro">A gable over part of the wall, with its own roof running back into the main roof</span>`
-        + `<div class="hgrid cg"><span>Centre (ft)</span><span>Width (ft)</span><span></span>`
-        + (h.crossGables || []).map((c, i) => ni(`data-cg="${i}:at"`, c.center * W) + ni(`data-cg="${i}:widthFt"`, c.widthFt) + `<button type="button" class="ghost-btn" data-cgdel="${i}">✕</button>`).join('')
-        + `</div><button type="button" class="ghost-btn" id="cg-add">Add a gable</button></div>`;
-      out += `</details>`;
+      // windows, doors, bump-outs and gables: picked on the plan (their settings show above), added from the toolbar
     }
     return out;
   }
@@ -3010,6 +3116,9 @@
     p.querySelectorAll('[data-windel]').forEach(b => b.addEventListener('click', () => { h0.windows.splice(+b.dataset.windel, 1); commit(); changed(); }));
     $('win-add')?.addEventListener('click', () => { (h0.windows = h0.windows || []).push({ center: 0.5, story: 1, widthFt: 3, heightFt: 5 }); commit(); changed(); });
     $('hsel-del')?.addEventListener('click', () => delHouseSel());
+    p.querySelectorAll('[data-obay]').forEach(inp => inp.addEventListener('change', () => { const r = hsel?.what === 'obay' ? hsel.ref : null; if (!r) return;
+      const k = inp.dataset.obay, v = k === 'shape' ? inp.value : parseFloat(inp.value); if (k !== 'shape' && !(v > 0)) return;
+      const msg = setBay(S.house, r, { [k]: v }); if (msg) setStatus(msg); commit(); changed(); send3D(true); }));
     p.querySelectorAll('[data-door]').forEach(inp => inp.addEventListener('change', () => {
       const [i, k] = inp.dataset.door.split(':'), d = ownHouse().doors?.[+i]; if (!d) return;
       if (k === 'kind') d.kind = inp.value === 'slider' ? 'slider' : 'entry';
@@ -3046,6 +3155,52 @@
       commit(); changed();
     }));
   }
+  // Stairs dragged onto a deck's outside corner sit on the corner, heading out at 45° between its two
+  // sides; dragged off it again they square up to the side they land on.
+  function cornerSnap(e, x, z) {
+    let best = null;
+    S.els.forEach(o => { if (!stairHost(o)) return; const pts = polyOf(o); pts.forEach((q, i) => {
+      if (q[1] < 0.05) return; const d = Math.hypot(q[0] - x, q[1] - z); if (d > 1.0 || (best && d >= best.d)) return;
+      const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+      const r1 = rad(outwardAngle(a, q, pts)), r2 = rad(outwardAngle(q, b, pts)), mid = [Math.sin(r1) + Math.sin(r2), Math.cos(r1) + Math.cos(r2)];
+      if (Math.hypot(...mid) < 0.3) return;                                    // an inside corner: no
+      best = { d, q, rot: snap45(Math.atan2(mid[0], mid[1]) * 180 / Math.PI) }; }); });
+    if (!best) { if (e.cornered) { e.cornered = false; e.manual = false; } return false; }
+    e.x = best.q[0]; e.z = best.q[1]; e.rot = best.rot; e.manual = true; e.cornered = true; return true;
+  }
+  // A landing dropped onto a flight of stairs splits it there: the flight above runs down to it, a
+  // new flight runs on from it (drag that one round the landing's side to turn).
+  function dropLandingOnStairs(land) {
+    if (landingFlight(land)) return;
+    const c = [land.x, land.z], s0 = S.els.find(s => s.type === 'stairs' && s.of == null && !stairRun(s) && (!stairInfo(s).foot || stairInfo(s).foot === land) && inPoly(c[0], c[1], polyOf(s)));
+    if (!s0) return;
+    const i = stairInfo(s0), top = i.top - i.bottom, n = Math.max(1, Math.ceil(top / RISE_MAX)); if (n < 3) { setStatus('Those stairs are too short for a landing'); return; }
+    const rise = top / n, dx = Math.sin(rad(s0.rot)), dz = Math.cos(rad(s0.rot)), t = (c[0] - s0.x) * dx + (c[1] - s0.z) * dz;
+    const n1 = Math.max(1, Math.min(n - 1, Math.round(t / RUN))), near = (n1 - 1) * RUN + 0.1, ld = Math.max(3, Number(land.d) || 4), r2 = (v) => Math.round(v * 100) / 100;
+    Object.assign(land, { h: r2(i.top - n1 * rise), w: Math.max(Number(land.w) || 4, s0.w), d: ld, rot: s0.rot, x: r2(s0.x + dx * (near + ld / 2)), z: r2(s0.z + dz * (near + ld / 2)) });
+    S.els.push({ id: nextId++, type: 'stairs', x: r2(s0.x + dx * (near + ld)), z: r2(s0.z + dz * (near + ld)), rot: s0.rot, w: s0.w, boxed: s0.boxed });
+    setStatus(`Landing ${n1} step${n1 > 1 ? 's' : ''} down: drag it along the stairs, or drag the lower stairs round its side to turn`);
+  }
+  // A landing partway down a stair: the flight above (its foot on the landing) and the one below
+  // (starting from it), and where the landing sits on them. → null when it is not between two flights
+  function landingFlight(land) {
+    if (land?.type !== 'landing') return null;
+    const up = S.els.find(s => s.type === 'stairs' && s.of == null && !stairRun(s) && stairInfo(s).foot === land);
+    const down = S.els.find(s => s.type === 'stairs' && s.of == null && s !== up && edgeHost(s)?.el === land);
+    if (!up || !down) return null;
+    const iu = stairInfo(up), il = stairInfo(down), total = iu.top - il.bottom; if (!(total > 0)) return null;
+    const n = Math.max(2, Math.ceil(total / RISE_MAX)), rise = total / n, n1 = Math.max(1, Math.min(n - 1, Math.round((iu.top - land.h) / rise)));
+    return { up, down, n, n1, rise, top: iu.top, dir: [Math.sin(rad(up.rot)), Math.cos(rad(up.rot))], straight: Math.abs(normRot(down.rot - up.rot)) < 10 };
+  }
+  // The landing n1 steps below the top: its height and place on the upper flight, the lower flight moved to start from it.
+  function setLandingSteps(land, n1, fl) {
+    n1 = Math.max(1, Math.min(fl.n - 1, n1));
+    const up = fl.up, dx = fl.dir[0], dz = fl.dir[1], near = (n1 - 1) * RUN + 0.1, ld = land.d, r2 = (v) => Math.round(v * 100) / 100;
+    land.h = r2(fl.top - n1 * fl.rise); land.x = r2(up.x + dx * (near + ld / 2)); land.z = r2(up.z + dz * (near + ld / 2));
+    const dn = fl.down;
+    if (fl.straight) { dn.x = r2(up.x + dx * (near + ld)); dn.z = r2(up.z + dz * (near + ld)); }
+    else { const a = rad(dn.rot); dn.x = r2(land.x + Math.sin(a) * land.w / 2); dn.z = r2(land.z + Math.cos(a) * land.w / 2); }
+  }
   // ── Stair tools: turn, angle off a corner, landing partway down with a turn ──
   const normRot = (v) => ((v % 360) + 540) % 360 - 180;
   function stairTool(e, act) {
@@ -3061,6 +3216,10 @@
       }); });
       if (!best) return;
       e.x = best.q[0]; e.z = best.q[1]; e.rot = snap45(best.rot); e.manual = true;
+    } else if (act.startsWith('lmove:')) {                          // a landing between two flights: a step up or down
+      const fl = landingFlight(e), want = fl ? fl.n1 + Number(act.slice(6)) : 0; if (!fl) return;
+      if (want < 1 || want > fl.n - 1) { setStatus(want < 1 ? 'Already one step below the top' : 'Already one step above the bottom'); return; }
+      setLandingSteps(e, want, fl);
     } else if (act.startsWith('land:')) {
       const turn = act.slice(5), i = stairInfo(e), top = i.top - i.bottom;
       const n = Math.max(1, Math.ceil(top / RISE_MAX)), rise = top / n, n1 = Math.ceil(n / 2);
@@ -3161,7 +3320,7 @@
           + pick('skirt', 'Skirting', [['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']], e.skirt || 'none'), 'this porch only') : '')
         // Wood burning is masonry built up from the ground; gas sits on the porch floor (the deck, or the slab).
         + grp('Fireplace', pick('fireplace', 'Fireplace', [['', 'None'], ['wood', 'Wood burning'], ['gas', 'Gas']], e.fireplace || '')
-          + (e.fireplace ? pick('fireWall', 'On the', [['front', 'Front wall'], ['left', 'Left wall'], ['right', 'Right wall']], e.fireWall || 'front') + num('firePos', (e.fireWall || 'front') === 'front' ? 'From the middle (ft)' : 'From the middle, toward the yard (ft)', Number(e.firePos) || 0, 0.5, -60) + pick('fireStone', 'Stone', [['gray', 'Gray block'], ['tan', 'Tan block'], ['brick', 'Brick']], e.fireStone || 'gray') : ''),
+          + (e.fireplace ? pick('fireWall', 'On the', [['front', 'Front wall'], ['left', 'Left wall'], ['right', 'Right wall'], ...Object.keys(FIRE_CORNERS).filter(k => k === e.fireWall || fireCorners(e, PDOOR[e.id]).includes(k)).map(k => [k, k[0].toUpperCase() + k.slice(1).replace('-', '-') + ' corner'])], e.fireWall || 'front') + (fireCorner(e, e.fireWall) ? '' : num('firePos', (e.fireWall || 'front') === 'front' ? 'From the middle (ft)' : 'From the middle, toward the yard (ft)', Number(e.firePos) || 0, 0.5, -60)) + pick('fireStone', 'Stone', [['gray', 'Gray block'], ['tan', 'Tan block'], ['brick', 'Brick']], e.fireStone || 'gray') : ''),
           e.fireplace === 'wood' ? 'masonry from the ground up, chimney above the roof' : e.fireplace === 'gas' ? (e.floor === 'deck' ? 'sits on the deck floor' : 'sits on the slab') : '');
     } else if (e.type === 'patio' && e.path) {
       h = `<b>Walkway</b>${num('pw', 'Width', Number(e.pw) || 4, 0.5, 2)}${pick('curve', 'Shape', [['1', 'Curved'], ['', 'Straight runs']], e.curve === false ? '' : '1')}${pick('mat', 'Surface', [['pavers', 'Pavers'], ['concrete', 'Concrete 4″']], e.mat)}${e.mat !== 'concrete' && window.QX_PAVERS ? (() => { const sp = QX_PAVERS.spec(e), c = QX_PAVERS.collection(sp.paver);
@@ -3173,7 +3332,6 @@
       const pts = e.pts, area = Math.abs(pts.reduce((a, q, i) => { const r = pts[(i + 1) % pts.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0) / 2);
       const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]);
       h = `<b class="ptitle">Deck</b>` + grp('Size', `${num('h', 'Height (ft)', e.h, 0.25)}${num('dw', 'Width', Math.max(...xs) - Math.min(...xs), 0.5, 3)}${num('dd', 'Depth', Math.max(...zs) - Math.min(...zs), 0.5, 3)}<label>Size<span class="ro">${Math.round(area)} SF · ${pts.length} corners</span></label>`, 'drag a side or corner on the plan to reshape')
-        + grp('Shape', `<button type="button" class="ghost-btn" data-shape="bump">+ Add bump-out</button>`, 'Add point (A) in the toolbar · double-click a point to remove it')
         + grp('Decking', pick('border', 'Picture-frame border', [['none', 'None'], ['1', '1 board'], ['2', '2 boards']], e.border || 'none')
           + pick('trans', 'Transition boards', [['auto', `Auto (runs over ${BOARD_MAX}′)`], ['none', 'None'], ['center', 'One, centered'], ['two', 'Two']], e.trans || 'auto')
           + `<label>On this deck<span class="ro">${transitionsOf(e).length || 'None'}</span></label>`, '12′, 16′ and 20′ boards; a border doubles the rim joist')
@@ -3194,7 +3352,8 @@
         + (stoneKinds.includes(e.kind) ? pick('stone', 'Stone', [['gray', 'Gray block'], ['tan', 'Tan block'], ['brick', 'Brick']], e.stone || 'gray') : '')
         + `<span class="ro" style="flex-basis:100%">For the picture only, not on the quote</span>`;
     } else if (e.type === 'landing') {
-      h = `<b class="ptitle">Landing</b>${pick('skirt', 'Skirting', [['', 'Same as all decks'], ...[['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']]], e.skirt || '')}${num('h', 'Height (ft)', e.h, 0.25)}${num('w', 'Width', e.w, 0.5, 3)}${num('d', 'Depth', e.d, 0.5, 3)}${num('rot', 'Angle°', e.rot, 1, -180)}`;
+      const fl = landingFlight(e), flRow = fl ? `<label>On the stairs<span class="ro">${fl.n1} step${fl.n1 > 1 ? 's' : ''} above · ${fl.n - fl.n1} below · drag it along the stairs</span></label>` : '';
+      h = `<b class="ptitle">Landing</b>${flRow}${pick('skirt', 'Skirting', [['', 'Same as all decks'], ...[['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']]], e.skirt || '')}${num('h', 'Height (ft)', e.h, 0.25)}${num('w', 'Width', e.w, 0.5, 3)}${num('d', 'Depth', e.d, 0.5, 3)}${num('rot', 'Angle°', e.rot, 1, -180)}`;
     } else if (e.of != null) {
       const i = stairInfo(e), o = byId(e.of);
       h = `<b>${o?.type === 'patio' ? 'Patio block steps' : 'Porch steps'}</b>${o?.type === 'porch' ? pick('boxed', 'Sides', [['', 'Open stringers'], ['1', 'Boxed']], e.boxed ? '1' : '') : ''}<label>Steps<span class="ro">${i.n - 1} treads · from ${fmt(i.top)}</span></label><span class="ro" style="align-self:center">Sits at the ${o?.type === 'patio' ? 'patio front' : 'porch door'} · Delete removes it</span>`;
@@ -3204,12 +3363,11 @@
     } else {
       const i = stairInfo(e);
       h = `<b>${e.on != null ? 'Patio steps' : 'Stairs'}</b>${num('rot', 'Angle°', e.rot, 45, -180)}${num('w', 'Width', e.w, 0.5, 3)}${e.on != null ? '' : pick('boxed', 'Sides', [['', 'Open stringers'], ['1', 'Boxed']], e.boxed ? '1' : '')}<label>From → to<span class="ro">${fmt(i.top)} → ${i.foot ? 'landing ' + fmt(i.bottom) : 'grade'}</span></label><label>Steps<span class="ro">${i.n} risers · ${(i.rise * 12).toFixed(1)}″ rise · ${i.n - 1} treads</span></label>${e.manual ? '<button type="button" id="b-square">Square to edge</button>' : ''}`
-        + `<span class="hrow"><span class="ro">Turn</span><button type="button" class="ghost-btn" data-st="rot:90" title="Turn 90° counter-clockwise">↺ 90°</button><button type="button" class="ghost-btn" data-st="rot:45">↺ 45°</button><button type="button" class="ghost-btn" data-st="rot:-45">↻ 45°</button><button type="button" class="ghost-btn" data-st="rot:-90" title="Turn 90° clockwise">↻ 90°</button><button type="button" class="ghost-btn" data-st="corner">Off nearest corner</button></span>`
-        + (e.on != null ? '' : `<span class="hrow"><span class="ro">Landing partway down, then</span><button type="button" class="ghost-btn" data-st="land:straight">Straight</button><button type="button" class="ghost-btn" data-st="land:left">Turn left</button><button type="button" class="ghost-btn" data-st="land:right">Turn right</button></span>`);
+;
     }
     p.innerHTML = h; p.hidden = false; bindHouse(p);
     p.querySelectorAll('[data-ptab]').forEach(b => b.addEventListener('click', () => { propTab = b.dataset.ptab; renderProps(); }));
-    p.querySelectorAll('select:not([data-hk]):not([data-seg]):not([data-win]):not([data-cg]):not([data-sec])').forEach(sl => sl.addEventListener('change', () => {
+    p.querySelectorAll('select:not([data-hk]):not([data-seg]):not([data-win]):not([data-cg]):not([data-sec]):not([data-obay])').forEach(sl => sl.addEventListener('change', () => {
       const k = sl.dataset.k, v = sl.value;
       if (k.startsWith('b:')) {
         const bk = k.slice(2); S.build[bk] = v;
@@ -3233,7 +3391,7 @@
       }
       commit(); changed();
     }));
-    p.querySelectorAll('input:not([data-hk]):not([type=file]):not(#h-known):not(#h-inset):not(#lot-addr):not(#h-photo-on):not(#h-photo-rot):not([data-seg]):not([data-win]):not([data-cg])').forEach(inp => inp.addEventListener('change', () => {
+    p.querySelectorAll('input:not([data-hk]):not([type=file]):not(#h-known):not(#h-inset):not(#lot-addr):not(#h-photo-on):not(#h-photo-rot):not([data-seg]):not([data-win]):not([data-cg]):not([data-obay])').forEach(inp => inp.addEventListener('change', () => {
       const v = parseFloat(inp.value); if (!Number.isFinite(v)) return;
       if (inp.dataset.k === 'dw' || inp.dataset.k === 'dd') {     // stretch the deck: house side and left side stay put
         const i = inp.dataset.k === 'dw' ? 0 : 1, vs = e.pts.map(q => q[i]), lo = Math.min(...vs), span = Math.max(...vs) - lo;
@@ -3304,6 +3462,14 @@
       if (houseWalls?.length >= 3) along(houseWalls);
       return cuts;
     };
+    // No railing where an outdoor kitchen stands against the edge: the rail stops at its end, a post right beside it
+    const kitchenCuts = (a, b, self) => {
+      const cuts = [], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, deck = polyOf(self);
+      S.els.forEach(o => { if (o.type !== 'yard' || o.kind !== 'kitchen' || !inPoly(o.x, o.z, deck)) return;
+        kitchenPolys(o).forEach(P => { const ts = P.map(q => (q[0] - a[0]) * ux + (q[1] - a[1]) * uz), ds = P.map(q => Math.abs((q[0] - a[0]) * uz - (q[1] - a[1]) * ux));
+          if (Math.min(...ds) < 1.25 && Math.max(...ts) > 0 && Math.min(...ts) < L) cuts.push([Math.min(...ts), Math.max(...ts)]); }); });
+      return cuts;
+    };
     S.els.filter(e => e.type === 'deck' || e.type === 'landing').forEach(e => {
       const pts = polyOf(e), h = e.h, [cx, cz] = centroid(pts), eds = [], posts = [];
       let houseSpan = null;
@@ -3311,7 +3477,7 @@
         const L = Math.hypot(b[0] - a[0], b[1] - a[1]), house = Math.abs(a[1]) < .05 && Math.abs(b[1]) < .05;
         if (house) houseSpan = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
         const rails = [];
-        if (!house && h >= 2) subtract(0, L, [...stairCuts(a, b), ...sharedCuts(a, b, e), ...porchCuts(a, b, e)]).forEach(([p, q]) => {
+        if (!house && h >= 2) subtract(0, L, [...stairCuts(a, b), ...sharedCuts(a, b, e), ...porchCuts(a, b, e), ...kitchenCuts(a, b, e)]).forEach(([p, q]) => {
           const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, inx = cx - (a[0] + b[0]) / 2, inz = cz - (a[1] + b[1]) / 2, il = Math.hypot(inx, inz) || 1, ox = inx / il * .2, oz = inz / il * .2;
           rails.push([a[0] + ux * p + ox, a[1] + uz * p + oz, a[0] + ux * q + ox, a[1] + uz * q + oz]);
         });
@@ -3339,7 +3505,7 @@
     plats.forEach((q, i) => { q.kind = S.els.filter(e => e.type === 'deck' || e.type === 'landing')[i].type; });
     const meta = DESIGN ? { client: DESIGN.client || '', address: DESIGN.address || '', phone: DESIGN.phone || '', email: DESIGN.email || '', contract: DESIGN.contractNum || '' } : null;
     const floorAt = (e) => { const pf = platformAt(e.x, e.z, e.id), po = S.els.find(o => o.type === 'porch' && inPoly(e.x, e.z, polyOf(o))); return Math.max(pf ? elH(pf) : 0, po ? elH(po) : 0); };
-    const yard = S.els.filter(e => e.type === 'yard').map(e => ({ kind: e.kind, x: e.x, z: e.z, w: e.w, d: e.d, rot: e.rot || 0, h: Number(e.h) || 0, style: e.style || '', stone: e.stone || 'gray', y: ON_FLOOR.includes(e.kind) ? floorAt(e) : 0 }));
+    const yard = S.els.filter(e => e.type === 'yard').map(e => ({ kind: e.kind, x: e.x, z: e.z, w: e.w, d: e.d, rot: e.rot || 0, h: Number(e.h) || 0, style: e.style || '', stone: e.stone || 'gray', legA: Number(e.legA) || 0, legB: Number(e.legB) || 0, y: ON_FLOOR.includes(e.kind) ? floorAt(e) : 0 }));
     return { type: 'qx-design-3d', sections, free: { plats, stairs, wraps, yard }, H, build: S.build, meta, house: S.house || null };
   }
   // ═══ What the builders price from ════════════════════════════════════════

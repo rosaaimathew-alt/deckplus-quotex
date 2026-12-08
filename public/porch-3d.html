@@ -643,6 +643,31 @@
     out.cols.push(a + (p + C / 2) / 12);
     return out;
   }
+  // An Eze-Breeze wall with a fireplace in it: windows up to each side of the fireplace, a column
+  // right beside it on both sides, no windows behind it.
+  function ezeWallAround(a, b, doorCenters, block) {
+    if (!block || block[1] <= a + 0.05 || block[0] >= b - 0.05) return ezeWall(a, b, doorCenters);
+    const out = { cols: [], open: [] }, C = EZE.col / 12;
+    [[a, Math.max(a, block[0])], [Math.min(b, block[1]), b]].forEach(([p, q]) => {
+      if (q - p > C + 1) { const r = ezeWall(p, q, doorCenters.filter(c => c > p && c < q)); out.cols.push(...r.cols); out.open.push(...r.open); }
+      else if (q - p > 0.05) out.cols.push(p === a ? a + C / 2 : q - C / 2);     // a sliver: just the column
+    });
+    out.cols.sort((u, v) => u - v);
+    return out;
+  }
+  // Where a porch fireplace sits on each wall, in that wall's own feet (front: from the middle; sides: from the back).
+  function fireBlocks(s) {
+    if (s.kind !== 'porch' || !s.fireplace) return {};
+    const hw = s.w / 2;
+    const CK = { 'front-left': [-1, 1], 'front-right': [1, 1], 'back-left': [-1, -1], 'back-right': [1, -1] }[s.fireWall];
+    if (CK) { const W = Math.max(3.5, Math.min(5, Math.min(s.w, s.d) / 2)), leg = W / Math.SQRT2, out = {};
+      out[CK[1] > 0 ? 'front' : 'back'] = CK[0] < 0 ? [-hw, -hw + leg] : [hw - leg, hw];
+      out[CK[0] < 0 ? 'left' : 'right'] = CK[1] > 0 ? [s.d - leg, s.d] : [0, leg];
+      return out; }
+    const wall = ['left', 'right', 'front'].includes(s.fireWall) ? s.fireWall : 'front', W = Math.max(3.5, Math.min(5.5, (wall === 'front' ? s.w : s.d) - 2));
+    const len = wall === 'front' ? s.w : s.d, lim = Math.max(0, len / 2 - W / 2 - 0.5), off = Math.max(-lim, Math.min(lim, Number(s.firePos) || 0)), c = wall === 'front' ? off : s.d / 2 + off;
+    return { [wall]: [c - W / 2, c + W / 2] };
+  }
   // Window and door holes on one sunroom wall from a to b (ft).
   function sunWall(a, b, bufA, bufB, doorCenter) {
     const lo = a + bufA / 12, hi = b - bufB / 12, holes = [], gap = SUN.gap / 12;
@@ -675,8 +700,9 @@
       return { g, dp, walls, windows: all.filter(h => !h.door).length, doors, kneeSF: Math.round(kneeLF * SUN.knee / 12), kneeLF: Math.round(kneeLF * 10) / 10 };
     }
     if (s.type === 'open') return { g, dp, windows: 0, doors: 0, transoms: 0 };
-    const walls = { front: ezeWall(-hw, hw, dp.front), left: ezeWall(sideStart(s, 'left'), D, dp.left), right: ezeWall(sideStart(s, 'right'), D, dp.right) };
-    if (g.free) walls.back = ezeWall(-hw, hw, []);
+    const fb = fireBlocks(s);
+    const walls = { front: ezeWallAround(-hw, hw, dp.front, fb.front), left: ezeWallAround(sideStart(s, 'left'), D, dp.left, fb.left), right: ezeWallAround(sideStart(s, 'right'), D, dp.right, fb.right) };
+    if (g.free) walls.back = ezeWallAround(-hw, hw, [], fb.back);
     houseSides(s).forEach(k => { walls[k] = { cols: [], open: [] }; });
     let windows = 0, transoms = 0, doors = 0;
     [['front', () => g.frontTop], ['left', g.sideTop], ['right', g.sideTop], ...(g.free ? [['back', () => g.frontTop]] : [])].forEach(([k, top]) => walls[k].open.forEach(o => {
@@ -2315,7 +2341,7 @@
       } else if (s.type !== 'sunroom') {
         pl.walls.front.cols.forEach(x => lamCol(x, zF, frontTop));   // house sides have no columns (empty layout)
         if (free) pl.walls.back.cols.forEach(x => lamCol(x, col / 2, frontTop));
-        [['left', xL], ['right', xR]].forEach(([k, x]) => pl.walls[k].cols.slice(0, -1).forEach(z => lamCol(x, Math.max(z, col / 2), sideTop(z))));
+        [['left', xL], ['right', xR]].forEach(([k, x]) => pl.walls[k].cols.filter(z => z < zF - 0.1).forEach(z => lamCol(x, Math.max(z, col / 2), sideTop(z))));   // not the front corner: the front wall has it
       }
 
       // ── Coach lights: a lantern on every other column, on the front and on each side that
@@ -2350,13 +2376,16 @@
         const openSides = [['left', xL], ['right', xR]].filter(([k]) => !isHouseSide(s, k)).map(([, x]) => x);
         if ((s.sideGable || 'open') === 'closed' || s.type === 'sunroom') openSides.forEach(x => tri([[0, 0], [run, 0], [0, rise]], col, t, m => { m.rotation.y = -Math.PI / 2; m.position.set(x + col / 2, beamTop, 0); }));
         else if (s.type !== 'open') {
-          // Glass or screen in the triangle above each side header, with a sloped rafter trim and a centre mullion.
+          // Glass or screen in the triangle above each side header, with a sloped rafter trim, a centre mullion and a post against the house.
           const infill = s.type === 'screen' ? M.screen() : M.gableGlass(), k = 1 / Math.cos(Math.atan(rise / run));
           openSides.forEach(x => {
             tri([[0, 0], [run, 0], [0, rise]], 0.02, infill, m => { m.rotation.y = -Math.PI / 2; m.position.set(x + 0.01, beamTop, 0); m.userData.noAO = true; m.castShadow = false; });
             beamYZ(x, beamTop + rise - 0.14, 0, beamTop - 0.14, run, col, 0.28, t);
             const zm = run / 2, h = rise * (1 - zm / run);
             if (h > 0.6) B(col, h, 0.22, t, x, beamTop + h / 2, zm);
+            // the post against the house: the wall's end column carried on up beside the glass to the roof
+            const hh = rise * (1 - (col / 2) / run) - 0.1;
+            if (hh > 0.3) B(col, hh, col, t, x, beamTop + hh / 2, col / 2);
           });
         }
       }
@@ -3307,6 +3336,11 @@
         B(0.07, 0.8, 0.07, ySteel(), sx, ct + 0.4, -Math.min(0.6, d / 2 - 0.3)); B(0.07, 0.07, 0.5, ySteel(), sx, ct + 0.8, -Math.min(0.6, d / 2 - 0.3) + 0.22);
       }
       if (p.style === 'bar') { B(w, 3.6, 0.6, st, 0, 1.8, -d / 2 - 0.3); B(w + 0.3, 0.17, 1.5, yGranite(), 0, 3.685, -d / 2 - 0.55); }
+      // an L (or U): a leg at either end, out to the front (+) or the back (−); counter only, its top joined to the main one
+      [[-1, Number(p.legA) || 0], [1, Number(p.legB) || 0]].forEach(([sd, L]) => { if (Math.abs(L) < 1) return;
+        const ux = sd * (w / 2 - d / 2), vz = Math.sign(L) * (d / 2 + Math.abs(L) / 2), lz = Math.abs(L);
+        B(d, ch, lz, st, ux, ch / 2, vz); B(d + 0.35, 0.17, lz + 0.15, yGranite(), ux, ch + 0.085, vz + Math.sign(L) * 0.075);
+        [-1, 1].forEach(q => B(0.06, 1.7, lz * 0.42, ySteel(), ux - sd * (d / 2 + 0.03), 1.3, vz + q * lz / 4)); });   // doors on its inside face
     },
     wall(p) {
       const h = Math.max(0.5, p.h || 2), st = yStone(p.stone);
@@ -3392,16 +3426,24 @@
   // the porch floor (the deck, or the slab) and stops under the header.
   function porchFireplace(s) {
     const g = porchGeom(s), r = rect(s), st = yStone(s.fireStone || 'gray'), wood = s.fireplace === 'wood';
-    const wall = ['left', 'right', 'front'].includes(s.fireWall) ? s.fireWall : 'front', W = Math.max(3.5, Math.min(5.5, (wall === 'front' ? s.w : s.d) - 2)), D = 2.6;
+    // across a corner ('front-left' …): 45° to both walls, inside the porch, its back corners on the walls
+    const CK = { 'front-left': [-1, 1], 'front-right': [1, 1], 'back-left': [-1, -1], 'back-right': [1, -1] }[s.fireWall];
+    const wall = CK ? 'corner' : ['left', 'right', 'front'].includes(s.fireWall) ? s.fireWall : 'front', D = 2.6;
+    const W = CK ? Math.max(3.5, Math.min(5, Math.min(s.w, s.d) / 2)) : Math.max(3.5, Math.min(5.5, (wall === 'front' ? s.w : s.d) - 2));
     // firePos: feet along the wall from its middle (front: to the right; a side wall: away from the house)
     const len = wall === 'front' ? s.w : s.d, lim = Math.max(0, len / 2 - W / 2 - 0.5), off = Math.max(-lim, Math.min(lim, Number(s.firePos) || 0));
-    const at = wall === 'front' ? [s.x + off, r.z1 + 0.55, Math.PI] : wall === 'left' ? [r.x0 - 0.55, (r.z0 + r.z1) / 2 + off, Math.PI / 2] : [r.x1 + 0.55, (r.z0 + r.z1) / 2 + off, -Math.PI / 2];
+    let at;
+    if (CK) { const C = [CK[0] < 0 ? r.x0 : r.x1, CK[1] < 0 ? r.z0 : r.z1], c = W / 2 + D / 2, n = [-CK[0] / Math.SQRT2, -CK[1] / Math.SQRT2]; at = [C[0] + n[0] * c, C[1] + n[1] * c, Math.atan2(n[0], n[1])]; }
+    else { const o = wood ? 0.55 : -D / 2;                       // gas: inside the porch, its back flush with the wall; wood: mostly outside
+      at = wall === 'front' ? [s.x + off, r.z1 + o, Math.PI] : wall === 'left' ? [r.x0 - o, (r.z0 + r.z1) / 2 + off, Math.PI / 2] : [r.x1 + o, (r.z0 + r.z1) / 2 + off, -Math.PI / 2]; }
     withG(group(at[0], 0, at[1], at[2]), () => {                 // x across the wall, +z into the porch
       const fy = g.fy, base = wood ? 0 : fy, hearth = fy + 1.25, header = g.beamTop - g.beamH;
       const roofTop = g.shed ? g.roofAt(0) + 0.6 : g.beamTop + (s.w / 2) * g.gp + 0.6, top = wood ? roofTop + 3 : header, bodyTop = wood ? Math.min(top, Math.max(hearth + 5.2, header)) : top;
       B(W, bodyTop - base, D, st, 0, (base + bodyTop) / 2, 0);
+      // in a corner, the masonry behind it out to the corner (a square turned square to the walls)
+      if (CK) { const sq = W / Math.SQRT2, c = W / 2 + D / 2; withG(group(0, 0, -c + W / 2, Math.PI / 4), () => B(sq, bodyTop - base, sq, st, 0, (base + bodyTop) / 2, 0)); }
       // A gas unit on a raised floor: the part outside the wall sits on its own framing, on posts to footings.
-      const mid = wall === 'front' ? s.x + off : (r.z0 + r.z1) / 2 + off, onDeck = covered(s, wall).some(([a, b]) => a <= mid - W / 2 + 0.3 && b >= mid + W / 2 - 0.3);   // a deck at floor height already under it
+      const mid = wall === 'front' ? s.x + off : (r.z0 + r.z1) / 2 + off, onDeck = CK || !wood || covered(s, wall).some(([a, b]) => a <= mid - W / 2 + 0.3 && b >= mid + W / 2 - 0.3);   // a deck at floor height already under it
       if (!wood && fy > 0.9 && !onDeck) {
         const zo = -D / 2, zi = 0.55, bh = Math.min(0.8, fy - 0.3);
         B(W, bh, zi - zo, M.pt(), 0, fy - bh / 2, (zo + zi) / 2);
