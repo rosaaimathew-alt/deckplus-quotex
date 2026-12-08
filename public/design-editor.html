@@ -3692,12 +3692,18 @@
       const tick = () => { if (LOADED && OPTS && frame?.contentWindow) setTimeout(go, 1500); else if (Date.now() - t0 < 45000) setTimeout(tick, 300); else reply([], 'The drawing did not load in time.'); };
       tick();
     }
+    // One print per paper size (a printer takes one paper size per print): the plot plan on
+    // 8.5×14 first, then, when that print dialog closes, the plan sheets on 11×17 (or 18×24).
     function printAll(a) {
-      const pages = sheetPages(a, sheetKinds(['plot', 'deck', 'framing', 'roof', 'elev']));
-      const sz = (d) => `size:${d.w}in ${d.h}in;margin:0`;
-      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Deck Plus plans</title><style>@page{margin:0}@page plot{${sz(a.plot)}}@page sheet{${sz(a.sheet)}}html,body{margin:0}`
-        + `svg.plot{page:plot;width:${a.plot.w}in;height:${a.plot.h}in}svg.sheet{page:sheet;width:${a.sheet.w}in;height:${a.sheet.h}in}body>svg{display:block;break-after:page;page-break-after:always}body>svg:last-child{break-after:auto;page-break-after:auto}</style></head>`
-        + `<body>${pages.map(([c, sv], k) => sv.replace(/^<svg /, `<svg class="${c}" `).replace(/ id="([^"]+)"/g, ` id="$1-p${k}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-p${k})`)).join('')}<script>onload=()=>{print()}<\/script></body></html>`;
+      const pages = sheetPages(a, sheetKinds(['plot', 'deck', 'framing', 'roof', 'elev'])).map(([c, sv], k) => [c, sv.replace(/^<svg /, `<svg class="${c}" `).replace(/ id="([^"]+)"/g, ` id="$1-p${k}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-p${k})`)]);
+      const up = pages.filter(([c]) => c === 'plot').map(([, sv]) => sv), big = pages.filter(([c]) => c !== 'plot').map(([, sv]) => sv);
+      const two = up.length && big.length, first = up.length ? a.plot : a.sheet, lbl = (d) => d.w > d.h ? `${d.h}×${d.w}` : `${d.w}×${d.h}`;
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Deck Plus plans</title><style id="pg">@page{size:${first.w}in ${first.h}in;margin:0}</style><style>html,body{margin:0}`
+        + `svg.plot{width:${a.plot.w}in;height:${a.plot.h}in}svg.sheet{width:${a.sheet.w}in;height:${a.sheet.h}in}svg.plot,svg.sheet{display:block}svg + svg{break-before:page;page-break-before:always}`
+        + `body[data-step="a"] #b,body[data-step="b"] #a{display:none}.note{display:none}@media screen{.note{display:block;font:600 14px system-ui,sans-serif;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 12px;margin:12px}}</style></head>`
+        + `<body data-step="a"><div id="a">${two ? `<p class="note">Print 1 of 2: ${lbl(a.plot)} paper. The ${lbl(a.sheet)} sheets come up next.</p>` : ''}${(up.length ? up : big).join('')}</div>`
+        + `<div id="b">${two ? `<p class="note">Print 2 of 2: ${lbl(a.sheet)} paper.</p>${big.join('')}` : ''}</div>`
+        + `<script>const two=${two ? 'true' : 'false'};onload=()=>{if(two)addEventListener('afterprint',()=>{document.body.dataset.step='b';document.getElementById('pg').textContent='@page{size:${a.sheet.w}in ${a.sheet.h}in;margin:0}';setTimeout(()=>print(),300)},{once:true});print()}<\/script></body></html>`;
       if (!window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank')) alert(`Allow pop-ups to print. Print at 100% (Actual size).`);
     }
     // The plot plan on the upright sheet: the lot and the work, at the largest engineer's scale that holds it.

@@ -41,39 +41,47 @@ function designSheets(proposal, kinds) {
   })
 }
 
-// The packet as one printable page: letter pages for the forms and photos,
-// the design sheets at their own size (11×17, or 18×24 for a big job).
+// The packet in two prints, one per paper size, because a printer takes one
+// paper size per print: first the letter pages (forms and photos), then, as
+// soon as that print dialog closes, the design sheets (11×17, or 18×24 for a
+// big job).
 function packetHtml({ crew, record, proposal, sheets, photos }) {
   const sketch = sheets.find(s => s.kind === 'deck')
   const forms = renderToStaticMarkup(<SignedContractDoc record={record} crew={{ specs: crew.specs, scope: crew.scope, drawing: !sketch }} />)
-  const sizes = [...new Set(sheets.map(s => `${s.w}x${s.h}`))]
-  const pageName = (s) => `sh${String(s.w).replace('.', '_')}x${String(s.h).replace('.', '_')}`
-  const sheet = (s) => `<div class="pk-sheet" style="page:${pageName(s)}">${s.svg.replace(/^<svg /, `<svg style="display:block;width:${s.w}in;height:${s.h}in" `)}</div>`
+  const sheet = (s) => `<div class="pk-sheet">${s.svg.replace(/^<svg /, `<svg style="display:block;width:${s.w}in;height:${s.h}in" `)}</div>`
   const who = [record?.contractData?.dp?.values?.clientName || proposal.client, proposal.address].filter(Boolean).join(' · ')
   const photoPages = []
   for (let i = 0; i < photos.length; i += 2) {
     photoPages.push(`<section class="pk-photos"><h2>Photos of the house${photos.length > 2 ? ` (${i / 2 + 1} of ${Math.ceil(photos.length / 2)})` : ''}</h2><p>${esc(who)}</p>`
       + photos.slice(i, i + 2).map(u => `<img src="${esc(u)}" alt="">`).join('') + '</section>')
   }
+  const big = []
+  for (let k = 0; k < (sketch ? crew.sketches : 0); k++) big.push(sheet(sketch))
+  crew.plans.forEach(kd => sheets.filter(s => s.kind === kd).forEach(s => big.push(sheet(s))))
+  const size = big.length ? sheets[0] : null, sizeLabel = size ? `${size.h}×${size.w}` : ''
   const styles = [...document.querySelectorAll('style, link[rel="stylesheet"]')].map(n => n.outerHTML).join('')
-  const parts = [`<div class="pk-forms qx-ink">${forms}</div>`]
-  for (let k = 0; k < (sketch ? crew.sketches : 0); k++) parts.push(sheet(sketch))
-  parts.push(...photoPages)
-  crew.plans.forEach(kd => sheets.filter(s => s.kind === kd).forEach(s => parts.push(sheet(s))))
   return `<!doctype html><html><head><meta charset="utf-8"><base href="${location.origin}/"><title>${esc(crew.label)} packet · ${esc(who)}</title>${styles}
+<style id="pk-page">@page { size: letter; margin: 0.2in }</style>
 <style>
-@page { size: letter; margin: 0.2in }
-${sizes.map(z => { const [w, h] = z.split('x'); return `@page ${pageName({ w, h })} { size: ${w}in ${h}in; margin: 0 }` }).join('\n')}
 html, body { background: #fff; margin: 0 }
+body[data-step="a"] #pk-b, body[data-step="b"] #pk-a { display: none }
 /* each detail form on one page (a form's last line never spills onto a page of its own) */
 .pk-forms .dp-form { zoom: 0.9 }
-.pk-sheet { break-before: page; page-break-before: always }
+.pk-sheet + .pk-sheet { break-before: page; page-break-before: always }
 .pk-photos { break-before: page; page-break-before: always; font-family: Helvetica, Arial, sans-serif; color: #111 }
 .pk-photos h2 { font-size: 16px; margin: 0 0 2px } .pk-photos p { margin: 0 0 8px; color: #444; font-size: 12px }
 .pk-photos img { display: block; width: 100%; height: 4.6in; object-fit: contain; margin: 0 0 10px }
-@media screen { body { padding: 16px } .pk-sheet svg { max-width: 100%; height: auto !important; border: 1px solid #ddd } }
-</style></head><body>${parts.join('')}
-<script>window.onload = () => setTimeout(() => print(), 400)${'<'}/script></body></html>`
+.pk-note { display: none }
+@media screen { body { padding: 16px } .pk-sheet svg { max-width: 100%; height: auto !important; border: 1px solid #ddd }
+  .pk-note { display: block; font: 600 14px system-ui, sans-serif; color: #92400e; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 8px 12px; margin: 0 0 12px } }
+</style></head><body data-step="a">
+<div id="pk-a">${big.length ? `<p class="pk-note">Print 1 of 2: letter paper. The ${sizeLabel} sheets come up next.</p>` : ''}<div class="pk-forms qx-ink">${forms}</div>${photoPages.join('')}</div>
+<div id="pk-b"><p class="pk-note">Print 2 of 2: ${sizeLabel} paper.</p>${big.join('')}</div>
+<script>
+const two = ${big.length ? 'true' : 'false'}
+const stepB = () => { document.body.dataset.step = 'b'; document.getElementById('pk-page').textContent = '@page { size: ${size ? `${size.w}in ${size.h}in` : 'letter'}; margin: 0 }'; setTimeout(() => print(), 300) }
+window.onload = () => setTimeout(() => { if (two) addEventListener('afterprint', stepB, { once: true }); print() }, 400)
+${'<'}/script></body></html>`
 }
 
 export default function CrewPackets({ record, proposal }) {
