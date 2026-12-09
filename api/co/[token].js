@@ -110,7 +110,15 @@ export default async function handler(req, res) {
       const viewer = bearer ? await verifyToken(bearer) : null
       await logEventSafe(requestContext(req), { ...logBase, event: viewer ? 'staff_viewed' : 'opened', docHash,
         detail: viewer || closed ? { ...(viewer ? { staff: viewer.email } : {}), ...(closed ? { closed: true } : {}) } : null })
-      if (closed) return res.json(closedBody)
+      // Closed for the customer, but the office (signed in, allowed to see this
+      // job) gets the signed change order, read-only, with every signature.
+      if (closed) {
+        const staffViewer = viewer ? await verifyStaff(bearer) : null
+        const canView = staffViewer && await canSeeRecord(bearer, staffViewer, { createdBy: record.createdBy, proposalId: record.coData?.proposalId })
+        if (!canView) return res.json(closedBody)
+        return res.json({ role: link.role, coData: record.coData, status: record.status, signatures: record.signatures || {},
+          alreadySigned: true, staffView: true, docHash })
+      }
       const { verified } = await otpStatus(kv, token)
       return res.json({
         role: link.role,
