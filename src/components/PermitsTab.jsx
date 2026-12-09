@@ -7,7 +7,7 @@ import {
 import { runPermitPulse } from '../lib/permitPulse'
 import { buildJobInspectionReportHtml } from '../lib/inspectionReport'
 import { DEMO } from '../demo'; import InspectionRequests from './InspectionRequests'
-import { CheckCircle2, AlertTriangle, Clock, Plus, X, FileText, ShieldCheck, ExternalLink, RefreshCw, Loader, CalendarDays } from 'lucide-react'
+import { CheckCircle2, AlertTriangle, Clock, Plus, X, FileText, ShieldCheck, ExternalLink, CalendarDays } from 'lucide-react'
 
 // Office / Admin edit everything here; PMs (readOnly) see inspection status only.
 // The data model is described in lib/permitTracking.js. Results marked
@@ -288,12 +288,6 @@ function CountyPanel({ proposal, readOnly }) {
         <button onClick={report} className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-medium">
           <FileText size={12} /> Inspection report
         </button>
-        {!readOnly && !DEMO && countyConnected(proposal) && (
-          <button onClick={check} disabled={busy}
-            className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-medium disabled:opacity-50">
-            {busy ? <Loader size={12} className="animate-spin" /> : <RefreshCw size={12} />} {busy ? 'Checking…' : 'Check county now'}
-          </button>
-        )}
         </div>
       </div>
 

@@ -5,13 +5,13 @@ import { DEMO } from '../demo'
 import { getStages } from './Jobs'
 import PermitsTab from '../components/PermitsTab'
 import { isJob } from '../lib/attention'
-import { startPulse, runPermitPulse } from '../lib/permitPulse'
+import { runPermitPulse } from '../lib/permitPulse'
 import { locateAddress } from '../lib/permitFees'
 import {
   usePermitAccess, permitTracked, BOARD_COLUMNS, boardCells, countyFinaled, inspectionLabel, INSPECTION_TYPES, addToHistory,
   jobCounty, jobJurisdiction, jobDescription, countyConnected, CONNECTED_COUNTIES, closeIfFinaled,
 } from '../lib/permitTracking'
-import { X, RefreshCw, Loader, ExternalLink, ChevronDown, ChevronRight, AlertTriangle, ShieldCheck, Printer, Plus, Trash2, Pencil } from 'lucide-react'
+import { X, Loader, ExternalLink, ChevronDown, ChevronRight, AlertTriangle, ShieldCheck, Printer, Plus, Trash2, Pencil } from 'lucide-react'
 import { buildWeeklyReportHtml } from '../lib/inspectionReport'
 import { connectionAlerts } from '../lib/permitHealth'; import { openRequests, requestLine, requestRecipient, requestTakers } from '../lib/inspectionRequests'
 
@@ -311,7 +311,6 @@ export default function InspectionBoard() {
   const [show, setShow] = useState('all')
   const [hideFinaled, setHideFinaled] = useState(false)
   const [open, setOpen] = useState(null)
-  const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
 
   const jobs = useMemo(() => proposals.filter(p => isJob(p) && permitTracked(p)).map(p => {
@@ -374,14 +373,6 @@ export default function InspectionBoard() {
     setTimeout(() => w.print(), 300)
   }
 
-  const checkNow = async () => {
-    setBusy(true); setMsg('')
-    try {
-      const out = await startPulse(me?.displayName || me?.email || 'office', { force: true })
-      if (out) setMsg(`Checked ${out.done} job${out.done === 1 ? '' : 's'}${out.failed ? `, ${out.failed} couldn't be read — try again` : ''}.`)
-    } catch (e) { setMsg(e.message) } finally { setBusy(false) }
-  }
-
   if (!access) {
     return <p className="p-6 text-sm text-gray-500">The inspections board is for the office and project managers.</p>
   }
@@ -399,11 +390,6 @@ export default function InspectionBoard() {
         </p>
         {msg && <span className="text-xs text-gray-600">{msg}</span>}
         <div className="ml-auto flex items-center flex-wrap justify-end gap-x-5 gap-y-1">
-          {access === 'edit' && !DEMO && (
-            <button onClick={checkNow} disabled={busy} className="inline-flex items-center gap-1.5 h-8 font-medium text-gray-500 hover:text-gray-800 disabled:opacity-50 whitespace-nowrap">
-              {busy ? <Loader size={14} className="animate-spin" /> : <RefreshCw size={14} />} {busy ? 'Checking…' : 'Check now'}
-            </button>
-          )}
           {access === 'edit' && (
             <button onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 h-8 font-medium text-gray-500 hover:text-gray-800 whitespace-nowrap">
               <Plus size={14} /> Add job
@@ -467,10 +453,6 @@ export default function InspectionBoard() {
                 {stale && <><b>Not checked since {when(stale.since)}.</b> </>}
                 <span className="text-red-700/80">Rows may be out of date.</span>
               </span>
-              {access === 'edit' && !DEMO && (
-                <button type="button" onClick={(e) => { e.preventDefault(); checkNow() }} disabled={busy}
-                  className="shrink-0 font-medium underline underline-offset-2 disabled:opacity-50">{busy ? 'Checking…' : 'Check now'}</button>
-              )}
             </summary>
             {down.length > 0 && (
               <ul className="mt-2 pl-6 space-y-0.5 text-xs text-red-700/90">
