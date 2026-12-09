@@ -9,7 +9,7 @@
 import { useStore } from '../store'
 import { pulseDue, closeIfFinaled, currentPulseSlot, PULSE_HOURS, addToHistory } from './permitTracking'
 import { gradeRun, sendConnectionAlert, isBusyError } from './permitHealth'
-import { BATCH, COOL_DOWN_MS, MAX_COOL_DOWNS, PACE_MS, STALE_START_MS, FILL_LOCK_MS, pulseJobs, uncheckedJobs, pulseRequest, nextReading, passedStagesOf, countyTotals, tally as tallyInto } from './pulseCore'
+import { BATCH, COOL_DOWN_MS, MAX_COOL_DOWNS, PACE_MS, STALE_START_MS, pulseJobs, uncheckedJobs, pulseRequest, nextReading, passedStagesOf, countyTotals, tally as tallyInto } from './pulseCore'
 
 // The rules both runs share (lib/pulseCore.js), still offered from here
 export { permitPointer, pulseActive } from './pulseCore'
@@ -46,7 +46,7 @@ export async function runPermitPulse({ ids, onProgress, scheduled = false } = {}
   const { proposals, setCountyPermit } = useStore.getState()
   const slot = currentPulseSlot()
   const morning = slot.getHours() === PULSE_HOURS[0]
-  const jobs = pulseJobs(proposals, { ids, scheduled, slot, morning })
+  const jobs = pulseJobs(proposals, { ids, scheduled, slot, morning, health: useStore.getState().permitPulse?.health })
   let done = 0, failed = 0, lastError = null, interrupted = false, cooling = false
   // Per county: jobs whose county site was read, and jobs where it wasn't
   // (a busy answer is counted apart: it's the site pacing us, not an outage),
@@ -108,7 +108,7 @@ export async function runPermitPulse({ ids, onProgress, scheduled = false } = {}
 // Tracked jobs never read, or busy last time (lib/pulseCore.js uncheckedJobs):
 // tried again on the next 10-minute tick.
 export function uncheckedJobIds() {
-  return uncheckedJobs(useStore.getState().proposals).map(p => p.id)
+  return uncheckedJobs(useStore.getState().proposals, useStore.getState().permitPulse?.health).map(p => p.id)
 }
 
 // The scheduled run (and "Check county now", with force). The run is marked
@@ -123,23 +123,10 @@ export async function startPulse(by, { force = false } = {}) {
   const { permitPulse, setPermitPulse } = useStore.getState()
   if (running) return null
   if (!force) {
-    if (!pulseDue(permitPulse?.lastRunAt)) {
-      // Not time for the full check, but fill in jobs never checked
-      const ids = uncheckedJobIds()
-      if (!ids.length) return null
-      // One office screen at a time: every open screen ticks every 10 minutes,
-      // and all of them retrying the same jobs at once is what makes a busy
-      // county site busier.
-      const filling = permitPulse?.fillStartedAt && Date.now() - new Date(permitPulse.fillStartedAt) < FILL_LOCK_MS
-      if (filling) return null
-      running = true
-      setPermitPulse({ ...(permitPulse || {}), fillStartedAt: new Date().toISOString() })
-      try {
-        const out = await runPermitPulse({ ids })
-        recordHealth(out.stats)
-        return out
-      } catch (e) { recordHealth(e.stats); throw e } finally { running = false; useStore.getState().setPermitPulseProgress?.(null) }
-    }
+    // Not time for the full check. The retries of never-read and busy jobs
+    // are the server's (api/_permit-tick.js, every 20 minutes): screens
+    // retrying too is what made the county sites block us.
+    if (!pulseDue(permitPulse?.lastRunAt)) return null
     const started = permitPulse?.startedAt && Date.now() - new Date(permitPulse.startedAt) < STALE_START_MS
     if (started && (!permitPulse.lastRunAt || permitPulse.startedAt > permitPulse.lastRunAt)) return null
   }

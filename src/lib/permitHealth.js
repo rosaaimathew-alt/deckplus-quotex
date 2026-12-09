@@ -26,6 +26,21 @@ const DOWN_MIN_FAILED = 2
 const STALE_MS = 26 * 3600 * 1000   // checks run at 8 AM and 1 PM — a day+ without one is a problem
 const REALERT_MS = 12 * 3600 * 1000
 const NOTHING_READ_MS = 24 * 3600 * 1000
+// A county that refuses us (403) or keeps saying busy is left alone for a
+// while instead of being asked again every few minutes, which is what keeps a
+// county's block in place. Blocked: 1 h, then 2 h, 4 h, at most 6 h, each
+// time it still refuses. Busy with nothing read: 30 minutes.
+const REST_BLOCKED_MS = (downRuns) => Math.min(6, 2 ** Math.max(0, (downRuns || 1) - 1)) * 3600 * 1000
+const REST_BUSY_MS = 30 * 60 * 1000
+
+// Whether a county is being left alone right now: 'rest' (skip its jobs),
+// 'probe' (its rest is over: read just one job to see if it answers again),
+// or null (read it as usual).
+export function countyRest(health, county, now = Date.now()) {
+  const h = health?.[county]
+  if (!h?.restUntil) return null
+  return new Date(h.restUntil).getTime() > now ? 'rest' : 'probe'
+}
 
 // The county site said it's busy (the server's wording, api/_accela.js).
 export const isBusyError = (e) => /busy right now|answered 429|answered 503/i.test(String(e || ''))
@@ -49,7 +64,8 @@ export function gradeRun(prevHealth = {}, stats = {}, now = new Date().toISOStri
     const prev = prevHealth[county] || {}
     const nothingRead = !s.ok && prev.lastOkAt && new Date(now) - new Date(prev.lastOkAt) > NOTHING_READ_MS
     const down = !!nothingRead || (s.failed > 0 && (
-      (s.ok === 0 && busy === 0 && ran >= total)                                   // the whole county, nothing read
+      (prev.down && s.ok === 0)                                                    // still refusing (a one-job probe)
+      || (s.ok === 0 && busy === 0 && ran >= total)                                   // the whole county, nothing read
       || (s.failed >= DOWN_MIN_FAILED && s.failed / total >= DOWN_SHARE)))         // a real share of the county
     // Checks in a row that found it down (older saved states have no count)
     const downRuns = down ? (prev.down ? (prev.downRuns || 1) + 1 : 1) : 0
@@ -60,6 +76,9 @@ export function gradeRun(prevHealth = {}, stats = {}, now = new Date().toISOStri
       checkedAt: now,
       lastOk: s.ok, lastFailed: s.failed, lastBusy: busy, tracked: total,
       ...(s.ok ? { lastOkAt: now } : {}),
+      // left alone for a while: blocked → 1–6 h; busy and nothing read → 30 min
+      restUntil: down ? new Date(new Date(now).getTime() + REST_BLOCKED_MS(downRuns)).toISOString()
+        : (busy >= 2 && !s.ok ? new Date(new Date(now).getTime() + REST_BUSY_MS).toISOString() : null),
       ...(down ? { lastError: (s.failed ? s.lastError : '') || (nothingRead ? 'Nothing in this county has been read for a day' : '') || prev.lastError || 'Unknown error', since: prev.down ? prev.since : now } : { since: null }),
     }
     const emailedDown = prev.alertedState === 'down'
