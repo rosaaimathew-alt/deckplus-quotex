@@ -136,7 +136,7 @@ async function tickOrg(ctx, orgId) {
       run = null
     }
     const jobs = await loadJobs(sb, orgId)
-    const list = pulseJobs(jobs, { scheduled: true, slot, morning })
+    const list = pulseJobs(jobs, { scheduled: true, slot, morning, health: pulse?.health })
     run ||= newRun('slot', at, { slot: slot.toISOString() })
     if (list.some(p => !run.tried.includes(String(p.id)))) {
       const iso = at.toISOString()
@@ -170,7 +170,7 @@ async function tickOrg(ctx, orgId) {
     return { due: false, mode: 'fill', done: 0, failed: 0, remaining: 0, skipped: 'An office screen is retrying jobs' }
   }
   const jobs = await loadJobs(sb, orgId)
-  const list = uncheckedJobs(jobs)
+  const list = uncheckedJobs(jobs, pulse?.health)
   run ||= newRun('fill', at)
   const todo = list.filter(p => !run.tried.includes(String(p.id)))
   if (todo.length) {

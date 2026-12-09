@@ -6,17 +6,17 @@
 // no screens); imports name their .js file for Node.
 import { permitTracked, countyPassedStages, countyConnected, jobCounty, keepHistory } from './permitRules.js'
 import { isJob, getStages } from './jobStages.js'
-import { countyOf, isBusyError } from './permitHealth.js'
+import { countyOf, isBusyError, countyRest } from './permitHealth.js'
 
 // Jobs per request: one parallel round on the server, well inside its 60 s
-export const BATCH = 3
+export const BATCH = 2
 // After a batch the county site called busy, wait this long before the next
 // (at most this many times in one run, so a blocked site can't stall the check).
 export const COOL_DOWN_MS = 25000
 export const MAX_COOL_DOWNS = 8
 // Between batches: the county limit counts page loads per minute, and the check
 // is in no hurry (80 jobs take about five minutes this way).
-export const PACE_MS = 5000
+export const PACE_MS = 12000
 // A run marked started this recently is still going: nobody else starts one
 export const STALE_START_MS = 15 * 60 * 1000
 // The retry of never-checked / busy jobs: one runner at a time
@@ -64,28 +64,42 @@ export const pulseActive = (p) => (p.countyPermit?.permits || []).length > 0 || 
 // Every job the check covers: ongoing, tracked, in a connected county.
 export const pulseTracked = (p) => isJob(p) && permitTracked(p) && countyConnected(p)
 
+// A county that is being left alone (permitHealth.js countyRest) is skipped;
+// once its rest is over, only one of its jobs is read, to see whether it
+// answers again, before the rest of its jobs are asked for.
+export function restFilter(list, health, now = Date.now()) {
+  if (!health) return list
+  const probed = new Set()
+  return list.filter(p => {
+    const c = countyOf(p), r = countyRest(health, c, now)
+    if (r === 'rest') return false
+    if (r === 'probe') { if (probed.has(c)) return false; probed.add(c) }
+    return true
+  })
+}
+
 // The jobs one run reads. ids: only these. scheduled: the 8 AM / 1 PM check,
 // which skips jobs already read since the slot's start (so a check cut short
 // and started again carries on instead of starting over), and in the
 // afternoon (morning false) the jobs not started yet.
-export function pulseJobs(proposals, { ids = null, scheduled = false, slot = null, morning = true } = {}) {
+export function pulseJobs(proposals, { ids = null, scheduled = false, slot = null, morning = true, health = null } = {}) {
   const freshSince = (p) => p.countyPermit?.checkedAt && !p.countyPermit.siteError && new Date(p.countyPermit.checkedAt) >= slot
-  return (proposals || [])
+  return restFilter((proposals || [])
     .filter(pulseTracked)
     .filter(p => !ids || ids.includes(p.id))
-    .filter(p => !scheduled || (!freshSince(p) && (morning || pulseActive(p) || !p.countyPermit)))
+    .filter(p => !scheduled || (!freshSince(p) && (morning || pulseActive(p) || !p.countyPermit))), health)
 }
 
 // Tracked jobs the county site has never been read for (e.g. just imported),
 // or whose last read failed on the site's end (slow or down) — tried again on
 // the next 10-minute tick instead of the next 8 AM / 1 PM, so one slow answer
 // (and the county alert it raised) clears as soon as the site answers again.
-export function uncheckedJobs(proposals) {
-  return (proposals || [])
+export function uncheckedJobs(proposals, health = null) {
+  return restFilter((proposals || [])
     .filter(pulseTracked)
     // never checked, or the county was busy last time (jobs not started yet
     // wait for the next morning check instead of being retried all day)
-    .filter(p => !p.countyPermit || (p.countyPermit.siteError && pulseActive(p)))
+    .filter(p => !p.countyPermit || (p.countyPermit.siteError && pulseActive(p))), health)
 }
 
 // One job, as sent to the county reader (POST /api/permit-pulse { jobs })
