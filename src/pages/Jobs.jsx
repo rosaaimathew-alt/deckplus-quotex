@@ -13,7 +13,6 @@ import JobForms from '../components/JobForms'
 import { jobPhotoCount } from '../lib/taskPhotos'
 import { usePermitAccess, permitTracked, permitAlerts, inspectionLabel, noPermit } from '../lib/permitTracking'
 import { getStages, standardStages, jobTypesOf, JOB_TYPE_OPTIONS } from '../lib/jobStages'
-import { startPulse } from '../lib/permitPulse'
 import { isJob } from '../lib/attention'
 import { jobPhaseOf, subStartedIds } from '../lib/jobPhase'
 import { useNav, useJobMoney, usePriceList, useCanCloseJobs } from '../nav'
@@ -1919,16 +1918,6 @@ export default function Jobs() {
   const permitAccess = usePermitAccess()
   const [permitsOnly, setPermitsOnly] = useState(false)   // office: open Mecklenburg jobs only
   const permitPulse = useStore(s => s.permitPulse)
-  const me = useStore(s => s.me)
-  const [pulseBusy, setPulseBusy] = useState(false)
-  const [pulseMsg, setPulseMsg] = useState('')
-  const checkCountyNow = async () => {
-    setPulseBusy(true); setPulseMsg('')
-    try {
-      const out = await startPulse(me?.displayName || me?.email || 'office', { force: true })
-      if (out) setPulseMsg(`Checked ${out.done} job${out.done === 1 ? '' : 's'}${out.failed ? `, ${out.failed} couldn't be read` : ''}.`)
-    } catch (e) { setPulseMsg(e.message) } finally { setPulseBusy(false) }
-  }
 
   // Where a sold job is: permitting (an approval — HOA, zoning, building permit — still
   // open), ready to start (approved or none needed, building not begun), active (building:
@@ -2021,13 +2010,6 @@ export default function Jobs() {
               ? <>last checked {new Date(permitPulse.lastRunAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</>
               : 'not checked yet'} · checks every morning and afternoon
           </span>
-          {permitAccess === 'edit' && !DEMO && (
-            <button onClick={checkCountyNow} disabled={pulseBusy}
-              className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 font-medium disabled:opacity-50">
-              {pulseBusy ? <Loader size={12} className="animate-spin" /> : <RefreshCw size={12} />} {pulseBusy ? 'Checking the county site…' : 'Check county now'}
-            </button>
-          )}
-          {pulseMsg && <span className="text-gray-600">{pulseMsg}</span>}
         </div>
       )}
 

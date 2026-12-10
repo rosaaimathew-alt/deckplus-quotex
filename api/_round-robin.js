@@ -73,11 +73,39 @@ export function repRules(rep, settings) {
  * our bookings or their own events — keeps the rep's buffer clear on both
  * sides, so an appointment never starts right as another meeting ends.
  */
+// The minimum notice only counts the rep's working hours, so a booking made
+// overnight can't take the first slot of the morning: booked at 4:44 AM with
+// hours from 8:00 and 2 hours' notice, the earliest start is 10:00 AM; booked
+// at 9 PM, it is 10:00 AM the next working day. A rep with no hours set falls
+// back to plain clock time.
+export function noticeEnds(rep, noticeMs, now) {
+  if (!(noticeMs > 0)) return now
+  const { y, m, d } = todayIn(rep.timezone, now)
+  let left = noticeMs, cursor = now
+  for (let i = 0; i <= 31; i++) {
+    const day = new Date(Date.UTC(y, m - 1, d + i))
+    const ranges = (rep.hours?.[String(day.getUTCDay())] || [])
+      .map(([from, to]) => {
+        const at = (min) => zonedToUtc(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), Math.floor(min / 60), min % 60, rep.timezone)
+        return [at(toMinutes(from)), at(toMinutes(to))]
+      })
+      .sort((a, b) => a[0] - b[0])
+    for (const [start, end] of ranges) {
+      if (end <= cursor) continue
+      const from = Math.max(start, cursor)
+      if (end - from >= left) return from + left
+      left -= end - from
+      cursor = end
+    }
+  }
+  return now + noticeMs
+}
+
 export function computeSlots(rep, settings, busy, now = Date.now()) {
   const rules  = repRules(rep, settings)
   const length = rules.minutes * 60_000
   const buffer = rules.buffer * 60_000
-  const earliest = now + settings.min_notice_hours * 3_600_000
+  const earliest = noticeEnds(rep, settings.min_notice_hours * 3_600_000, now)
   const { y, m, d } = todayIn(rep.timezone, now)
   const slots = []
 
