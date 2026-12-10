@@ -33,6 +33,9 @@ jobs:
     env:
       SITE: https://www.deckplus.app
     steps:
+      - name: Read the inspection inbox (permit and inspection emails)
+        continue-on-error: true
+        run: curl -sS --max-time 55 "$SITE/api/permit-pulse?inbox=1" || true
       - name: Run the check until nothing is left (at most 12 minutes)
         id: check
         run: |
