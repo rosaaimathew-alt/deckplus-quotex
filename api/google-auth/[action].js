@@ -4,11 +4,14 @@ import { verifyStaff, staffMembership } from '../_auth.js'
 import { smtpUser, sendMail } from '../_mailer.js'
 import { MAIL_PROVIDERS, mailboxesAvailable, mailboxForUser, companyMailbox, saveMailbox, clearMailbox, setCompanyDefault, verifyLogin, inviteSignup,
   googleSignInReady, googleMailboxAuthUrl, readState, finishGoogleMailbox } from '../_mailboxes.js'
+import { inspectionInboxAuthUrl, finishInspectionInbox, inspectionInboxStatus, disconnectInspectionInbox, readInspectionInbox } from '../_inspection-inbox.js'
 
 // Account connections. Google sign-in (start / callback / status) plus each
 // person's own sending mailbox: one-click Sign in with Google (mailbox-google),
 // or an address + app password (mailbox-connect); -status / -test / -disconnect.
 const MAILBOX_ACTIONS = ['mailbox-status', 'mailbox-google', 'mailbox-connect', 'mailbox-test', 'mailbox-disconnect', 'mailbox-company']
+// The company's inspection inbox (Settings › Inspection inbox, office / admin).
+const INBOX_ACTIONS = ['inbox-status', 'inbox-google', 'inbox-disconnect']
 const MAIL_PORTS = [25, 465, 587, 2525]
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || ''))
 // A public mail server name — never an IP address or an internal host.
@@ -29,11 +32,32 @@ export default async function handler(req, res) {
 
   // Everything but the callback is for signed-in staff (Google hits the callback).
   let staff = null, bearer = null
-  if (action === 'start' || action === 'status' || MAILBOX_ACTIONS.includes(action)) {
+  if (action === 'start' || action === 'status' || MAILBOX_ACTIONS.includes(action) || INBOX_ACTIONS.includes(action)) {
     const header = req.headers.authorization || ''
     bearer = header.startsWith('Bearer ') ? header.slice(7) : (req.headers['x-qx-token'] || null)
     staff = await verifyStaff(bearer)
     if (!staff) return res.status(401).json({ error: 'Unauthorized' })
+  }
+
+  if (INBOX_ACTIONS.includes(action)) {
+    if (!mailboxesAvailable()) return res.status(503).json({ error: 'Mailbox storage is not set up on the server.' })
+    try {
+      const member = await staffMembership(bearer, staff)
+      if (member?.role !== 'office' && member?.role !== 'admin') return res.status(403).json({ error: 'The inspection inbox is set up by the office.' })
+      const orgId = member?.org_id || null
+      if (action === 'inbox-status') return res.status(200).json(await inspectionInboxStatus(orgId))
+      if (action === 'inbox-google') {
+        if (!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)) return res.status(503).json({ error: 'Sign in with Google isn\'t switched on for Deck Plus yet.' })
+        const host = req.headers['x-forwarded-host'] || req.headers.host
+        const proto = req.headers['x-forwarded-proto'] || (String(host).startsWith('localhost') ? 'http' : 'https')
+        return res.status(200).json({ url: inspectionInboxAuthUrl({ origin: `${proto}://${host}`, userId: staff.sub, orgId }) })
+      }
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+      await disconnectInspectionInbox(orgId)
+      return res.status(200).json(await inspectionInboxStatus(orgId))
+    } catch (err) {
+      return res.status(500).json({ error: err.message })
+    }
   }
 
   if (MAILBOX_ACTIONS.includes(action)) {
@@ -131,6 +155,18 @@ export default async function handler(req, res) {
     // Sign in with Google for a person's own mailbox (signed state "mb.…").
     if (String(state || '').startsWith('mb.')) {
       const st = (() => { try { return readState(state) } catch { return null } })()
+      // The company's inspection inbox: connect, then read it right away.
+      if (st?.purpose === 'inspections') {
+        const back = (q) => res.redirect('/settings?inbox=' + q)
+        if (googleError || !code) return back('error&msg=' + encodeURIComponent(googleError === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in didn\'t finish.'))
+        try {
+          const email = await finishInspectionInbox(code, st)
+          await readInspectionInbox(st.orgId, { force: true }).catch(() => {})
+          return back('connected&email=' + encodeURIComponent(email))
+        } catch (err) {
+          return back('error&msg=' + encodeURIComponent(err.message))
+        }
+      }
       if (!st) return res.redirect('/settings?mailbox=error&msg=' + encodeURIComponent('That sign-in link expired. Please click Sign in with Google again.'))
       if (googleError || !code) return res.redirect('/settings?mailbox=error&msg=' + encodeURIComponent(googleError === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in didn\'t finish.'))
       try {

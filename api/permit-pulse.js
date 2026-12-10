@@ -296,6 +296,19 @@ async function inBatches(items, size, fn) {
 
 export default async function handler(req, res) {
   // The scheduled check: no login, no input (see api/_permit-tick.js)
+  // The inspection inbox (api/_inspection-inbox.js): no login, no input; each
+  // company's inbox is read at most every 10 minutes.
+  if (req.method === 'GET' && req.query?.inbox) {
+    res.setHeader('Cache-Control', 'no-store')
+    try {
+      const { readAllInspectionInboxes } = await import('./_inspection-inbox.js')
+      const out = await readAllInspectionInboxes()
+      return res.status(200).json({ inboxes: Object.values(out).map(r => ({ read: r.read || 0, saved: r.saved || 0, skipped: !!r.skipped, ok: !r.error })) })
+    } catch (e) {
+      console.error('[inspection inbox]', e?.message || e)
+      return res.status(500).json({ error: 'The inspection inbox could not be read.' })
+    }
+  }
   if (req.method === 'GET' && req.query?.tick) return permitTick(req, res, { readCounty: (jobs, deadline) => checkJobs(cleanJobs(jobs), deadline) })
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' })
   // County connection alert emails ride along on this function

@@ -12,6 +12,7 @@ import { TeamCard, PasswordCard } from '../components/TeamCard'
 import { CompanySignatureCard, WelcomeEmailCard } from '../components/ContractAutomationCards'
 import MarketingReportCard from '../components/MarketingReportCard'
 import ClosedJobsReportCard from '../components/ClosedJobsReportCard'
+import InspectionInboxCard from '../components/InspectionInboxCard'
 
 const PRESET_COLORS = [
   { label: 'Sky Blue',    hex: '#0369a1' },
@@ -556,7 +557,7 @@ export default function Settings() {
   // A link that asks for a section (?email=1, back from Google) opens on it.
   const [params] = useSearchParams()
   const office = me?.role === 'admin' || me?.role === 'office'
-  const asked = params.get('email') || params.get('mailbox') ? 'email' : params.get('google') ? 'data' : undefined
+  const asked = params.get('inbox') ? 'inspections' : params.get('email') || params.get('mailbox') ? 'email' : params.get('google') ? 'data' : undefined
   const page = (children) => (
     <div className="px-4 sm:px-6 py-6">
       <div className="max-w-3xl space-y-5">
@@ -879,6 +880,8 @@ export default function Settings() {
     { key: 'contracts', label: 'Contracts', hidden: DEMO || !office, render: () => page(<><CompanySignatureCard /><WelcomeEmailCard /></>) },
     // Everyone: it's what their quotes and contracts are sent from
     { key: 'email', label: 'Email account', render: () => page(<EmailConnectCard />) },
+    // The company mailbox the counties send inspection notices to (office / admin)
+    { key: 'inspections', label: 'Inspection inbox', hidden: DEMO || !office || me?.permissions?.['projects.inspections'] === false, render: () => page(<InspectionInboxCard />) },
     // Weekly report to the marketing partner (office / admin)
     { key: 'marketing', label: 'Marketing report', hidden: DEMO || !office, render: () => page(<MarketingReportCard />) },
     // Monthly closed jobs profit report to the owner and the office (office / admin)
