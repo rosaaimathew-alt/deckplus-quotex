@@ -26,9 +26,10 @@ import {
   CheckCircle2, Circle, ChevronDown, ChevronUp, CalendarDays,
   FileSignature, ClipboardList, MapPin, DollarSign, X, Plus,
   AlertTriangle, CheckCheck, Clock, Wrench, FileText, Mail, Send,
-  Search, Trash2, Link2, ExternalLink, PenLine, RefreshCw,
+  Search, Trash2, Link2, ExternalLink, PenLine, RefreshCw, Download,
   HardHat, CloudSun, MoreHorizontal, Loader, Store, ShieldCheck, Ban, RotateCcw,
 } from 'lucide-react'
+import { saveSignedChangeOrder } from '../lib/changeOrderPdf'
 
 const fmt    = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
 const fmtDol = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -541,6 +542,7 @@ function ChangeOrdersTab({ proposal }) {
   const [builderOpen, setBuilderOpen] = useState(false)
   const [editingCo, setEditingCo]     = useState(null)
   const [checking, setChecking]       = useState(null)
+  const [savingPdf, setSavingPdf]     = useState(null)   // change order id whose signed PDF is being made
   const [sendingId, setSendingId]     = useState(null)
   const cos   = proposal.jobData?.changeOrders || []
   const approved = cos.filter(c => c.status === 'Approved').reduce((s, c) => s + Number(c.amount || 0), 0)
@@ -822,6 +824,18 @@ function ChangeOrdersTab({ proposal }) {
                   className="text-xs text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1">
                   <ExternalLink size={11} /> View signed copy
                 </a>
+              )}
+              {co.signRecordId && (
+                <button type="button" disabled={savingPdf === co.id}
+                  onClick={async () => {
+                    setSavingPdf(co.id)
+                    try { await saveSignedChangeOrder(co.signRecordId) }
+                    catch (err) { alert(`Could not make the PDF: ${err.message}`) }
+                    finally { setSavingPdf(null) }
+                  }}
+                  className="text-xs text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1 disabled:opacity-50">
+                  {savingPdf === co.id ? <Loader size={11} className="animate-spin" /> : <Download size={11} />} {savingPdf === co.id ? 'Making PDF…' : 'Save signed PDF'}
+                </button>
               )}
             </div>
           )}
