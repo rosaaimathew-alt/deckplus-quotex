@@ -198,12 +198,13 @@ export function marketingStats({ proposals = [], bookings = [], from, to, since 
 
 // ── Customer match back ──────────────────────────────────────────────────────
 const SUFFIX = /^(jr|sr|ii|iii|iv)\.?$/i
-// "Jason Umstead" → ['Jason', 'Umstead']; "Ann and Bo Lee Jr." → ['Ann and Bo', 'Lee Jr.']
+// "Jason Umstead" → ['Jason', 'Umstead']; "Ann and Bo Lee Jr." → ['Ann and Bo', 'Lee Jr.'];
+// "Megan Burns 2" → ['Megan', 'Burns 2'] (a repeat client's number stays with the last name)
 export function splitName(name) {
   const words = displayName(name).split(' ').filter(Boolean)
   if (words.length < 2) return [words[0] || '', '']
   let cut = words.length - 1
-  if (SUFFIX.test(words[cut]) && cut > 1) cut--
+  if ((SUFFIX.test(words[cut]) || /^#?\d+$/.test(words[cut])) && cut > 1) cut--
   return [words.slice(0, cut).join(' '), words.slice(cut).join(' ')]
 }
 

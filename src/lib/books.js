@@ -138,13 +138,17 @@ export const poIsLive = (po) => po && po.status !== 'void'
 export const poBilled = (po, bills = []) => bills.filter(b => b.poId != null && String(b.poId) === String(po.id) && b.status !== 'void').reduce((s, b) => s + n(b.total), 0)
 // A job's name is the client's last name in capitals (how Deck Plus labels
 // its supplier orders): "Clay Woodring" → WOODRING, "WOODRING, Clay" →
-// WOODRING, "Keith & Amy Allen" → ALLEN.
+// WOODRING, "Keith & Amy Allen" → ALLEN. A trailing number marks a repeat
+// client and stays with the name: "Megan Burns 2" → BURNS 2.
 export function jobLastName(job) {
   const c = String(job?.client || job?.name || '').trim()
   if (!c) return ''
   if (c.includes(',')) return c.split(',')[0].trim().toUpperCase()
   const words = c.replace(/[()]/g, ' ').split(/\s+/).filter(w => w && !/^(jr|sr|ii|iii|iv)\.?$/i.test(w))
-  return (words[words.length - 1] || c).replace(/[.,;]+$/, '').toUpperCase()
+  const strip = (w) => w.replace(/[.,;]+$/, '')
+  const last = strip(words[words.length - 1] || c)
+  const name = /^#?\d+$/.test(last) && words.length > 1 ? `${strip(words[words.length - 2])} ${last}` : last
+  return name.toUpperCase()
 }
 // Who an invoice is for, short: last name and first initial ("Kimberly Tarbox"
 // and "TARBOX, Kimberly" → "TARBOX, K."; "Keith & Amy Allen" → "ALLEN, K.").
