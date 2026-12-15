@@ -243,13 +243,24 @@ async function readBatches(ctx, orgId, run, list, jobs) {
 // against the database. The row is written only if nobody changed it since it
 // was read (updated_at); otherwise it is read again and the reading re-applied.
 async function saveReading(ctx, orgId, p, r) {
+  return saveJobReading(ctx, orgId, p, (prev) => {
+    const { reading, dropped } = nextReading(r, prev)
+    return { reading, dropped, passed: passedStagesOf(p, r, reading), finals: !!(r.permits?.length && !r.error) }
+  })
+}
+
+// The same, for a reading built some other way (the inspection emails,
+// api/_inspection-inbox.js): step(prev countyPermit) → { reading, dropped,
+// passed, finals } or null when nothing changes. → whether the job was written.
+export async function saveJobReading(ctx, orgId, p, step) {
   const { sb } = ctx
   for (let attempt = 0; attempt < 4; attempt++) {
     const row = await readRow(sb, 'proposals', orgId, p.id)
-    if (!row) return
+    if (!row) return false
     const before = { ...row.data, id: row.data?.id ?? p.id }
-    const { reading: next, dropped } = nextReading(r, before.countyPermit)
-    const passed = passedStagesOf(p, r, next)
+    const out = step(before.countyPermit)
+    if (!out) return false
+    const { reading: next, dropped = [], passed = [] } = out
     const jd = before.jobData || {}
     const changes = {}
     if (dropped.length) changes.permitHistory = addToHistory(jd.permitHistory, dropped)
@@ -258,17 +269,26 @@ async function saveReading(ctx, orgId, p, r) {
     if (add.length) changes.completedStages = [...ticked, ...add]
     let after = { ...before, countyPermit: next, ...(Object.keys(changes).length ? { jobData: { ...jd, ...changes } } : {}) }
     // Every final passed: off the board, ready for the office's close-out
-    const finals = r.permits?.length && !r.error ? finaledChanges(after) : null
+    const finals = out.finals ? finaledChanges(after) : null
     if (finals) after = { ...after, jobData: { ...(after.jobData || {}), ...finals } }
     const data = { ...row.data, countyPermit: next, ...('jobData' in after && after.jobData !== row.data?.jobData ? { jobData: after.jobData } : {}) }
     if (!(await writeRow(sb, 'proposals', orgId, row, data))) continue
     await stampBookings(ctx, orgId, after)                                   // each sub hears about their own trade's results
     if (passed.some(k => APPROVAL_STEPS.includes(k)) && becameReady(before, after)) await tell(ctx, orgId, 'job_ready', after.id)
     if (inspectionSig(before) !== inspectionSig(after)) await tell(ctx, orgId, 'job_inspection', after.id)   // and the job's PM about anything new
-    return
+    return true
   }
   console.error('[permit tick] job kept changing, reading not saved:', p.id)
+  return false
 }
+
+// The live database and alerts, for a caller outside the tick (the inbox)
+export async function serverDeps({ host = '' } = {}) {
+  const [{ db }, { notifyFromServer }] = await Promise.all([import('./_round-robin.js'), import('./_notify.js')])
+  const sb = db()
+  return { sb, now: () => Date.now(), notify: (orgId, kind, id) => notifyFromServer(sb, { orgId, kind, id, host }) }
+}
+export { loadJobs, updatePulse }
 
 // The job's bookings carry their own trade's results (lib/subInspections.js);
 // a sub with a new pass / fail from the last three days is told.

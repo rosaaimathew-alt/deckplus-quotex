@@ -11,6 +11,9 @@
 // changed or deleted in the mailbox.
 import { encryptSecret, decryptSecret, signState, vaultGet, vaultSet } from './_mailboxes.js'
 import { db } from './_round-robin.js'
+import { parseInspectionEmail, applyInspectionEmails } from '../src/lib/inspectionEmail.js'
+import { countyOf } from '../src/lib/permitHealth.js'
+import { passedStagesOf } from '../src/lib/pulseCore.js'
 
 const SCOPES = 'openid email https://www.googleapis.com/auth/gmail.readonly'
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
@@ -167,12 +170,58 @@ export async function readInspectionInbox(orgId, { force = false, now = Date.now
       if (error) throw new Error(`Couldn't save the inspection emails: ${error.message}`)
     }
     await save({ lastReadAt: new Date(now).toISOString(), lastError: null })
-    return { connected: true, read: ids.length, saved: rows.length }
+    let applied = null
+    try { applied = await applyEmailsToJobs(orgId, { now }) } catch (e) { console.error('[inspection inbox] apply', e?.message || e) }
+    return { connected: true, read: ids.length, saved: rows.length, jobs: applied?.jobs || 0 }
   } catch (err) {
     await save({ lastError: String(err.message || err).slice(0, 300), lastErrorAt: new Date(now).toISOString() })
     return { connected: true, error: err.message }
   }
 }
+
+// ── Onto the board ───────────────────────────────────────────────────────────
+// The last month's inspection emails, matched to jobs by permit number: each
+// result lands in the job's county reading (lib/inspectionEmail.js) and is
+// saved the way the county check saves one (stages ticked, PM and subs told).
+// Every county that emailed about one of its jobs is stamped in
+// permitPulse.emailAt, so the board knows its results are still arriving while
+// its site refuses the app. Safe to run again: nothing is added twice.
+const APPLY_DAYS = 30
+export async function applyEmailsToJobs(orgId, { now = Date.now(), deps = null } = {}) {
+  const { serverDeps, saveJobReading, loadJobs, updatePulse } = await import('./_permit-tick.js')
+  const ctx = deps || await serverDeps()
+  const since = new Date(now - APPLY_DAYS * 86400000).toISOString()
+  const { data: mails, error } = await ctx.sb.from('inspection_emails').select('gmail_id, subject, body, received_at')
+    .eq('org_id', orgId).gte('received_at', since).order('received_at')
+  if (error) throw new Error(`inspection_emails: ${error.message}`)
+  const items = (mails || []).map(parseInspectionEmail).filter(Boolean)
+  if (!items.length) return { jobs: 0 }
+  const records = new Set(items.map(x => x.record))
+  const jobs = (await loadJobs(ctx.sb, orgId)).filter(p => (p.countyPermit?.permits || []).some(x => records.has(String(x.record || '').toUpperCase())))
+  const emailAt = {}
+  let saved = 0
+  for (const job of jobs) {
+    const mine = items.filter(x => job.countyPermit.permits.some(pm => String(pm.record || '').toUpperCase() === x.record))
+    const county = countyOf(job)
+    for (const x of mine) if (!emailAt[county] || x.receivedAt > emailAt[county]) emailAt[county] = x.receivedAt
+    const wrote = await saveJobReading(ctx, orgId, job, (prev) => {
+      const next = applyInspectionEmails(prev, mine, new Date(now).toISOString().slice(0, 10))
+      return next === prev ? null : { reading: next, passed: passedOf(job, next), finals: true }
+    })
+    if (wrote) saved++
+  }
+  if (Object.keys(emailAt).length) {
+    await updatePulse(ctx.sb, orgId, (cur) => {
+      const was = cur?.emailAt || {}
+      const merged = { ...was }
+      for (const [c, at] of Object.entries(emailAt)) if (!merged[c] || at > merged[c]) merged[c] = at
+      return { ...(cur || {}), emailAt: merged }
+    })
+  }
+  return { jobs: saved, matched: jobs.length }
+}
+// The stages the county has passed on this job, by the new reading
+const passedOf = (job, reading) => passedStagesOf(job, { permits: reading.permits }, reading)
 
 // The schedule: every connected company's inbox (GET /api/permit-pulse?inbox=1).
 export async function readAllInspectionInboxes() {

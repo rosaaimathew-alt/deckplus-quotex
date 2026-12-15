@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useStore } from '../store'
 import {
   PERMIT_KEYS, isInspectionKey, today, daysUntil, INSPECTION_TYPES, inspectionLabel,
-  countyByStage, countyPassed, countyLast, isFailResult, isPassResult, isPartialResult, jobCounty, jobJurisdiction, countyConnected, noPermit,
+  countyByStage, countyPassed, countyLast, isFailResult, isPassResult, isPartialResult, jobCounty, jobJurisdiction, countyConnected, noPermit, addToHistory,
 } from '../lib/permitTracking'
 import { runPermitPulse } from '../lib/permitPulse'
+import { pointedReading } from '../lib/pulseCore'
 import { buildJobInspectionReportHtml } from '../lib/inspectionReport'
 import { DEMO } from '../demo'; import InspectionRequests from './InspectionRequests'
 import { CheckCircle2, AlertTriangle, Clock, Plus, X, FileText, ShieldCheck, ExternalLink, CalendarDays } from 'lucide-react'
@@ -242,7 +243,7 @@ function InspectionCard({ proposal, stage, readOnly, county = [] }) {
 // What the county site says about this job's permit(s), and — when the
 // county has more than one permit at the address — the choice of which.
 function CountyPanel({ proposal, readOnly }) {
-  const { updateJobData } = useStore()
+  const { updateJobData, setCountyPermit } = useStore()
   const company = useStore(s => s.branding?.companyName)
   const cp = proposal.countyPermit
   const [busy, setBusy] = useState(false)
@@ -261,8 +262,14 @@ function CountyPanel({ proposal, readOnly }) {
   const applyLink = async () => {
     const v = link.trim()
     if (v === saved) return
-    // a new pointer replaces an earlier pick among the permits at the address
-    updateJobData(proposal.id, { countyLink: v || null, countyPick: null })
+    // a new pointer replaces an earlier pick among the permits at the address,
+    // and the permits found before stop showing (the county may not be readable yet)
+    const swap = pointedReading(cp, v)
+    updateJobData(proposal.id, {
+      countyLink: v || null, countyPick: null,
+      ...(swap?.dropped.length ? { permitHistory: addToHistory(proposal.jobData?.permitHistory, swap.dropped) } : {}),
+    })
+    if (swap) setCountyPermit(proposal.id, swap.reading)
     await check()
   }
 
@@ -314,7 +321,7 @@ function CountyPanel({ proposal, readOnly }) {
           )}
         </form>
       )}
-      {cp?.pointed && cp?.permits?.length > 0 && (
+      {cp?.pointed && cp?.permits?.length > 0 && !cp.permits.some(x => x.placeholder) && (
         <p className="text-xs text-gray-500">Linked by the office. The county has it under the name and address shown below.</p>
       )}
 
@@ -325,7 +332,7 @@ function CountyPanel({ proposal, readOnly }) {
           </a>
           <span className="text-gray-500">{p.type}</span>
           <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-medium">{p.recordStatus || p.status}</span>
-          <span className="text-gray-400">{p.projectName} · {p.address}</span>
+          <span className="text-gray-400">{[p.projectName, p.address].filter(Boolean).join(' · ')}</span>
         </div>
       ))}
 

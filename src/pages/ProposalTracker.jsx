@@ -1403,7 +1403,7 @@ export default function ProposalTracker({ view, initialStatus, initialQuery = ''
   const [query, setQuery] = useState(initialQuery)
   // Who opened what, newest first (this used to be the Opens tab)
   const [showOpens, setShowOpens] = useState(initialOpens)
-  const [periodFilter, setPeriodFilter] = useState('this-year')
+  const [periodFilter, setPeriodFilter] = useState('this-month')
   const [statsHidden, setStatsHidden] = useState(() => {
     // Collapsed by default — only expanded if the user explicitly chose to show it.
     try { return localStorage.getItem('qx_tracker_stats_hidden') !== '0' } catch { return true }
