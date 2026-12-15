@@ -55,6 +55,34 @@ export function permitPointer(p) {
   return hint ? { hint } : {}
 }
 
+// The office pointed the job at a permit (Permits tab: link or number) that
+// isn't the one on file. Until the county site is read, the job shows that
+// permit, not wrong ones the address search found earlier; those keep their
+// inspections in jobData.permitHistory. → { reading, dropped }, or null when
+// the reading on file is already that permit.
+export function pointedReading(prev, value, at = new Date().toISOString()) {
+  const v = String(value || '').trim()
+  if (!v) return null
+  const link = /^https?:\/\//i.test(v) ? v.replace(/^http:/i, 'https:') : ''
+  let capIds = null
+  if (link) {
+    try { const q = new URL(link).searchParams; capIds = ['capID1', 'capID2', 'capID3'].map(k => q.get(k) || '') } catch { capIds = null }
+    if (capIds && !capIds.every(Boolean)) capIds = null
+  }
+  const typed = link ? '' : v.toUpperCase()
+  const same = (p) => (typed && String(p.record || '').toUpperCase() === typed)
+    || (capIds && Array.isArray(p.capIds) && p.capIds.join('|') === capIds.join('|'))
+  const permits = prev?.permits || []
+  if (permits.some(same)) return null
+  return {
+    reading: {
+      pointed: true, checkedAt: at, error: '',
+      permits: [{ record: typed || 'Linked permit', url: link, ...(capIds ? { capIds } : {}), role: 'building', type: 'Linked by the office', status: 'Not read yet', recordStatus: 'Not read yet', projectName: '', address: '', completed: [], upcoming: [], placeholder: true }],
+    },
+    dropped: permits.filter(p => (p.completed || []).length),
+  }
+}
+
 // A job under way: the county has its permit, or a step on its checklist is
 // ticked. Jobs not started yet are only looked up in the morning check (to
 // catch a newly issued permit), so the county site isn't searched twice a
