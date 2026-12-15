@@ -23,6 +23,7 @@ import { sendMail } from './_mailer.js'
 import { marketingReportProblem } from './_marketing-report.js'
 import { closedJobsReportProblem } from './_closed-jobs-report.js'
 import { todayET, addDaysStr } from '../src/lib/timeClock.js'
+import { emailCovered } from '../src/lib/inspectionEmail.js'
 
 const APP_URL = process.env.APP_URL || 'https://www.deckplus.app'
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -48,7 +49,8 @@ async function orgHealth(sb, orgId, now) {
     if (hours > 30) items.push({ level: 'fix', text: `The county inspection check hasn't finished in ${hours} hours (it runs on its own at 8 AM and 1 PM: look at the "County inspection check" runs on GitHub).` })
   }
   for (const [county, h] of Object.entries(pulse.health || {})) {
-    if (h?.down) items.push({ level: 'fix', text: `${county} County site marked down since ${new Date(h.since || h.checkedAt).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}: ${h.lastError || 'no detail'}` })
+    if (h?.down && emailCovered(pulse, county, now)) facts.push(`${county} County site still refuses the app; its results are coming in from the inspection emails`)
+    else if (h?.down) items.push({ level: 'fix', text: `${county} County site marked down since ${new Date(h.since || h.checkedAt).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}: ${h.lastError || 'no detail'}` })
   }
   const { data: tracked } = await sb.from('proposals').select('id, status, pm_id, countyPermit:data->countyPermit, stages:data->jobData->completedStages, finals:data->jobData->finalsPassed, noPermit:data->jobData->noPermit')
     .eq('org_id', orgId).is('deleted_at', null).in('status', ['Won', 'Imported']).not('data->countyPermit', 'is', null)
