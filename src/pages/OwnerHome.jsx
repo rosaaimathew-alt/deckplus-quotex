@@ -13,6 +13,7 @@ import { headlineNumbers, isImportedSale, wonDateOf } from '../lib/headline'
 import { latestIterations } from '../lib/proposalGroups'
 import { getPeriodRange, shiftPeriod } from '../periodUtils'
 import { MenuChip } from '../components/FilterBar'
+import FitTable from '../components/FitTable'
 import { attentionItems, isJob, isJobClosed, contractStatusOf } from '../lib/attention'
 import { useJobCostOf } from '../lib/jobCost'
 import { booksIndex, jobMoneyFromIndex, jobIndex, invoiceStatus, invoiceBalance } from '../lib/books'
@@ -73,9 +74,10 @@ function Panel({ title, note, link, onLink, children }) {
   )
 }
 
-function Table({ cols, rows, foot }) {
+// card: on a phone each row is a short two-line card (FitTable) instead of one line per column
+function Table({ cols, rows, foot, card = null }) {
   return (
-    <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
+    <FitTable className="bg-white rounded-xl border border-gray-200" card={card}>
       <table className="w-full text-sm tabular-nums">
         <thead>
           <tr className="bg-gray-50 border-b border-gray-200">
@@ -95,7 +97,7 @@ function Table({ cols, rows, foot }) {
           )}
         </tbody>
       </table>
-    </div>
+    </FitTable>
   )
 }
 
@@ -245,11 +247,12 @@ export default function OwnerHome({ pill = null }) {
         <Panel title="By sales rep">
           <Table
             cols={[['Rep'], ['Won revenue', 1], ['Jobs won', 1], ['Open pipeline', 1], ['Win rate', 1], ['Average job', 1]]}
+            card={['title', 'amount', 'sub:Jobs', 'sub:Pipeline', 'sub:Win', 'hide']}
             rows={byRep.map(({ r, h: x }) => ({ cells: [
               <span key="n" className="font-semibold text-gray-900">{r.name}</span>, money(x.wonRevenue), x.won.length, money(x.pipeline),
               x.winRate != null ? `${Math.round(x.winRate)}%` : '—', x.avgJob != null ? money(x.avgJob) : '—'] }))}
             foot={['Organization', money(h.wonRevenue), h.won.length, money(h.pipeline), winRate, h.avgJob != null ? money(h.avgJob) : '—']} />
-          {sales.length > 0 && <p className="text-xs text-gray-500 mt-1.5">Organization includes jobs sold in Knowify, which have no sales rep.</p>}
+          {sales.length > 0 && <p className="text-xs text-gray-500 mt-1.5">Organization includes Knowify jobs with no sales rep recorded.</p>}
         </Panel>
       )}
 
@@ -266,12 +269,12 @@ export default function OwnerHome({ pill = null }) {
 
       <div className="grid lg:grid-cols-[1fr_1.3fr] gap-5 items-start">
         <Panel title="Sales" link="Open sales" onLink={() => navigate('/sales?tab=pipeline')}>
-          <Table cols={[['Stage'], ['Quotes', 1], ['Value', 1]]}
+          <Table cols={[['Stage'], ['Quotes', 1], ['Value', 1]]} card={['title', 'sub', 'amount']}
             rows={stageRows.map(r => ({ cells: [r.label, r.n, money(r.value)], onClick: () => navigate(r.to || `/sales?tab=proposals&status=${encodeURIComponent(r.status)}`) }))}
             foot={['Open', stageRows.reduce((s, r) => s + r.n, 0), money(stageRows.reduce((s, r) => s + r.value, 0))]} />
         </Panel>
         <Panel title="Open jobs" link="Open projects" onLink={() => navigate('/projects?tab=jobs')}>
-          <Table cols={[['Stage'], ['Jobs', 1], ['Contract', 1], ['Left to collect', 1]]}
+          <Table cols={[['Stage'], ['Jobs', 1], ['Contract', 1], ['Left to collect', 1]]} card={['title', 'sub', 'amount', 'sub:Left']}
             rows={JOB_PHASES.filter(([k]) => k !== 'setup' || phases.setup.n > 0).map(([k, label]) => ({ cells: [label, phases[k].n, money(phases[k].revenue), money(phases[k].left)], onClick: () => navigate('/projects?tab=jobs') }))}
             foot={['Open', openJobs.length, money(openRevenue), money(toCollect)]} />
           {jobAlerts.length > 0 && (
