@@ -126,7 +126,7 @@ export default function OwnerHome({ pill = null }) {
   const permitPulse = useStore(s => s.permitPulse)
   const costOf = useJobCostOf()
   const { reps } = useScopedProposals()
-  const [periodKey, setPeriodKey] = useState('year')
+  const [periodKey, setPeriodKey] = useState('month')
   const pick = PERIODS.find(x => x.value === periodKey) || PERIODS[3]
   const now = new Date()
   // All time: no bounds (null start / end count everything)

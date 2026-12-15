@@ -75,7 +75,7 @@ export default function Dashboard({ pill = null }) {
   const costOf     = useJobCostOf()
   const attention  = attentionItems({ proposals, jobCosts, costOf, can, role, permitPulse })
 
-  const [periodKey, setPeriodKey] = useState('year')
+  const [periodKey, setPeriodKey] = useState('month')
   const [showCounted, setShowCounted] = useState(false)
   const pick = PERIODS.find(x => x.value === periodKey) || PERIODS[3]
   const { start: pStart, end: pEnd } = getPeriodRange(pick.p, shiftPeriod(pick.p, new Date(), pick.back))
