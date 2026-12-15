@@ -13,6 +13,7 @@ import { MenuChip, QuickPicks } from '../components/FilterBar'
 import { useJobCostOf, useCostsReady } from '../lib/jobCost'
 import { jobPhaseOf } from '../lib/jobPhase'
 import { shortMoney } from '../lib/shortMoney'
+import { repOf } from '../lib/salesReport'
 
 const fmt   = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const fmtSh = (n) => shortMoney(n, { kDecimals: 1 })
@@ -92,6 +93,7 @@ const LOADED_AT = Date.now()
 
 export default function ProfitabilityTracker() {
   const proposals  = useStore(s => s.proposals)
+  const members    = useStore(s => s.members)
   const jobCosts   = useStore(s => s.jobCosts)
   const navigate   = useNavigate()
   // Job cost = Money's POs and bills + job receipts + older hand-entered
@@ -104,6 +106,8 @@ export default function ProfitabilityTracker() {
   const [sortDir, setSortDir]     = useState('desc')
   const [filterHasCosts, setFilterHasCosts] = useState('finished')
   const [showMonthly, setShowMonthly] = useState(false)
+  // Whose jobs: everyone, or one sales rep (who sold it: the app's owner, else Knowify's sales lead)
+  const [repPick, setRepPick] = useState('all')
 
   // Profit is attributed to the month the job was SOLD (won), not closed out —
   // "pay yourself first." Period scopes every metric; defaults to this year.
@@ -134,14 +138,32 @@ export default function ProfitabilityTracker() {
     // closedAt here = the sale date (a Knowify sale has no close date in the app)
     // A job still open will take more costs: its profit so far is not its profit.
     // finished: Closed on Projects › Jobs (lib/jobPhase.js).
-    return { ...p, closedAt: p.status === 'Won' ? p.closedAt : saleDateOf(p), rev, totalCost, profit, margin, hasCosts: totalCost !== null, fromBooks: fin.fromBooks, finished: jobPhaseOf(p) === 'closed' }
-  }), [wonJobs, costOf])
+    return { ...p, closedAt: p.status === 'Won' ? p.closedAt : saleDateOf(p), rev, totalCost, profit, margin, hasCosts: totalCost !== null, fromBooks: fin.fromBooks, finished: jobPhaseOf(p) === 'closed', rep: repOf(p, members || []) }
+  }), [wonJobs, costOf, members])
 
   // Everything below is scoped to the selected period, by SALE (won) month.
-  const periodJobs = useMemo(
+  const yearJobs = useMemo(
     () => statsYear === 'all' ? jobs : jobs.filter(j => saleYearOf(j) === statsYear),
     [jobs, statsYear]
   )
+  const repNames = useMemo(() => [...new Set(yearJobs.map(j => j.rep))].sort((a, b) => (a === 'No rep') - (b === 'No rep') || a.localeCompare(b)), [yearJobs])
+  const periodJobs = useMemo(
+    () => repPick === 'all' ? yearJobs : yearJobs.filter(j => j.rep === repPick),
+    [yearJobs, repPick]
+  )
+  // Profit by sales rep, for the period: the same jobs and the same rule as the cards above
+  // (finished jobs with costs, unless the line above asks for open or all jobs).
+  const byRep = useMemo(() => {
+    const inScope = (j) => filterHasCosts === 'all' ? true : filterHasCosts === 'open' ? !j.finished : j.finished
+    const rows = new Map()
+    for (const j of periodJobs) {
+      const r = rows.get(j.rep) || { rep: j.rep, jobs: 0, rev: 0, costed: 0, costedRev: 0, profit: 0 }
+      r.jobs++; r.rev += j.rev
+      if (inScope(j) && j.hasCosts) { r.costed++; r.costedRev += j.rev; r.profit += j.profit }
+      rows.set(j.rep, r)
+    }
+    return [...rows.values()].sort((a, b) => (a.rep === 'No rep') - (b.rep === 'No rep') || b.profit - a.profit)
+  }, [periodJobs, filterHasCosts])
 
   // Summary stats (period-scoped)
   const stats = useMemo(() => {
@@ -228,6 +250,10 @@ export default function ProfitabilityTracker() {
     <div className="p-4 sm:p-6 max-w-7xl">
       {/* One flat line: which jobs, what's missing, and the period */}
       <div className="flex items-center gap-x-5 gap-y-1 flex-wrap border-b border-gray-200 mb-4">
+        {repNames.length > 1 && (
+          <MenuChip label="Sales rep" value={repPick} onChange={setRepPick}
+            options={[{ value: 'all', label: 'Everyone' }, ...repNames.map(r => ({ value: r, label: r }))]} />
+        )}
         <QuickPicks value={filterHasCosts} onChange={setFilterHasCosts} options={[
           { value: 'finished', label: 'Finished' },
           { value: 'open', label: 'Still open', count: stats.jobsOpen || null },
@@ -257,6 +283,41 @@ export default function ProfitabilityTracker() {
           tone={stats.avgMargin !== null ? MARGIN_COLOR(stats.avgMargin) : 'text-gray-900'} sub={`the middle job · ${stats.which}`} />
         </>)}
       </div>
+
+      {/* Profit by sales rep for the period */}
+      {costs.ready && byRep.length > 0 && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden mb-6">
+          <FitTable><table className="w-full text-sm">
+            <thead className="bg-gray-50 border-b border-gray-100">
+              <tr className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                <th className="px-4 py-3 text-left">Sales rep</th>
+                <th className="px-4 py-3 text-right">Jobs sold</th>
+                <th className="px-4 py-3 text-right">Won revenue</th>
+                <th className="px-4 py-3 text-right">Total profit</th>
+                <th className="px-4 py-3 text-right">Avg profit / job</th>
+                <th className="px-4 py-3 text-right">Margin</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              {byRep.map(r => {
+                const m = r.costedRev > 0 ? (r.profit / r.costedRev) * 100 : null
+                return (
+                  <tr key={r.rep} className="hover:bg-gray-50 cursor-pointer" onClick={() => setRepPick(repPick === r.rep ? 'all' : r.rep)}>
+                    <td className="px-4 py-2.5 font-medium text-gray-900">{r.rep}</td>
+                    <td className="px-4 py-2.5 text-right text-gray-700">{r.jobs}</td>
+                    <td className="px-4 py-2.5 text-right text-gray-700">{fmtSh(r.rev)}</td>
+                    <td className={`px-4 py-2.5 text-right font-semibold ${r.costed ? (r.profit >= 0 ? 'text-green-600' : 'text-red-600') : 'text-gray-400'}`}>
+                      {r.costed ? fmtSh(r.profit) : '—'}{r.costed ? <span className="block text-[11px] font-normal text-gray-400">{r.costed} job{r.costed !== 1 ? 's' : ''} with costs</span> : null}
+                    </td>
+                    <td className="px-4 py-2.5 text-right text-gray-700">{r.costed ? fmtSh(r.profit / r.costed) : '—'}</td>
+                    <td className={`px-4 py-2.5 text-right ${m !== null ? MARGIN_COLOR(m) : 'text-gray-400'}`}>{m !== null ? pct(m) : '—'}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table></FitTable>
+        </div>
+      )}
 
       {/* Monthly Revenue vs Profit — collapsible */}
       {jobs.length > 0 && costs.ready && (
