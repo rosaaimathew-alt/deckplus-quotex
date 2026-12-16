@@ -637,6 +637,8 @@ export function armAdapter(store, orgId, settings) {
     { event: '*', schema: 'public', table: 'org_settings', filter: `org_id=eq.${orgId}` },
     (p) => applyRemoteSettings(store, p))
   _channel = ch.subscribe()
+  _caughtUpAt = Date.now()
+  armCatchUp()
   flush()
 }
 
@@ -664,6 +666,49 @@ export async function loadDeferred(store, orgId) {
     _applyingRemote = true
     try { store.setState({ [key]: merged }) } finally { _applyingRemote = false }
   }
+}
+
+// ── Catching up after the phone was away ──────────────────────────────────────
+// The live link (armAdapter's channel) only hears changes while it's
+// connected. A phone app put in the background drops it, and when it comes
+// back nothing replays what happened meanwhile, so a sub booked while their
+// app was asleep never saw the booking until they closed and reopened it.
+// Now, whenever the app comes back to the screen (or the phone gets its
+// connection back), the bookings, chats, draws and to-dos changed since the
+// last look are read again and merged in the same way a live change is.
+export const CATCH_UP_TABLES = ['sub_tasks', 'sub_messages', 'sub_draws', 'sub_task_terms', 'todos']
+const CATCH_UP_MARGIN_MS = 15 * 60 * 1000   // a phone clock a little off still catches everything
+let _caughtUpAt = 0, _catching = false, _catchUpArmed = false
+export async function catchUp(store = _store, orgId = _orgId, now = Date.now(), client = supabase) {
+  if (!client || !store || !orgId || _catching) return 0
+  _catching = true
+  let n = 0
+  try {
+    const since = new Date((_caughtUpAt || now) - CATCH_UP_MARGIN_MS).toISOString()
+    for (const table of CATCH_UP_TABLES) {
+      if (_missing.has(table) || !TABLE_TO_KEY[table]) continue
+      // deleted rows too, so a booking taken away disappears from the phone
+      const { data, error } = await client.from(table).select('id, data, updated_at, deleted_at')
+        .eq('org_id', orgId).gte('updated_at', since).order('updated_at').limit(500)
+      if (error) { console.warn(`[quotex] catching up ${table}: ${error.message}`); continue }
+      if (_orgId && _orgId !== orgId) return n   // signed out or switched company meanwhile
+      for (const row of data || []) { applyRemote(store, table, { eventType: 'UPDATE', new: row }); n++ }
+    }
+    _caughtUpAt = now
+    return n
+  } finally {
+    _catching = false
+  }
+}
+function armCatchUp() {
+  if (_catchUpArmed || typeof document === 'undefined') return
+  _catchUpArmed = true
+  let hiddenAt = 0
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return }
+    if (hiddenAt && Date.now() - hiddenAt > 20 * 1000) catchUp().catch(() => {})
+  })
+  window.addEventListener('online', () => { catchUp().catch(() => {}) })
 }
 
 export function disarmAdapter() {
