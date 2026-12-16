@@ -24,6 +24,7 @@ import { marketingReportProblem } from './_marketing-report.js'
 import { closedJobsReportProblem } from './_closed-jobs-report.js'
 import { todayET, addDaysStr } from '../src/lib/timeClock.js'
 import { emailCovered } from '../src/lib/inspectionEmail.js'
+import { countyOf } from '../src/lib/permitHealth.js'
 
 const APP_URL = process.env.APP_URL || 'https://www.deckplus.app'
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -52,12 +53,16 @@ async function orgHealth(sb, orgId, now) {
     if (h?.down && emailCovered(pulse, county, now)) facts.push(`${county} County site still refuses the app; its results are coming in from the inspection emails`)
     else if (h?.down) items.push({ level: 'fix', text: `${county} County site marked down since ${new Date(h.since || h.checkedAt).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}: ${h.lastError || 'no detail'}` })
   }
-  const { data: tracked } = await sb.from('proposals').select('id, status, pm_id, countyPermit:data->countyPermit, stages:data->jobData->completedStages, finals:data->jobData->finalsPassed, noPermit:data->jobData->noPermit')
+  const { data: tracked } = await sb.from('proposals').select('id, status, pm_id, address:data->>address, imported:data->imported, countyPermit:data->countyPermit, stages:data->jobData->completedStages, finals:data->jobData->finalsPassed, noPermit:data->jobData->noPermit')
     .eq('org_id', orgId).is('deleted_at', null).in('status', ['Won', 'Imported']).not('data->countyPermit', 'is', null)
   // the jobs the check still reads: not closed, finals not all passed, permit needed
   const open = (tracked || []).filter(p => !(p.stages || []).includes('closed') && !p.finals && p.noPermit !== true)
-  const busy = open.filter(p => p.countyPermit?.siteError).length
-  const stale = open.filter(p => p.countyPermit?.checkedAt && now - new Date(p.countyPermit.checkedAt) > 2 * DAY).length
+  // A county already named above (down, or reaching us by email) isn't
+  // counted again job by job: its jobs can't be read off the site until it
+  // answers, and saying so 50 more times tells the owner nothing new.
+  const known = (p) => !!pulse.health?.[countyOf(p)]?.down
+  const busy = open.filter(p => p.countyPermit?.siteError && !known(p)).length
+  const stale = open.filter(p => p.countyPermit?.checkedAt && now - new Date(p.countyPermit.checkedAt) > 2 * DAY && !known(p)).length
   const noPm = open.filter(p => !p.pm_id).length
   facts.push(`${open.length} open jobs tracked with the county${noPm ? `, ${noPm} with no PM (their inspection alerts go to every PM)` : ''}`)
   if (busy >= 10) items.push({ level: 'look', text: `${busy} jobs got "county site busy" on their last check. They're retried automatically; if this stays high for days, the county is limiting us.` })
