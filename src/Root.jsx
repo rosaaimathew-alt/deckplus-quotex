@@ -19,17 +19,29 @@ import { useFieldHome, canUseField, readViewPref } from './field/fieldMode'
 // (the new version) instead of showing an error; once, so a real outage can't
 // make it loop.
 const RELOAD_KEY = 'qx_reloaded_at'
-const fresh = (load) => () => load().catch((err) => {
+function reloadOnce() {
   try {
     const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0)
     if (Date.now() - last > 60_000) {
       sessionStorage.setItem(RELOAD_KEY, String(Date.now()))
       window.location.reload()
-      return new Promise(() => {})   // the page is leaving
+      return true
     }
   } catch { /* no storage: fall through to the error screen */ }
+  return false
+}
+const fresh = (load) => () => load().catch((err) => {
+  if (reloadOnce()) return new Promise(() => {})   // the page is leaving
   throw err
 })
+// The same for every other part fetched later (a screen inside Field mode or
+// the sub app, a PDF or spreadsheet library): Vite reports it here.
+// Safari words it "Importing a module script failed", Chrome "Failed to fetch
+// dynamically imported module", Firefox "error loading dynamically imported module".
+export const STALE_VERSION = /Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module|Unable to preload CSS/i
+try {
+  window.addEventListener('vite:preloadError', (e) => { if (reloadOnce()) e.preventDefault() })
+} catch { /* not a browser */ }
 
 const SHELLS = { full: fresh(() => import('./App')), field: fresh(() => import('./field/FieldApp')), sub: fresh(() => import('./sub/SubApp')) }
 const AppShell = lazy(SHELLS.full)
@@ -146,8 +158,22 @@ class SignBoundary extends Component {
 class AppBoundary extends Component {
   state = { err: null }
   static getDerivedStateFromError(e) { return { err: e } }
+  // An old version's file that's gone: load the new version instead of
+  // showing the error (once a minute at most, so a real outage can't loop).
+  componentDidCatch(e) { if (STALE_VERSION.test(String(e?.message || ''))) reloadOnce() }
   handleReset = () => { this.setState({ err: null }); window.location.href = '/' }
   render() {
+    if (this.state.err && STALE_VERSION.test(String(this.state.err.message || ''))) return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', padding: '1.5rem' }}>
+        <div style={{ maxWidth: 440, textAlign: 'center', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, padding: '2rem', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+          <h1 style={{ fontSize: 18, fontWeight: 700, color: '#0f172a', margin: '0 0 8px' }}>The app was updated</h1>
+          <button onClick={() => window.location.reload()}
+            style={{ background: '#0f172a', color: '#fff', border: 'none', borderRadius: 10, padding: '10px 22px', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
+            Open the new version
+          </button>
+        </div>
+      </div>
+    )
     if (this.state.err) return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', padding: '1.5rem' }}>
         <div style={{ maxWidth: 440, textAlign: 'center', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, padding: '2rem', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
