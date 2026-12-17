@@ -1,0 +1,54 @@
+<!doctype html>
+<!--
+  Test page for the deck.plus web owner (attribution pilot). Put a copy on a
+  hidden deck.plus page, or open it on deckplus.app/attribution-test.html.
+  The calendar below is in preview mode (?demo=1): nothing is booked and no
+  one is emailed. Open it with ad tags to try it, for example:
+    ?utm_source=google&utm_medium=cpc&utm_campaign=test&gclid=TEST-ONLY
+  (TEST-ONLY is not a real click ID: never paste a real one into a test.)
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Attribution test</title>
+  <style>
+    body { font: 15px/1.5 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 16px; color: #1f2937; background: #fff; }
+    main { max-width: 860px; margin: 0 auto; }
+    h1 { font-size: 20px; margin: 0 0 12px; }
+    button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; margin: 0 8px 8px 0; }
+    pre { background: #f6f7f9; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+    iframe { width: 100%; border: 0; height: 640px; }
+  </style>
+  <script src="/attribution.js" data-consent="wait" async></script>
+</head>
+<body>
+<main>
+  <h1>Attribution test</h1>
+  <button type="button" id="grant">Accept tracking</button>
+  <button type="button" id="deny">Decline tracking</button>
+  <button type="button" id="show">Refresh</button>
+  <pre id="out">Loading…</pre>
+  <pre id="frame">The calendar hasn't asked yet.</pre>
+  <!-- A pasted iframe, like a hard-coded one on the site: the script still answers it. -->
+  <iframe id="cal" title="Schedule your free estimate" src="/book.html?demo=1"></iframe>
+</main>
+<script>
+  // On deck.plus, point the script and the iframe at https://www.deckplus.app
+  // instead of the paths above.
+  const $ = (id) => document.getElementById(id)
+  const show = () => {
+    const a = window.DeckPlusAttribution
+    $('out').textContent = a ? `Consent: ${a.consent()}\nWhat the calendar gets:\n${JSON.stringify(a.get(), null, 2)}` : 'attribution.js has not loaded.'
+  }
+  $('grant').onclick = () => { window.DeckPlusAttribution?.setConsent('granted'); show() }
+  $('deny').onclick = () => { window.DeckPlusAttribution?.setConsent('denied'); show() }
+  $('show').onclick = show
+  window.addEventListener('message', (e) => {
+    if (e.source === $('cal').contentWindow && e.data?.type === 'rr-attr-ready') $('frame').textContent = `The calendar asked at ${new Date().toLocaleTimeString()}.`
+  })
+  window.addEventListener('load', show)
+</script>
+</body>
+</html>

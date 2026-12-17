@@ -18,6 +18,8 @@ import { db, loadTurn, repBusy, computeSlots, repRules, createGoogleEvent, build
 import { sendMail } from './_mailer.js'
 import { sendDueReport } from './_lead-report.js'
 import { sendDueMarketingReport, marketingApi } from './_marketing-report.js'
+import { marketingHubApi } from './_marketing-hub.js'
+import { linkAttribution, marketingHubOn } from './_attribution-link.js'
 import { sendDueClosedJobsReport, closedJobsApi } from './_closed-jobs-report.js'
 import { printApi } from './_print.js'
 import { dailyTimeClock } from './_timeclock.js'
@@ -118,11 +120,16 @@ function leadEmailHtml({ name, rep, settings, when, address, calendarUrl }) {
 // POST /api/booking?step=1 — one anonymous funnel step from the booking page.
 // (Not called 'track': ad blockers drop URLs containing it, which undercounted.)
 const TRACK_EVENTS = new Set(['view', 'day', 'time', 'form', 'booked'])
+// Marketing pilot steps (supabase/marketing.sql): no times open, times failed
+// to load, pressed Book. Quietly dropped while Marketing is off. ("Scheduler
+// opened" is every visit with any step, so it costs no extra request.)
+const PILOT_EVENTS = new Set(['none', 'fail', 'attempt'])
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const BOT_RE = /bot|crawl|spider|slurp|preview|headless|lighthouse|pingdom|monitor/i
 async function trackEvent(req, res) {
   const { v, s, e, d, page } = req.body || {}
-  if (!TRACK_EVENTS.has(e) || !UUID_RE.test(v) || !UUID_RE.test(s)) return res.status(400).json({ error: 'bad event' })
+  if (PILOT_EVENTS.has(e) && !marketingHubOn()) return res.status(204).end()
+  if (!(TRACK_EVENTS.has(e) || PILOT_EVENTS.has(e)) || !UUID_RE.test(v) || !UUID_RE.test(s)) return res.status(400).json({ error: 'bad event' })
   if (BOT_RE.test(req.headers?.['user-agent'] || '')) return res.status(204).end()
   // Which day ("2026-11-06|8" = date | times offered) or time (ISO) was picked.
   const detail = typeof d === 'string' && /^[0-9TZ:.|-]{1,40}$/.test(d) ? d : null
@@ -313,6 +320,11 @@ async function book(req, res) {
     throw error
   }
 
+  // Where the booking came from (Marketing, off by default): linked only now
+  // that the booking is committed, alongside the calendar and emails. It never
+  // throws or changes anything below; see api/_attribution-link.js.
+  const linking = linkAttribution(db(), booking.id, body.attribution)
+
   // Calendar + emails are best-effort: the booking (and the turn) is already committed.
   // Why Google/email didn't happen is saved on the booking (google_error / email_error)
   // so it can be diagnosed from the database without server logs.
@@ -374,6 +386,7 @@ async function book(req, res) {
     google_error: googleError,
     email_error: emailErrors.length ? emailErrors.join(' | ').slice(0, 1000) : null,
   }).eq('id', booking.id)
+  await linking
 
   return res.status(200).json({
     ok: true,
@@ -467,6 +480,7 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(origin && allowed(origin) ? 200 : 403).end()
   if (origin && !allowed(origin)) return res.status(403).json({ error: 'Not allowed' })
   try {
+    if (String(req.query?.marketing || '').startsWith('hub-')) return await marketingHubApi(req, res)
     if (req.query?.marketing) return await marketingApi(req, res)
     if (req.query?.closedjobs) return await closedJobsApi(req, res)
     if (req.query?.print) return await printApi(req, res)

@@ -73,7 +73,7 @@ async function pages(query) {
   }
 }
 
-async function loadData(sb, orgId) {
+export async function loadData(sb, orgId) {
   const [rows, bookings] = await Promise.all([
     pages(() => sb.from('proposals').select(PROPOSAL_COLS).eq('org_id', orgId).is('deleted_at', null).order('id')),
     pages(() => sb.from('rr_bookings')

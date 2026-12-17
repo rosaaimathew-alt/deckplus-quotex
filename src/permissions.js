@@ -35,7 +35,7 @@ export const PRICE_LIST = 'job.pricelist'
 
 // The switch list shown to the admin, grouped like the menu.
 export const permissionGroups = () => [
-  ...DESTINATIONS.filter(d => d.tabs).map(d => ({
+  ...DESTINATIONS.filter(d => d.tabs && (!d.flag || d.flag())).map(d => ({
     label: d.label,
     items: d.tabs.map(t => ({ key: `${d.key}.${t.key}`, label: t.label, access: t.access, hint: t.hint })),
   })),

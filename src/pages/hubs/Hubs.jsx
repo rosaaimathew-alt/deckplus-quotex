@@ -24,6 +24,7 @@ import ItemCatalog from '../ItemCatalog'
 import Analyze from '../Analyze'
 import Designs from '../Designs'
 import Leads from '../Leads'
+import Marketing from '../Marketing'
 import Invoices from '../books/Invoices'
 import Bills from '../books/Bills'
 import Purchases from '../books/Purchases'
@@ -162,6 +163,17 @@ export function MoneyHub() {
       <Hub layout="rail" title="Money" tabs={tabs} rememberKey="money" />
     </>
   )
+}
+
+// ── Marketing (behind VITE_MARKETING_HUB) ───────────────────────────────────
+export function MarketingHub() {
+  const { tabsOf } = useNav()
+  const tabs = withRender(tabsOf('marketing'), {
+    overview: () => <Marketing view="overview" />,
+    spend:    () => <Marketing view="spend" />,
+    review:   () => <Marketing view="review" />,
+  })
+  return <Hub layout="views" title="Marketing" tabs={tabs} rememberKey="marketing" />
 }
 
 // ── Catalog ──────────────────────────────────────────────────────────────────

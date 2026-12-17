@@ -10,7 +10,7 @@ import ProposalView from './pages/ProposalView'
 import SettingsPage from './pages/Settings'
 import ContractView from './pages/ContractView'
 import EsignCertificate from './pages/EsignCertificate'
-import { SalesHub, ProjectsHub, InsightsHub, CatalogHub, MoneyHub } from './pages/hubs/Hubs'
+import { SalesHub, ProjectsHub, InsightsHub, CatalogHub, MoneyHub, MarketingHub } from './pages/hubs/Hubs'
 import OfficeHome from './pages/OfficeHome'
 import OwnerHome from './pages/OwnerHome'
 import CommandPalette from './components/CommandPalette'
@@ -330,6 +330,7 @@ export default function AppShell() {
             <Route path="/insights"  element={<GatedDestination dkey="insights"><InsightsHub /></GatedDestination>} />
             <Route path="/catalog"   element={<GatedDestination dkey="catalog"><CatalogHub /></GatedDestination>} />
             <Route path="/money"     element={<GatedDestination dkey="money"><MoneyHub /></GatedDestination>} />
+            <Route path="/marketing" element={<GatedDestination dkey="marketing"><MarketingHub /></GatedDestination>} />
             <Route path="/inbox"     element={<Navigate to="/" replace />} />
             <Route path="/quote"     element={<Gated path="/quote"><BuildQuote /></Gated>} />
             <Route path="/proposal"  element={<Gated path="/proposal"><ProposalView /></Gated>} />
