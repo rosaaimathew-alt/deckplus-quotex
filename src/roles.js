@@ -23,12 +23,13 @@ const ALL = [
   '/', '/clients', '/analyze', '/ai', '/catalog', '/quote', '/analytics',
   '/proposal', '/tracker', '/settings', '/contracts', '/contract',
   '/jobs', '/subs', '/scheduler', '/profitability', '/pipeline', '/finance',
-  '/checklists', '/leads',
+  '/checklists', '/leads', '/marketing',
 ]
 
 // Sales: the current app minus the Subcontractors, Profitability, Finance and
 // the master lead list (website bookings are office-only in the database too).
-const SALES = ALL.filter(r => r !== '/subs' && r !== '/profitability' && r !== '/finance' && r !== '/leads')
+// Marketing (behind its flag) is for managers only.
+const SALES = ALL.filter(r => r !== '/subs' && r !== '/profitability' && r !== '/finance' && r !== '/leads' && r !== '/marketing')
 
 // PM: job-management focus + read-only quote/contract viewing + scheduling.
 const PM = ['/', '/jobs', '/subs', '/scheduler', '/proposal', '/contract', '/contracts', '/settings', '/checklists']

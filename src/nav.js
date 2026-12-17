@@ -11,6 +11,7 @@ import {
   House, Handshake, HardHat, ChartColumn, Package, List, Columns3, Ruler,
   ClipboardCheck, FileSignature, CalendarDays, TrendingUp, Wallet, Target,
   Sparkles, Calculator, Users, Hammer, ShieldCheck, Landmark, FileText, Receipt, ShoppingCart, Truck, FilePen, Clock,
+  Megaphone, Gauge, DollarSign, ListChecks,
 } from 'lucide-react'
 import { useStore } from './store'
 import { canAccessRoute } from './plans'
@@ -81,7 +82,20 @@ export const DESTINATIONS = [
       { key: 'profit',   label: 'Profit',     icon: Calculator, access: '/profitability', hint: 'Actual job costs and margins', keywords: 'profitability margin job costs' },
       { key: 'expenses', label: 'Expenses',   icon: Wallet, access: '/finance', hint: 'Card spend, fixed costs, subscriptions and inventory', keywords: 'finance cards statement spend fixed operating inventory subscriptions' },
     ] },
+  // Behind the Marketing feature flag (VITE_MARKETING_HUB=1); managers only (roles.js).
+  { key: 'marketing', to: '/marketing', label: 'Marketing', icon: Megaphone, flag: marketingHubOn,
+    hint: 'First appointments, ad spend and sources', keywords: 'marketing ads google meta spend campaigns appointments attribution',
+    tabs: [
+      { key: 'overview', label: 'Overview', icon: Gauge, access: '/marketing', hint: 'Confirmed first appointments against the goal', keywords: 'first appointments goal cancellations sources markets' },
+      { key: 'spend',    label: 'Spend',    icon: DollarSign, access: '/marketing', hint: 'Daily ad spend import and cost per customer', keywords: 'spend import csv cost per customer google meta' },
+      { key: 'review',   label: 'Review',   icon: ListChecks, access: '/marketing', hint: 'Bookings missing a source, rep, market or email', keywords: 'exceptions missing source rep market email calendar estimates reconciliation' },
+    ] },
 ]
+
+// The Marketing feature flag: off unless the build sets VITE_MARKETING_HUB=1.
+export function marketingHubOn() {
+  return import.meta.env?.VITE_MARKETING_HUB === '1'
+}
 
 // Old page → new place
 export const LEGACY_REDIRECTS = {
@@ -116,6 +130,7 @@ export function visibleDestinations(plan, role, permissions = {}) {
   const can = makeAccess(plan, role)
   const out = []
   for (const d of DESTINATIONS) {
+    if (d.flag && !d.flag()) continue
     if (d.tabs) {
       const tabs = d.tabs.filter(t => can(t.access) && !isOff(permissions, `${d.key}.${t.key}`)
         // Job money off also takes the cost side of the books (bills, POs)

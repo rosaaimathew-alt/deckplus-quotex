@@ -370,8 +370,60 @@
     const params = new URLSearchParams(location.search)
     const API = '/api/booking'
 
+    // Where this visit came from (Marketing pilot; see /attribution.js and
+    // src/lib/attribution.js). Embedded on deck.plus, the parent page answers a
+    // 'rr-attr-ready' message with what it kept, if the visitor allowed it.
+    // Opened on its own, the scheduler reads its own ad tags from its address
+    // and keeps them in memory only. Either way it's optional: booking works
+    // the same without it, and the server checks every field again.
+    const attr = (() => {
+      const PARENTS = ['https://deck.plus', 'https://www.deck.plus', location.origin]
+      const LIMITS = { landing_origin: 100, landing_path: 200, referrer_domain: 100, utm_source: 100, utm_medium: 100, utm_campaign: 150,
+        utm_id: 100, utm_content: 150, utm_term: 150, ad_group_id: 40, gclid: 200, gbraid: 200, wbraid: 200, fbclid: 300 }
+      const embedded = window.parent !== window
+      const signal = navigator.globalPrivacyControl === true || navigator.doNotTrack === '1'
+      const clean = (t) => {
+        if (!t || typeof t !== 'object') return null
+        const out = {}
+        if (typeof t.at === 'string' && t.at.length <= 40) out.at = t.at
+        for (const k of Object.keys(LIMITS)) if (typeof t[k] === 'string' && t[k] && t[k].length <= LIMITS[k]) out[k] = t[k]
+        return Object.keys(out).some(k => k !== 'at') ? out : null
+      }
+      let value = null
+      if (!embedded) {
+        const q = new URLSearchParams(location.search), t = { at: new Date().toISOString(), landing_origin: location.origin, landing_path: location.pathname }
+        let tagged = false
+        for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_content', 'utm_term', 'adgroup_id', 'gclid', 'gbraid', 'wbraid', 'fbclid']) {
+          const v = q.get(k)
+          if (v) { t[k === 'adgroup_id' ? 'ad_group_id' : k] = v; tagged = true }
+        }
+        try { const r = document.referrer && new URL(document.referrer).hostname; if (r && r !== location.hostname) { t.referrer_domain = r; tagged = true } } catch { /* no referrer */ }
+        const touch = signal ? null : clean(tagged ? t : null)
+        value = { v: 1, via: 'scheduler', consent: signal ? 'denied' : 'unknown', first: touch, latest: touch }
+      }
+      const waiting = []
+      window.addEventListener('message', (e) => {
+        if (!embedded || e.source !== window.parent || !PARENTS.includes(e.origin) || !e.data || e.data.type !== 'rr-attr' || e.data.v !== 1) return
+        const consent = ['granted', 'denied', 'unknown'].includes(e.data.consent) ? e.data.consent : 'unknown'
+        value = { v: 1, via: 'embed', consent, first: consent === 'denied' ? null : clean(e.data.first), latest: consent === 'denied' ? null : clean(e.data.latest) }
+        waiting.splice(0).forEach(fn => fn())
+      })
+      const ask = () => { if (embedded) try { window.parent.postMessage({ type: 'rr-attr-ready', v: 1 }, '*') } catch { /* no parent */ } }
+      ask()
+      return {
+        declined: () => value?.consent === 'denied',
+        // At booking time: ask again and wait a moment at most, never longer.
+        get: () => new Promise(resolve => {
+          if (value || !embedded) return resolve(value)
+          const done = () => resolve(value)
+          waiting.push(done); ask(); setTimeout(done, 300)
+        }),
+      }
+    })()
+
     // Anonymous visit tracking: a random ID per browser (no cookies, nothing
     // personal) and each step at most once per visit. See rr_funnel_daily.
+    // Not sent at all when the visitor declined tracking.
     const track = (() => {
       const id = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)))
       let visitor
@@ -381,7 +433,7 @@
       // each distinct pick is recorded once per visit.
       return (event, detail) => {
         const key = event + (detail || '')
-        if (params.has('demo') || sent.has(key)) return
+        if (params.has('demo') || sent.has(key) || attr.declined()) return
         sent.add(key)
         fetch(API + '?step=1', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ v: visitor, s: session, e: event, d: detail, page: document.referrer.slice(0, 200) }) }).catch(() => {})
@@ -552,6 +604,7 @@
         applyData(data)
         if (!data.rep || !state.byDay.size) {
           $('loading').textContent = 'No times are open in the next two weeks. Please call us at (704) 993-7696 and we will get you scheduled.'
+          track('none')
           return resize()
         }
         autoPick()
@@ -563,6 +616,7 @@
         track('view')
       } catch (e) {
         $('loading').hidden = true
+        track('fail')
         error(e.message || 'Could not load times. Please refresh the page.')
       }
     }
@@ -717,9 +771,12 @@
         // Make sure the picked time is still open (and still this rep's turn)
         if (afterRefresh(await refresh(true))) return
         if (!state.start) return
+        track('attempt')
+        const attribution = await attr.get().catch(() => null)
         const res = await api('POST', {
           repId: state.rep.id, start: state.start.toISOString(), timeZone: TZ,
           ...Object.fromEntries(FIELDS.map(n => [n, f[n].value])), website: f.website.value,
+          ...(attribution ? { attribution } : {}),
         })
         const data = res.data
         if (data.code === 'already_booked') return showBooking(data.existing, f, true)
