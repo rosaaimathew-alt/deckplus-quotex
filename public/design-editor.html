@@ -666,7 +666,33 @@
     return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([u, v]) => [e.x + u * c + v * s, e.z - u * s + v * c]);
   }
   const boxPts = (e) => [[e.x - e.w / 2, e.z], [e.x + e.w / 2, e.z], [e.x + e.w / 2, e.z + e.d], [e.x - e.w / 2, e.z + e.d]];
-  const polyOf = (e) => e.type === 'deck' ? e.pts : e.type === 'landing' || e.type === 'yard' ? rectPts(e) : e.type === 'patio' ? (e.pts || boxPts(e)) : e.type === 'porch' ? boxPts(e) : stairFootprint(e);
+  // A patio's corners (what is dragged and added to), and its outline: the corners, rounded off
+  // by its corner radius (round, in feet; 999 = free-flowing, as round as the sides allow).
+  const patioCorners = (e) => e.pts || boxPts(e);
+  const isRound = (e) => e.type === 'patio' && !e.path && Number(e.round) > 0;
+  function roundPts(P, r) {
+    const n = P.length; if (n < 3 || !(r > 0)) return P;
+    const sharp = (q) => q[1] < 0.3;                                  // corners on the house stay square
+    const out = [];
+    P.forEach((q, i) => {
+      const a = P[(i + n - 1) % n], b = P[(i + 1) % n], la = Math.hypot(a[0] - q[0], a[1] - q[1]), lb = Math.hypot(b[0] - q[0], b[1] - q[1]);
+      if (sharp(q) || la < 0.01 || lb < 0.01) { out.push([...q]); return; }
+      const u1 = [(a[0] - q[0]) / la, (a[1] - q[1]) / la], u2 = [(b[0] - q[0]) / lb, (b[1] - q[1]) / lb];
+      const th = Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1])));
+      if (th > Math.PI - 0.02) { out.push([...q]); return; }          // a point on a straight side
+      // how far back from the corner the curve starts: no further than half of each side (all of it next to a square corner)
+      const tn = Math.tan(th / 2), t = Math.min(r / tn, la * (sharp(a) ? 1 : 0.5), lb * (sharp(b) ? 1 : 0.5)), re = t * tn;
+      const bx = u1[0] + u2[0], bz = u1[1] + u2[1], bl = Math.hypot(bx, bz) || 1, cd = re / Math.sin(th / 2);
+      const C = [q[0] + bx / bl * cd, q[1] + bz / bl * cd], T1 = [q[0] + u1[0] * t, q[1] + u1[1] * t], T2 = [q[0] + u2[0] * t, q[1] + u2[1] * t];
+      const a1 = Math.atan2(T1[1] - C[1], T1[0] - C[0]); let sw = Math.atan2(T2[1] - C[1], T2[0] - C[0]) - a1;
+      while (sw > Math.PI) sw -= 2 * Math.PI; while (sw < -Math.PI) sw += 2 * Math.PI;
+      const k = Math.max(2, Math.ceil(Math.abs(sw) / (Math.PI / 18)));
+      for (let j = 0; j <= k; j++) { const g = a1 + sw * j / k; out.push([C[0] + Math.cos(g) * re, Math.max(0, C[1] + Math.sin(g) * re)]); }
+    });
+    const tidy = out.filter((q, i) => { const r2 = out[(i + 1) % out.length]; return Math.hypot(q[0] - r2[0], q[1] - r2[1]) > 0.02; });
+    return tidy.length >= 3 ? tidy : P;
+  }
+  const polyOf = (e) => e.type === 'deck' ? e.pts : e.type === 'landing' || e.type === 'yard' ? rectPts(e) : e.type === 'patio' ? (isRound(e) ? roundPts(patioCorners(e), Number(e.round)) : patioCorners(e)) : e.type === 'porch' ? boxPts(e) : stairFootprint(e);
   // A patio given its own corners (Add point) keeps x, z, w, d as the box round them, for its wall and steps.
   const shaped = (e) => e.type === 'deck' || (e.type === 'patio' && !!e.pts && !e.path);
   // ── Walkway: a paver path through the points clicked (path), pw wide, bending smoothly
@@ -1591,7 +1617,7 @@
           const ft = el('text', { x: across ? c[0] : c[0] + sd * (hw + P * 4), y: across ? (e.fireplace === 'gas' ? c[1] - hd - P * 5 : c[1] + hd + P * 13) : c[1] + P * 4, 'font-size': PT * 11, 'text-anchor': across ? 'middle' : sd < 0 ? 'end' : 'start', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp);
           ft.textContent = e.fireplace === 'wood' ? 'Fireplace · wood' : 'Fireplace · gas';
         }
-        if (!e.path) edgeLabels(pts, e);
+        if (!e.path && !isRound(e)) edgeLabels(pts, e);
       } else if (e.type === 'deck' || e.type === 'landing') {
         const pts = polyOf(e);
         const framed = FRAME && e.type === 'deck';
@@ -1764,6 +1790,7 @@
     if (e) {
       const pts = polyOf(e), hs = P * 9;
       el('polygon', { points: ptsAttr(pts), fill: 'none', stroke: '#1d758b', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 6} ${P * 4}`, 'pointer-events': 'none' });
+      if (isRound(e)) el('polygon', { points: ptsAttr(patioCorners(e)), fill: 'none', stroke: '#1d758b', 'stroke-width': P, 'stroke-dasharray': `${P * 2} ${P * 3}`, opacity: 0.7, 'pointer-events': 'none' });
       if (shaped(e)) {
         e.pts.forEach((p, i) => el('rect', { x: p[0] - hs / 2, y: p[1] - hs / 2, width: hs, height: hs, fill: '#fff', stroke: '#1d758b', 'stroke-width': P * 2, 'data-h': `v${i}`, style: 'cursor:crosshair' }));
         edges(e.pts).forEach(([a, b], i) => { const vert = Math.abs(b[0] - a[0]) < Math.abs(b[1] - a[1]);
@@ -1901,7 +1928,7 @@
   }
   // The spot on a deck's outline nearest the pointer (Add point, Bump-out), with that side's outward direction.
   function nearEdge(e, x, z) {
-    let best = null; const pts = polyOf(e);
+    let best = null; const pts = e.type === 'patio' ? patioCorners(e) : polyOf(e);
     edges(pts).forEach(([a, b], i) => { const p = projSeg(x, z, a, b); if (!best || p.d < best.d) best = { ...p, i, a, b }; });
     if (!best || best.len < 0.01) return null;
     const { a, b, len } = best, ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len, s = Math.max(0, Math.min(len, snapV(best.t * len)));
@@ -1916,7 +1943,7 @@
   // The deck or patio edge under the pointer (within a few pixels): where Add point would put a point.
   function deckEdgeAt(x, z) {
     const tol = vb.w / (svg.getBoundingClientRect().width || 1) * 14; let best = null;
-    S.els.filter(o => (o.type === 'deck' || o.type === 'patio') && !o.path).forEach(o => edges(polyOf(o)).forEach(([a, b]) => { const p = projSeg(x, z, a, b); if (p.d < tol && (!best || p.d < best.d)) best = { d: p.d, e: o }; }));
+    S.els.filter(o => (o.type === 'deck' || o.type === 'patio') && !o.path).forEach(o => edges(o.type === 'patio' ? patioCorners(o) : polyOf(o)).forEach(([a, b]) => { const p = projSeg(x, z, a, b); if (p.d < tol && (!best || p.d < best.d)) best = { d: p.d, e: o }; }));
     return best ? { ...nearEdge(best.e, x, z), e: best.e } : null;
   }
   // A bump-out on one side: four new corners, up to 6′ wide and 2′ out, at least 1′ in from each end.
@@ -2757,7 +2784,10 @@
     S.els.filter(e => e.type === 'patio' && e.path).forEach(e => { const c = walkLine(e), off = (Number(e.pw) || 4) / 2 + 1; let run = 5, side = 1;
       for (let i = 1; i < c.length; i++) { const a = c[i - 1], b = c[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]); run += d;
         if (run >= 10 && d > 0.01) { run = 0; const x = b[0] - (b[1] - a[1]) / d * off * side, z = b[1] + (b[0] - a[0]) / d * off * side; side = -side; if (free(x, z)) spots.push([x, z]); } } });
-    S.els.filter(e => e.type === 'patio' && !e.path).forEach(e => { const pts = polyOf(e), [cx, cz] = centroid(pts);
+    S.els.filter(e => isRound(e)).forEach(e => { const pts = polyOf(e), n = pts.length, sg = pts.reduce((t, q, i) => { const r = pts[(i + 1) % n]; return t + q[0] * r[1] - r[0] * q[1]; }, 0) > 0 ? 1 : -1; let run = 5;
+      edges(pts).forEach(([a, b]) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]); run += d;
+        if (run >= 10 && d > 0.01) { run = 0; const x = b[0] + (b[1] - a[1]) / d * sg, z = b[1] - (b[0] - a[0]) / d * sg; if (free(x, z)) spots.push([x, z]); } }); });
+    S.els.filter(e => e.type === 'patio' && !e.path && !isRound(e)).forEach(e => { const pts = polyOf(e), [cx, cz] = centroid(pts);
       edges(pts).forEach(([a, b]) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 3) return;
         let nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L; if (nx * ((a[0] + b[0]) / 2 - cx) + nz * ((a[1] + b[1]) / 2 - cz) < 0) { nx = -nx; nz = -nz; }
         const n = Math.max(1, Math.round(L / 10));
@@ -3367,7 +3397,7 @@
         return pick('paver', 'Pavers', QX_PAVERS.COLLECTIONS.map(x => [x.key, x.name]), sp.paver) + pick('pattern', 'Pattern', c.patterns, sp.pattern) + pick('pcolor', 'Color', c.colors.map(k => [k, k]), sp.color); })() : ''}<label>Size<span class="ro">${fmt(Math.round(walkLen(e)))} long · ${Math.round(Math.abs(e.pts.reduce((a, q, i) => { const r = e.pts[(i + 1) % e.pts.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0) / 2))} SF</span></label><span class="ro" style="flex-basis:100%">Drag a point to bend it · small dot adds a point · double-click a point removes it</span>`;
     } else if (e.type === 'patio') {
       h = `<b>Patio</b>${pick('mat', 'Surface', [['pavers', 'Pavers'], ['concrete', 'Concrete 4″']], e.mat)}${e.mat !== 'concrete' && window.QX_PAVERS ? (() => { const sp = QX_PAVERS.spec(e), c = QX_PAVERS.collection(sp.paver);
-        return pick('paver', 'Pavers', QX_PAVERS.COLLECTIONS.map(x => [x.key, x.name]), sp.paver) + pick('pattern', 'Pattern', c.patterns, sp.pattern) + pick('pcolor', 'Color', c.colors.map(k => [k, k]), sp.color); })() : ''}${e.pts ? num('dw', 'Width', e.w, 0.5, 3) + num('dd', 'Depth', e.d, 0.5, 3) + `<label>Size<span class="ro">${Math.round(Math.abs(e.pts.reduce((a, q, i) => { const r = e.pts[(i + 1) % e.pts.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0) / 2))} SF · ${e.pts.length} corners</span></label>` : num('w', 'Width', e.w, 1, 4) + num('d', 'Depth', e.d, 1, 4)}${num('wallH', 'Retaining wall height', e.wallH, 0.5, 0)}${Number(e.wallH) > 0 ? num('wallLen', 'Wall length (0 = all edges)', e.wallLen, 1, 0) + pick('steps', 'Block steps', [['1', 'Yes'], ['', 'None']], e.steps === false ? '' : '1') : ''}`;
+        return pick('paver', 'Pavers', QX_PAVERS.COLLECTIONS.map(x => [x.key, x.name]), sp.paver) + pick('pattern', 'Pattern', c.patterns, sp.pattern) + pick('pcolor', 'Color', c.colors.map(k => [k, k]), sp.color); })() : ''}${e.pts ? num('dw', 'Width', e.w, 0.5, 3) + num('dd', 'Depth', e.d, 0.5, 3) : num('w', 'Width', e.w, 1, 4) + num('d', 'Depth', e.d, 1, 4)}${pick('corners', 'Corners', [['', 'Square'], ['round', 'Rounded'], ['free', 'Free-flowing']], Number(e.round) >= 999 ? 'free' : Number(e.round) > 0 ? 'round' : '')}${isRound(e) && Number(e.round) < 999 ? num('round', 'Corner radius (ft)', e.round, 0.5, 0.5) : ''}${e.pts || isRound(e) ? (() => { const q = polyOf(e); return `<label>Size<span class="ro">${Math.round(Math.abs(q.reduce((a, v, i) => { const r = q[(i + 1) % q.length]; return a + v[0] * r[1] - r[0] * v[1]; }, 0) / 2))} SF${e.pts ? ` · ${e.pts.length} corners` : ''}</span></label>`; })() : ''}${num('wallH', 'Retaining wall height', e.wallH, 0.5, 0)}${Number(e.wallH) > 0 ? (isRound(e) ? '' : num('wallLen', 'Wall length (0 = all edges)', e.wallLen, 1, 0)) + pick('steps', 'Block steps', [['1', 'Yes'], ['', 'None']], e.steps === false ? '' : '1') : ''}`;
     } else if (e.type === 'deck') {
       const pts = e.pts, area = Math.abs(pts.reduce((a, q, i) => { const r = pts[(i + 1) % pts.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0) / 2);
       const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]);
@@ -3415,6 +3445,7 @@
       } else if (k === 'boxed') e.boxed = !!v;
       else if (k === 'steps') e.steps = !!v;
       else if (k === 'curve') e.curve = !!v;
+      else if (k === 'corners') e.round = v === 'free' ? 999 : v === 'round' ? (Number(e.round) > 0 && Number(e.round) < 999 ? Number(e.round) : 4) : 0;
       else {
         e[k] = v;
         if (e.type === 'porch') {
@@ -3537,7 +3568,7 @@
     const sections = [];
     S.els.forEach(e => {
       if (e.type === 'porch') sections.push({ id: e.id, kind: 'porch', hdoor: Number(e.hdoor) || 0, fireplace: e.fireplace || '', fireWall: e.fireWall || 'front', firePos: Number(e.firePos) || 0, fireStone: e.fireStone || 'gray', x: e.x, z: e.tie === 'free' ? e.z : 0, w: e.w, d: e.d, type: e.ptype, tie: e.tie, roof: e.roof, floor: e.floor, h: e.floor === 'deck' ? Number(e.h) || 0 : 0, wallH: e.wallH, enclose: e.enclose, cornerSide: e.cornerSide, sideGable: e.sideGable, gableEnd: e.gableEnd, pitch: Number(e.pitch) > 0 ? Number(e.pitch) : null, skirt: e.skirt || 'none', doorWall: e.doorWall || 'front', doorPos: e.doorPos ?? null, stairW: e.stairW || 4, landing: e.landing || 'none', steps: e.steps !== false, stairBox: S.els.find(x => x.of === e.id)?.boxed ? 'boxed' : 'open' });
-      if (e.type === 'patio') sections.push({ id: e.id, kind: 'patio', x: e.x, z: e.z, w: e.w, d: e.d, pts: e.pts || null, paver: e.paver || null, pattern: e.pattern || null, pcolor: e.pcolor || null, mat: e.mat, wallH: Number(e.wallH) || 0, wallLen: Number(e.wallLen) || 0, steps: false, walk: e.path ? { w: Number(e.pw) || 4, len: Math.round(walkLen(e)) } : null });
+      if (e.type === 'patio') sections.push({ id: e.id, kind: 'patio', x: e.x, z: e.z, w: e.w, d: e.d, pts: e.pts || isRound(e) ? polyOf(e) : null, paver: e.paver || null, pattern: e.pattern || null, pcolor: e.pcolor || null, mat: e.mat, wallH: Number(e.wallH) || 0, wallLen: Number(e.wallLen) || 0, steps: false, walk: e.path ? { w: Number(e.pw) || 4, len: Math.round(walkLen(e)) } : null });
     });
     // The house's first floor follows the highest porch that sits on a deck (each porch keeps its own height).
     const porchOnDeck = S.els.filter(e => e.type === 'porch' && e.floor === 'deck').sort((a, b) => (Number(b.h) || 0) - (Number(a.h) || 0))[0];
