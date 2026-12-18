@@ -314,6 +314,7 @@
       <button type="button" data-add="landing" title="Add a landing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/><path d="M12 18v3M9 21h6"/></svg><span>Landing</span></button>
       <button type="button" data-tool="poly" aria-pressed="false" title="Draw a deck corner by corner (P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l3-1 11-11-2-2L5 17z"/><path d="M14 6l2 2"/></svg><span>Draw deck</span></button>
       <button type="button" data-tool="poly" data-poly="walk" aria-pressed="false" title="Draw a paver walkway: click along its route and it bends through the points. Click the last point again to finish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21c0-7 6-6 6-11s4-5 8-6"/><path d="M9 21c0-6 6-5 6-10s2-4 5-4.500"/></svg><span>Walkway</span></button>
+      <button type="button" data-tool="poly" data-poly="patio" aria-pressed="false" title="Draw a free-flowing patio: click around its shape, then click the first point to finish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6c4-3 9-2 12 1s3 8-1 11-6 0-9 1-6-2-6-6 1-5 4-7z"/></svg><span>Draw patio</span></button>
       <button type="button" data-tool="bump" aria-pressed="false" title="Bump-out: click the side of a deck where it goes, then drag its sides to size it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15h6v-6h6v6h6"/></svg><span>Bump-out</span></button>
       <button type="button" data-tool="addpt" aria-pressed="false" title="Add a point: click a deck's edge where it goes, then drag it (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19L10 5l11 14z"/><circle cx="15.5" cy="12" r="2.6" fill="currentColor" stroke="none"/></svg><span>Add point</span></button>
     </div>
@@ -1859,6 +1860,7 @@
       draft.pts.forEach((p, i) => el('circle', { cx: p[0], cy: p[1], r: P * (i === draft.pts.length - 1 ? 7 : 4), fill: i === draft.pts.length - 1 ? '#1d758b' : '#fff', stroke: '#1d758b', 'stroke-width': P * 2, 'pointer-events': 'none' }));
     } else if (draft) {
       const all = draft.pts.concat(draft.hover ? [draft.hover] : []);
+      if (POLY_FOR === 'patio' && all.length >= 3) el('polygon', { points: ptsAttr(roundPts(all, 999)), fill: 'rgba(29,117,139,.12)', stroke: '#1d758b', 'stroke-width': P * 2, 'pointer-events': 'none' });
       el('polyline', { points: ptsAttr(all), fill: 'rgba(29,117,139,.08)', stroke: '#1d758b', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 5} ${P * 3}` });
       draft.pts.forEach((p, i) => el('circle', { cx: p[0], cy: p[1], r: P * (i === 0 ? 7 : 4), fill: i === 0 ? '#1d758b' : '#fff', stroke: '#1d758b', 'stroke-width': P * 2 }));
       // Each side's length as it is drawn, just outside the shape. The side being pulled out
@@ -2511,6 +2513,10 @@
       const H = ownHouse(), t = { pts }; tidyPts(t); H.outline = t.pts; H.outlineFrom = 'drawn'; delete H.roof; applyOutline(H);
       hsel = null; sel = null; setStatus('House drawn: drag a corner or a side to change it'); commit(); changed(); send3D(true); return;
     }
+    if (POLY_FOR === 'patio') {                     // a free-flowing patio round the corners clicked
+      const e = { id: nextId++, type: 'patio', mat: 'pavers', wallH: 0, wallLen: 0, steps: false, round: 999, pts }; tidyPts(e); syncBox(e);
+      S.els.push(e); sel = e.id; commit(); changed(); return;
+    }
     const e = { id: nextId++, type: 'deck', h: 3, pts }; S.els.push(e); sel = e.id; commit(); changed();
   }
   // Windows along the whole back of the house, every floor, in one click: one about every 7½′,
@@ -2609,6 +2615,7 @@
     if (b.dataset.tool === 'poly') POLY_FOR = b.dataset.poly || 'deck';
     setTool(b.dataset.tool);
     if (b.dataset.tool === 'poly') document.querySelectorAll('[data-tool="poly"]').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+    if (b.dataset.poly === 'patio') $('tip').textContent = 'Click around the patio’s shape: it rounds off as you go · click the first point (or press Enter) to finish · Backspace takes a point back';
     if (b.dataset.poly === 'walk') $('tip').textContent = 'Click along the walkway’s route: it bends through the points · click the last point again (or press Enter) to finish · Backspace takes a point back';
     if (STEP === 'house' && b.dataset.tool === 'poly') $('tip').textContent = 'Click each corner of the house · type a length and press Enter for an exact wall · Backspace takes a corner back · click the first corner to finish';
     if (STEP === 'house' && b.dataset.tool === 'addpt') $('tip').textContent = 'Click a side of the house where the new corner goes, then drag it · V or Esc to stop';
