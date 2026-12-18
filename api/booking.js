@@ -230,15 +230,18 @@ function blockedLead(lead) {
 }
 
 // ── No appointments in Tega Cay, SC (owner's rule) ───────────────────────────
-// The city or street saying Tega Cay is enough. Tega Cay shares ZIP 29708 with
-// Fort Mill and many of its homes give "Fort Mill" as the city, so a 29708
-// address is also looked up in the Census map of city limits (when the Census
-// geocoder knows the address; it doesn't know every one, and if it can't
-// answer the booking goes ahead).
+// The city or street saying Tega Cay is enough. Fort Mill is booked: an
+// address given as Fort Mill is never turned away (the owner's rule: only Tega
+// Cay is refused). Tega Cay shares ZIP 29708 with Fort Mill, so a 29708 address
+// given with some other city is looked up in the Census map of city limits
+// (when the Census geocoder knows the address; it doesn't know every one, and
+// if it can't answer the booking goes ahead).
 const TEGA_CAY = /\btega\s*cay\b/i
+const FORT_MILL = /\bfort\s*mill\b/i
 const TEGA_CAY_MESSAGE = "Sorry, we aren't taking appointments in Tega Cay."
 export async function inTegaCay(lead) {
   if (TEGA_CAY.test(lead.city) || TEGA_CAY.test(lead.street)) return true
+  if (FORT_MILL.test(lead.city)) return false
   if (lead.state !== 'SC' || !lead.zip.startsWith('29708')) return false
   try {
     const q = new URLSearchParams({ address: `${lead.street}, ${lead.city}, SC ${lead.zip}`, benchmark: 'Public_AR_Current', vintage: 'Current_Current', layers: 'Incorporated Places', format: 'json' })
