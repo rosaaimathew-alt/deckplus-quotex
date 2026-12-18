@@ -671,13 +671,15 @@
   // by its corner radius (round, in feet; 999 = free-flowing, as round as the sides allow).
   const patioCorners = (e) => e.pts || boxPts(e);
   const isRound = (e) => e.type === 'patio' && !e.path && Number(e.round) > 0;
-  function roundPts(P, r) {
+  function roundPts(P, r, keep) {
     const n = P.length; if (n < 3 || !(r > 0)) return P;
-    const sharp = (q) => q[1] < 0.3;                                  // corners on the house stay square
+    // corners on the house, or against stairs, a deck, a landing or a porch (keep), stay square
+    const sq = (i) => P[i][1] < 0.3 || (keep || []).includes(i);
     const out = [];
     P.forEach((q, i) => {
       const a = P[(i + n - 1) % n], b = P[(i + 1) % n], la = Math.hypot(a[0] - q[0], a[1] - q[1]), lb = Math.hypot(b[0] - q[0], b[1] - q[1]);
-      if (sharp(q) || la < 0.01 || lb < 0.01) { out.push([...q]); return; }
+      const sharp = (v) => sq(v === a ? (i + n - 1) % n : (i + 1) % n);
+      if (sq(i) || la < 0.01 || lb < 0.01) { out.push([...q]); return; }
       const u1 = [(a[0] - q[0]) / la, (a[1] - q[1]) / la], u2 = [(b[0] - q[0]) / lb, (b[1] - q[1]) / lb];
       const th = Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1])));
       if (th > Math.PI - 0.02) { out.push([...q]); return; }          // a point on a straight side
@@ -693,7 +695,7 @@
     const tidy = out.filter((q, i) => { const r2 = out[(i + 1) % out.length]; return Math.hypot(q[0] - r2[0], q[1] - r2[1]) > 0.02; });
     return tidy.length >= 3 ? tidy : P;
   }
-  const polyOf = (e) => e.type === 'deck' ? e.pts : e.type === 'landing' || e.type === 'yard' ? rectPts(e) : e.type === 'patio' ? (isRound(e) ? roundPts(patioCorners(e), Number(e.round)) : patioCorners(e)) : e.type === 'porch' ? boxPts(e) : stairFootprint(e);
+  const polyOf = (e) => e.type === 'deck' ? e.pts : e.type === 'landing' || e.type === 'yard' ? rectPts(e) : e.type === 'patio' ? (isRound(e) ? roundPts(patioCorners(e), Number(e.round), e.keep) : patioCorners(e)) : e.type === 'porch' ? boxPts(e) : stairFootprint(e);
   // A patio given its own corners (Add point) keeps x, z, w, d as the box round them, for its wall and steps.
   const shaped = (e) => e.type === 'deck' || (e.type === 'patio' && !!e.pts && !e.path);
   // ── Walkway: a paver path through the points clicked (path), pw wide, bending smoothly
@@ -729,8 +731,16 @@
     }
     e.pts = walkOutline(e); e.wkey = walkKey(e);
   }
+  // A rounded patio's corners that touch stairs coming down onto it, or a deck, landing or porch:
+  // they stay square, so the stairs still land on the patio and nothing leaves a gap.
+  function keepSquare(e) {
+    const C = patioCorners(e), near = S.els.filter(o => o !== e && (o.type === 'deck' || o.type === 'landing' || o.type === 'porch' || (o.type === 'stairs' && o.on !== e.id)))
+      .map(o => o.type === 'stairs' ? stairFootprint(o) : polyOf(o)).filter(P => P && P.length >= 3);
+    return C.map((q, i) => near.some(P => inPoly(q[0], q[1], P) || edges(P).some(([a, b]) => projSeg(q[0], q[1], a, b).d < 1.5)) ? i : -1).filter(i => i >= 0);
+  }
   function syncBox(e) {
     if (e.type === 'patio' && e.path) syncWalk(e);
+    if (isRound(e)) { const k = keepSquare(e); if (k.length) e.keep = k; else delete e.keep; } else if (e.type === 'patio') delete e.keep;
     if (e.type !== 'patio' || !e.pts) return;
     const xs = e.pts.map(q => q[0]), zs = e.pts.map(q => q[1]), x0 = Math.min(...xs), z0 = Math.min(...zs);
     e.x = (x0 + Math.max(...xs)) / 2; e.z = z0; e.w = Math.max(...xs) - x0; e.d = Math.max(...zs) - z0;
