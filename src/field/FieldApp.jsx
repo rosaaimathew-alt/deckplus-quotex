@@ -54,12 +54,19 @@ function TodayScreen() {
   const subAsks = useMemo(() => {
     const byId = new Map(jobs.map(j => [String(j.p.id), j]))
     const onJobs = (subTasks || []).map(t => ({ t, j: byId.get(String(t.proposalId)) })).filter(x => x.j)
-    return [
-      ...onJobs.filter(({ t }) => needsInspection(t))
-        .map(({ t, j }) => ({ t, j, why: `Schedule inspection · ${t.title} ${statusKey(t) === 'done' ? 'done' : 'almost done'} (${subNameOf(t, subs)})` })),
-      ...(late ? onJobs.filter(({ t }) => missingTodaysPhotos(t))
-        .map(({ t, j }) => ({ t, j, why: `No photos today · ${t.title} (${subNameOf(t, subs)})` })) : []),
-    ]
+    // One card per job, however many of its subs are waiting (several subs done on one job was several cards)
+    const byJob = new Map()
+    const put = (j, kind, t) => { const k = String(j.p.id); if (!byJob.has(k)) byJob.set(k, { j, insp: [], photos: [] }); byJob.get(k)[kind].push(t) }
+    onJobs.forEach(({ t, j }) => { if (needsInspection(t)) put(j, 'insp', t) })
+    if (late) onJobs.forEach(({ t, j }) => { if (missingTodaysPhotos(t)) put(j, 'photos', t) })
+    return [...byJob.values()].map(({ j, insp, photos }) => {
+      const parts = []
+      if (insp.length === 1) { const t = insp[0]; parts.push(`Schedule inspection · ${t.title} ${statusKey(t) === 'done' ? 'done' : 'almost done'} (${subNameOf(t, subs)})`) }
+      else if (insp.length) parts.push(`Schedule inspections · ${insp.length} subs ready: ${insp.map(t => t.title).join(', ')}`)
+      if (photos.length === 1) parts.push(`No photos today · ${photos[0].title} (${subNameOf(photos[0], subs)})`)
+      else if (photos.length) parts.push(`No photos today · ${photos.map(t => t.title).join(', ')}`)
+      return { j, why: parts.join(' — ') }
+    })
   }, [jobs, subTasks, subs, late])
 
   const { now, week } = useMemo(() => {
@@ -118,7 +125,7 @@ function TodayScreen() {
 
       <div className="space-y-2.5">
         <h2 className="text-sm font-bold uppercase tracking-wide text-gray-500">Needs you now</h2>
-        {subAsks.map(({ t, j, why }, i) => <JobRow key={`${t.id}-${i}`} j={j} tone="amber" sub={why} />)}
+        {subAsks.map(({ j, why }) => <JobRow key={`sub-${j.p.id}`} j={j} tone="amber" sub={why} />)}
         {now.length + subAsks.length === 0 ? (
           <Card className="p-5 flex items-center gap-3">
             <CheckCircle2 size={26} className="text-green-500 shrink-0" />
