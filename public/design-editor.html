@@ -628,7 +628,7 @@
   // A porch and its 1′ roof overhang never cut through a window: slide it the least distance so
   // each window is either clear of the overhang or wholly inside the porch walls.
   function fitPorch(e, dir = 0) {
-    if (!e || e.type !== 'porch' || e.tie === 'free' || !HWIN.length) return false;
+    if (!e || e.type !== 'porch' || e.tie === 'free' || sideWall(e) || !HWIN.length) return false;   // the back wall's windows only
     const bad = (x) => HWIN.some(([a, b]) => !(b <= x - e.w / 2 - 1 || a >= x + e.w / 2 + 1 || (a >= x - e.w / 2 && b <= x + e.w / 2)));
     if (!bad(e.x)) return false;
     const cands = [];
@@ -695,7 +695,41 @@
     const tidy = out.filter((q, i) => { const r2 = out[(i + 1) % out.length]; return Math.hypot(q[0] - r2[0], q[1] - r2[1]) > 0.02; });
     return tidy.length >= 3 ? tidy : P;
   }
-  const polyOf = (e) => e.type === 'deck' ? e.pts : e.type === 'landing' || e.type === 'yard' ? rectPts(e) : e.type === 'patio' ? (isRound(e) ? roundPts(patioCorners(e), Number(e.round), e.keep) : patioCorners(e)) : e.type === 'porch' ? boxPts(e) : stairFootprint(e);
+  // A porch on a side wall of the house (e.wall 'left' | 'right'): kept in its own frame, x along
+  // that wall and z out from it, exactly like a porch on the back wall; the frame turns it onto
+  // the side. Left: local x runs toward the yard along the left wall; right: away from it.
+  function houseSides() {
+    const o = S.house?.outline?.length >= 3 ? S.house.outline : null;
+    if (o) { const xs = o.map(q => q[0]); return [Math.min(...xs), Math.max(...xs)]; }
+    const W = S.house?.wallWidthFt || 44; return [-W / 2, W / 2];
+  }
+  const sideWall = (e) => e?.type === 'porch' && e.tie !== 'free' && (e.wall === 'left' || e.wall === 'right') ? e.wall : null;
+  function frameFor(e) {
+    if (e?.type === 'stairs' && e.of != null) e = S.els.find(o => o.id === e.of);
+    const w = sideWall(e); if (!w) return null;
+    const [x0, x1] = houseSides();
+    return w === 'left' ? { ox: x0, oz: 0, a: 90, c: 0, s: 1 } : { ox: x1, oz: 0, a: -90, c: 0, s: -1 };
+  }
+  const toWorld = (F, q) => [F.ox + q[0] * F.c - q[1] * F.s, F.oz + q[0] * F.s + q[1] * F.c];
+  const toLocal = (F, x, z) => [(x - F.ox) * F.c + (z - F.oz) * F.s, -(x - F.ox) * F.s + (z - F.oz) * F.c];
+  // Which house wall a porch dragged to (wx, wz) goes on: beside the house past a corner, a side
+  // wall; out in the yard, the back. On a new wall it centres on the pointer (whole feet), along the
+  // wall only (it never runs past the back corner). → whether it changed walls.
+  function wallSwitch(e, [wx, wz], drag) {
+    const [x0, x1] = houseSides(), cur = sideWall(e) || 'back';
+    const want = wz < -1 && wx < x0 + 1 ? 'left' : wz < -1 && wx > x1 - 1 ? 'right' : wz > 1.5 ? 'back' : cur;
+    if (want === cur) return false;
+    const x0p = e.x;
+    if (want === 'back') { delete e.wall; e.x = snapV(wx); }
+    else { e.wall = want; if (e.tie === 'roof') e.tie = 'wall'; e.x = want === 'left' ? Math.min(-e.w / 2, snapV(wz)) : Math.max(e.w / 2, snapV(-wz)); }
+    e.z = 0; e.doorPos = null; delete PDOOR[e.id];
+    S.els.forEach(o => { if (o.type === 'stairs' && o.of === e.id) o.x += e.x - x0p; });   // its steps come along
+    const F = frameFor(e); drag.snap0 = JSON.stringify(e); drag.f0 = F ? toLocal(F, wx, wz) : [wx, wz];   // carry on dragging from here
+    return true;
+  }
+  const frameAttr = (F) => F ? { transform: `translate(${F.ox} ${F.oz}) rotate(${F.a})` } : {};
+  const porchPts = (e) => { const F = frameFor(e), b = boxPts(e); return F ? b.map(q => toWorld(F, q)) : b; };
+  const polyOf = (e) => e.type === 'deck' ? e.pts : e.type === 'landing' || e.type === 'yard' ? rectPts(e) : e.type === 'patio' ? (isRound(e) ? roundPts(patioCorners(e), Number(e.round), e.keep) : patioCorners(e)) : e.type === 'porch' ? porchPts(e) : stairFootprint(e);
   // A patio given its own corners (Add point) keeps x, z, w, d as the box round them, for its wall and steps.
   const shaped = (e) => e.type === 'deck' || (e.type === 'patio' && !!e.pts && !e.path);
   // ── Walkway: a paver path through the points clicked (path), pw wide, bending smoothly
@@ -1143,10 +1177,12 @@
     const ids = S.els.filter(e => e.of == null).map(e => e.id);
     multi = ids.length > 1 ? ids : []; if (!ids.includes(sel)) sel = ids[0] ?? null; setTool('select'); changed(false);
   }
-  function stairFootprint(e) {
+  function stairFootprint(e, local = false) {
     { const i = stairInfo(e); if (i.run) return runPoly(i.run, Math.max(i.len, 0.6)); }
     const info = stairInfo(e), c = Math.cos(rad(e.rot)), s = Math.sin(rad(e.rot)), hw = e.w / 2, L = Math.max(info.len, 0.6);
-    return [[-hw, 0], [hw, 0], [hw, L], [-hw, L]].map(([u, v]) => [e.x + u * c + v * s, e.z - u * s + v * c]);
+    const pts = [[-hw, 0], [hw, 0], [hw, L], [-hw, L]].map(([u, v]) => [e.x + u * c + v * s, e.z - u * s + v * c]);
+    const F = !local && frameFor(e);                 // a side porch's steps stand in its frame
+    return F ? pts.map(q => toWorld(F, q)) : pts;
   }
 
   // The proposal's layout replaces the sample before history starts.
@@ -1378,7 +1414,7 @@
       }
       edgeLabels(flood ? [[L, 0], [R, 0], [R, Bz], [L, Bz]] : outline, e);
     }
-    const frameLayer = el('g', { 'pointer-events': 'none' });
+    let frameLayer = el('g', { 'pointer-events': 'none' });
     let postNo = 0;
     const clipLine = (pts, axis, v) => {
       const hits = [];
@@ -1558,7 +1594,7 @@
     };
     // Dimension lines outside each side (not along the house: the opposite side gives that
     // length): extension lines, a dimension line with 45° ticks, and the length on a halo.
-    const dimLayer = el('g', { 'pointer-events': 'none' });
+    let dimLayer = el('g', { 'pointer-events': 'none' });
     const stairPolys = S.els.filter(o => o.type === 'stairs').map(stairFootprint);
     const edgeLabels = (pts, self) => edges(pts).forEach(([a, b]) => {
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1.5) return;
@@ -1583,12 +1619,16 @@
         stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', 'stroke-linejoin': 'round', transform: `rotate(${up} ${tx} ${tz})` }, g);
       t.textContent = fmt(L);
     });
+    const FL0 = frameLayer, DL0 = dimLayer;
     order.forEach(e => {
-      const grp = el('g', { 'data-id': e.id, style: 'cursor:move', ...(ROOF && e.type !== 'porch' ? { opacity: 0.25 } : {}) });
+      // a side porch's framing marks and dimensions are drawn in its frame too
+      frameLayer = FL0; dimLayer = DL0;
+      { const F = frameFor(e); if (F) { frameLayer = el('g', frameAttr(F), FL0); dimLayer = el('g', frameAttr(F), DL0); } }
+      const grp = el('g', { 'data-id': e.id, style: 'cursor:move', ...(ROOF && e.type !== 'porch' ? { opacity: 0.25 } : {}), ...frameAttr(frameFor(e)) });
       if (ROOF && e.type === 'porch') { drawRoofPlan(e, grp); return; }
       if (e.type === 'yard') { drawYard(e, grp); return; }
       if (e.type === 'porch' || e.type === 'patio') {
-        const pts = polyOf(e), [cx, cz] = centroid(pts);
+        const pts = e.type === 'porch' ? boxPts(e) : polyOf(e), [cx, cz] = centroid(pts);
         if (e.type === 'porch') {
           const ov = 1, z0 = e.tie === 'free' ? e.z - ov : e.z - roofFlood(e);
           el('rect', { x: e.x - e.w / 2 - ov, y: z0, width: e.w + 2 * ov, height: e.z + e.d + ov - z0, fill: 'none', stroke: '#7a7a7a', 'stroke-width': P * 1.2, 'stroke-dasharray': `${P * 6} ${P * 4}` }, grp);
@@ -1681,7 +1721,7 @@
         const t = el('text', { x: far[0] + c0.mt[0] / ml * 1.3, y: far[1] + c0.mt[1] / ml * 1.3, 'font-size': PT * 11, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#1a1c38', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600 }, grp);
         t.textContent = `DN ${info.n - 1} treads`;
       } else {
-        const info = stairInfo(e), pts = stairFootprint(e);
+        const info = stairInfo(e), pts = stairFootprint(e, true);
         el('polygon', { points: ptsAttr(pts), fill: '#ffffff', stroke: '#1a1c38', 'stroke-width': P * 2 }, grp);
         const c = Math.cos(rad(e.rot)), s = Math.sin(rad(e.rot)), W = (u, v) => [e.x + u * c + v * s, e.z - u * s + v * c];
         for (let k = 1; k < info.n; k++) { const a = W(-e.w / 2, k * RUN), b = W(e.w / 2, k * RUN); el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#1a1c38', 'stroke-width': P * 1 }, grp); }
@@ -1693,7 +1733,8 @@
         if (!info.host) { const w = W(0, -0.6); const tw = el('text', { x: w[0], y: w[1], 'font-size': PT * 11, 'text-anchor': 'middle', fill: '#b03a2e', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, grp); tw.textContent = 'not attached'; }
       }
     });
-    S.els.filter(e => e.type === 'porch' && PDOOR[e.id]).forEach(e => { const grp = el('g', { 'pointer-events': 'none' });
+    frameLayer = FL0; dimLayer = DL0;
+    S.els.filter(e => e.type === 'porch' && PDOOR[e.id]).forEach(e => { const grp = el('g', { 'pointer-events': 'none', ...frameAttr(frameFor(e)) });
       const dr = doorPts(e, PDOOR[e.id]), half = e.ptype === 'open' ? (e.stairW || 4) / 2 : 1.5;
       const [a, b] = [[dr.c[0] - dr.t[0] * half, dr.c[1] - dr.t[1] * half], [dr.c[0] + dr.t[0] * half, dr.c[1] + dr.t[1] * half]];
       el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#f1f5f9', 'stroke-width': P * 5 }, grp);
@@ -1819,16 +1860,17 @@
       }
       if (e.type === 'stairs' && e.of == null) stairEnds(e).forEach((q, k) =>
         el('rect', { x: q[0] - hs * 0.4, y: q[1] - hs * 0.4, width: hs * 0.8, height: hs * 0.8, fill: '#fff', stroke: '#1d758b', 'stroke-width': P * 2, 'data-h': `se${k}`, style: 'cursor:ew-resize' }));
+      const HG = frameFor(e) ? el('g', frameAttr(frameFor(e))) : undefined;   // a side porch's handles turn with it
       if (e.type === 'porch' && PDOOR[e.id] && !CUSTOMER) {
         const dr = doorPts(e, PDOOR[e.id]);
-        el('circle', { cx: dr.c[0], cy: dr.c[1], r: hs * 0.62, fill: '#b03a2e', stroke: '#fff', 'stroke-width': P * 2, 'data-h': 'door', style: 'cursor:grab' });
+        el('circle', { cx: dr.c[0], cy: dr.c[1], r: hs * 0.62, fill: '#b03a2e', stroke: '#fff', 'stroke-width': P * 2, 'data-h': 'door', style: 'cursor:grab' }, HG);
       }
       if (e.type === 'porch' && e.fireplace && !CUSTOMER) {
         const c = fireAt(e);
-        el('circle', { cx: c[0], cy: c[1], r: hs * 0.62, fill: '#c2410c', stroke: '#fff', 'stroke-width': P * 2, 'data-h': 'fire', style: 'cursor:grab' });
+        el('circle', { cx: c[0], cy: c[1], r: hs * 0.62, fill: '#c2410c', stroke: '#fff', 'stroke-width': P * 2, 'data-h': 'fire', style: 'cursor:grab' }, HG);
       }
       if (e.type === 'porch' || (e.type === 'patio' && !e.pts)) {
-        el('rect', { x: e.x + e.w / 2 - hs / 2, y: e.z + e.d - hs / 2, width: hs, height: hs, fill: '#fff', stroke: '#1d758b', 'stroke-width': P * 2, 'data-h': 'box', style: 'cursor:nwse-resize' });
+        el('rect', { x: e.x + e.w / 2 - hs / 2, y: e.z + e.d - hs / 2, width: hs, height: hs, fill: '#fff', stroke: '#1d758b', 'stroke-width': P * 2, 'data-h': 'box', style: 'cursor:nwse-resize' }, HG);
       }
       // rotation handle: beyond the element in its facing direction
       const [cx, cz] = e.type === 'stairs' ? [e.x, e.z] : centroid(pts);
@@ -2139,7 +2181,7 @@
         sel = hit.id; drag = { kind: 'group', f0: [x, z], ...groupItems() };
       } else if (hit && ev.altKey) {                         // Alt/Option-drag: drag a copy, leave the original
         const c = JSON.parse(JSON.stringify(hit)); c.id = nextId++; S.els.push(c); sel = c.id; drag = { kind: 'move', e: c, f0: [x, z], snap0: JSON.stringify(c), L: snapLines([c.id]) };
-      } else if (hit) { multi = []; sel = hit.id; drag = { kind: 'move', e: hit, f0: [x, z], snap0: JSON.stringify(hit), L: snapLines([hit.id], hit), riders: hit.type === 'patio' ? S.els.filter(o => o.on === hit.id).map(o => ({ o, x: o.x, z: o.z })) : [] }; }
+      } else if (hit) { multi = []; sel = hit.id; drag = { kind: 'move', e: hit, f0: frameFor(hit) ? toLocal(frameFor(hit), x, z) : [x, z], snap0: JSON.stringify(hit), L: snapLines([hit.id], hit), riders: hit.type === 'patio' ? S.els.filter(o => o.on === hit.id).map(o => ({ o, x: o.x, z: o.z })) : [] }; }
       else if (ev.shiftKey && !spaceDown) drag = { kind: 'marq', a: [x, z], b: [x, z] };       // Shift-drag on the plan: a box round the pieces to pick
       else { sel = null; multi = []; drag = { kind: 'pan', s0: [ev.clientX, ev.clientY], vb0: { ...vb } }; }
     }
@@ -2161,7 +2203,10 @@
     if (tool === 'addpt' && !drag) { const [x, z] = toFt(ev); edgeHover = deckEdgeAt(x, z); drawPlan(); return; }
     if (tool === 'bump' && !drag) { const [x, z] = toFt(ev); edgeHover = bumpEdge(x, z); drawPlan(); return; }
     if (!drag) return;
-    const [x, z] = toFt(ev), e = drag.e;
+    let [x, z] = toFt(ev); const e = drag.e, W0 = [x, z];
+    // A porch on the house goes round the corner onto a side wall (and back) when dragged there
+    if (drag.kind === 'move' && e?.type === 'porch' && e.tie !== 'free' && wallSwitch(e, W0, drag)) { changed(false); return; }
+    { const F = e && drag.kind !== 'group' && frameFor(e); if (F) [x, z] = toLocal(F, x, z); }   // a side porch moves in its own frame
     if (drag.kind === 'pan') { const r = svg.getBoundingClientRect(), k = vb.w / r.width; vb.x = drag.vb0.x - (ev.clientX - drag.s0[0]) * k; vb.z = drag.vb0.z - (ev.clientY - drag.s0[1]) * k; drawPlan(); return; }
     if (drag.kind === 'marq') { drag.b = [x, z]; drawPlan(); return; }
     if (drag.kind === 'group') { const gb = drag.items.filter(i => i.e.type !== 'stairs').flatMap(i => polyOf(i.o)), L = drag.L || (drag.L = snapLines(drag.items.map(i => i.e.id)));
@@ -2176,6 +2221,7 @@
         else { const sh = snapShift(polyOf(o), dx, dz, drag.L); e.x = o.x + sh[0]; e.z = o.z + sh[1]; }
       }
       else if (e.type === 'yard') { const g = [snapV(o.x + dx, 0.5) - o.x, snapV(o.z + dz, 0.5) - o.z], sh = YARD[e.kind]?.round ? g : snapShift(polyOf(o), dx, dz, drag.L, g); e.x = o.x + sh[0]; e.z = Math.max(0.5, o.z + sh[1]); }
+      else if (e.type === 'porch' && sideWall(e)) { const v = o.x + snapV(dx), was = e.x; e.x = sideWall(e) === 'left' ? Math.min(-e.w / 2, v) : Math.max(e.w / 2, v); e.z = 0; S.els.forEach(q => { if (q.type === 'stairs' && q.of === e.id) q.x += e.x - was; }); }   // slides along its side wall, steps and all
       else if (e.type === 'porch') { const sh = snapShift(boxPts(o), dx, e.tie === 'free' ? dz : 0, drag.L); e.x = o.x + sh[0]; e.z = e.tie === 'free' ? Math.max(2, o.z + sh[1]) : 0; }
       else if (e.type === 'patio' && o.pts) { const gs = snapShift(o.pts, dx, dz, drag.L), ddx = gs[0], ddz = Math.max(-Math.min(...o.pts.map(p => p[1])), gs[1]); e.pts = o.pts.map(p => [p[0] + ddx, p[1] + ddz]); syncBox(e); }
       else if (e.type === 'patio') { const sh = snapShift(boxPts(o), dx, dz, drag.L); e.x = o.x + sh[0]; e.z = Math.max(0, o.z + sh[1]); }
@@ -3389,7 +3435,7 @@
         + pick('floor', 'Sits on', [['deck', 'New PT deck'], ['patio', 'Patio / slab']], e.floor)
         + (e.floor === 'deck' ? num('h', 'Floor height', e.h, 0.5, 1) : '')
         + num('wallH', 'Wall height', e.wallH, 0.5, 8))
-        + grp('Roof', pick('tie', 'Roof connection', [['wall', 'Wall tie'], ['roof', 'Roof tie'], ['free', 'Freestanding']], e.tie)
+        + grp('Roof', (e.tie !== 'free' ? pick('wall', 'House wall', [['back', 'Back'], ['left', 'Left side'], ['right', 'Right side']], e.wall || 'back') : '') + pick('tie', 'Roof connection', [['wall', 'Wall tie'], ['roof', 'Roof tie', !!sideWall(e)], ['free', 'Freestanding']], e.tie)
         + pick('roof', 'Roof style', [['shed', 'Shed', free], ['gable', 'Gable'], ['semivault', 'Semi-vault'], ['hip', 'Hip', free]], e.roof)
         + pick('pitch', 'Roof pitch', [['', `Standard (${e.roof === 'shed' ? (e.tie === 'roof' ? 'fits the tie-in' : '3/12') : '6/12'})`], ...[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map(v => [v, `${v}/12`])], Number(e.pitch) > 0 ? Number(e.pitch) : '')
         + (free ? num('z', 'From house', e.z, 0.5, 2) : '')
@@ -3466,7 +3512,9 @@
       else {
         e[k] = v;
         if (e.type === 'porch') {
-          if (k === 'tie') { if (v === 'free') { if (e.roof === 'shed' || e.roof === 'hip') e.roof = 'gable'; e.z = Math.max(e.z || 0, 6); e.enclose = 'front2'; } else e.z = 0; }
+          if (k === 'tie') { if (v === 'free') { if (e.roof === 'shed' || e.roof === 'hip') e.roof = 'gable'; e.z = Math.max(e.z || 0, 6); e.enclose = 'front2'; delete e.wall; } else e.z = 0; }
+          // onto a side wall: flush with the back corner of the house, tied to that wall
+          if (k === 'wall') { if (v === 'back') { delete e.wall; e.x = 0; } else { e.x = (v === 'left' ? -1 : 1) * e.w / 2; if (e.tie === 'roof') e.tie = 'wall'; } e.z = 0; e.doorPos = null; }
           if (k === 'ptype') e.gableEnd = null;
           if (k === 'doorWall' || k === 'enclose' || k === 'cornerSide' || k === 'ptype') e.doorPos = null;
           // the fireplace and the door never share a wall: whichever was just set stays, the other moves
@@ -3584,7 +3632,7 @@
       stairs.push({ x: e.x, z: e.z, rot: e.rot, w: e.w, top: i.top, bottom: i.bottom, n: i.n, rise: i.rise, foot: !!i.foot, boxed: !!e.boxed, block: e.on != null }); });
     const sections = [];
     S.els.forEach(e => {
-      if (e.type === 'porch') sections.push({ id: e.id, kind: 'porch', hdoor: Number(e.hdoor) || 0, fireplace: e.fireplace || '', fireWall: e.fireWall || 'front', firePos: Number(e.firePos) || 0, fireStone: e.fireStone || 'gray', x: e.x, z: e.tie === 'free' ? e.z : 0, w: e.w, d: e.d, type: e.ptype, tie: e.tie, roof: e.roof, floor: e.floor, h: e.floor === 'deck' ? Number(e.h) || 0 : 0, wallH: e.wallH, enclose: e.enclose, cornerSide: e.cornerSide, sideGable: e.sideGable, gableEnd: e.gableEnd, pitch: Number(e.pitch) > 0 ? Number(e.pitch) : null, skirt: e.skirt || 'none', doorWall: e.doorWall || 'front', doorPos: e.doorPos ?? null, stairW: e.stairW || 4, landing: e.landing || 'none', steps: e.steps !== false, stairBox: S.els.find(x => x.of === e.id)?.boxed ? 'boxed' : 'open' });
+      if (e.type === 'porch') sections.push({ id: e.id, kind: 'porch', wall: sideWall(e) || 'back', hdoor: Number(e.hdoor) || 0, fireplace: e.fireplace || '', fireWall: e.fireWall || 'front', firePos: Number(e.firePos) || 0, fireStone: e.fireStone || 'gray', x: e.x, z: e.tie === 'free' ? e.z : 0, w: e.w, d: e.d, type: e.ptype, tie: e.tie, roof: e.roof, floor: e.floor, h: e.floor === 'deck' ? Number(e.h) || 0 : 0, wallH: e.wallH, enclose: e.enclose, cornerSide: e.cornerSide, sideGable: e.sideGable, gableEnd: e.gableEnd, pitch: Number(e.pitch) > 0 ? Number(e.pitch) : null, skirt: e.skirt || 'none', doorWall: e.doorWall || 'front', doorPos: e.doorPos ?? null, stairW: e.stairW || 4, landing: e.landing || 'none', steps: e.steps !== false, stairBox: S.els.find(x => x.of === e.id)?.boxed ? 'boxed' : 'open' });
       if (e.type === 'patio') sections.push({ id: e.id, kind: 'patio', x: e.x, z: e.z, w: e.w, d: e.d, pts: e.pts || isRound(e) ? polyOf(e) : null, paver: e.paver || null, pattern: e.pattern || null, pcolor: e.pcolor || null, mat: e.mat, wallH: Number(e.wallH) || 0, wallLen: Number(e.wallLen) || 0, steps: false, walk: e.path ? { w: Number(e.pw) || 4, len: Math.round(walkLen(e)) } : null });
     });
     // The house's first floor follows the highest porch that sits on a deck (each porch keeps its own height).
@@ -4207,7 +4255,7 @@
     });
   }
   if (window.qxSheets) {
-    SHEETS = window.qxSheets({ S, polyOf, edges, elH, beamPlan, stairInfo, renderModel, fmt, porchColumns, transitionsOf, JOIST_OC, RUN, RAIL_H, RAIL_SECTION, design: DESIGN,
+    SHEETS = window.qxSheets({ S, polyOf: (e) => e.type === 'porch' ? boxPts(e) : polyOf(e), edges, elH, beamPlan, stairInfo, renderModel, fmt, porchColumns, transitionsOf, JOIST_OC, RUN, RAIL_H, RAIL_SECTION, design: DESIGN,
       names: () => { const l = OPTS?.lines.find(x => x.key === S.build.decking), c = l?.colors.find(x => x.key === S.build.color);
         return { decking: [l?.label, c?.name].filter(Boolean).join(', ') || 'Deck boards', rail: (RAIL_OPTS.find(([k]) => k === S.build.rail) || [])[1] || 'Railing' }; } });
     $('b-takeoff')?.addEventListener('click', () => SHEETS.openTakeoff());

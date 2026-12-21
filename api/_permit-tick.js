@@ -251,7 +251,8 @@ async function saveReading(ctx, orgId, p, r) {
 
 // The same, for a reading built some other way (the inspection emails,
 // api/_inspection-inbox.js): step(prev countyPermit) → { reading, dropped,
-// passed, finals } or null when nothing changes. → whether the job was written.
+// passed, unpassed, finals } or null when nothing changes (unpassed: stages
+// the new reading no longer passes, e.g. a guessed pass a fail notice undid). → whether the job was written.
 export async function saveJobReading(ctx, orgId, p, step) {
   const { sb } = ctx
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -260,13 +261,14 @@ export async function saveJobReading(ctx, orgId, p, step) {
     const before = { ...row.data, id: row.data?.id ?? p.id }
     const out = step(before.countyPermit)
     if (!out) return false
-    const { reading: next, dropped = [], passed = [] } = out
+    const { reading: next, dropped = [], passed = [], unpassed = [] } = out
     const jd = before.jobData || {}
     const changes = {}
     if (dropped.length) changes.permitHistory = addToHistory(jd.permitHistory, dropped)
     const ticked = jd.completedStages || []
     const add = passed.filter(k => !ticked.includes(k))
-    if (add.length) changes.completedStages = [...ticked, ...add]
+    const take = unpassed.filter(k => ticked.includes(k))
+    if (add.length || take.length) changes.completedStages = [...ticked.filter(k => !take.includes(k)), ...add]
     let after = { ...before, countyPermit: next, ...(Object.keys(changes).length ? { jobData: { ...jd, ...changes } } : {}) }
     // Every final passed: off the board, ready for the office's close-out
     const finals = out.finals ? finaledChanges(after) : null

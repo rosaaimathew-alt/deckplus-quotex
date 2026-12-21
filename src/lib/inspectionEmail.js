@@ -14,6 +14,9 @@
 //   "Your inspector is en route … Permit: RES-ELC-26-025983 Date: 12/15/2026
 //    Inspector: John Leaird … Type: RF - Rough Inspection"
 //   "Project Number: RES-ADD-26-001287 Please find your Certificate of Completion attached."
+// Since Dec 17 the result notice carries the site address before the date
+// ("…Inspection Result Information: Address: 8907 CROSSTIMBERS DR … Date: …")
+// and passes are emailed too, not only fails.
 //
 // The county emails a result only when an inspection FAILS. A pass sends
 // nothing, so an "en route" visit with no fail notice by the next day is
@@ -31,7 +34,7 @@ const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim()
 export function parseInspectionEmail({ subject, body, gmail_id: gmailId, received_at: receivedAt } = {}) {
   const text = flat(`${subject || ''} ${body || ''}`)
   const id = `email-${gmailId || ''}`
-  const result = text.match(new RegExp(`numbered\\s+${RECORD}\\s+Inspection Result Information:\\s*Date:\\s*(\\d{1,2}/\\d{1,2}/\\d{4})\\s*Type:\\s*([A-Z]{1,4})\\s*-\\s*(.+?)\\s+Result:\\s*(.+?)\\s+Comments:\\s*(.*?)\\s*Inspector\\s*:\\s*(.*?)\\s*Inspector Phone`, 'i'))
+  const result = text.match(new RegExp(`numbered\\s+${RECORD}\\s+Inspection Result Information:\\s*(?:Address:\\s*.*?\\s+)?Date:\\s*(\\d{1,2}/\\d{1,2}/\\d{4})\\s*Type:\\s*([A-Z]{1,4})\\s*-\\s*(.+?)\\s+Result:\\s*(.+?)\\s+Comments:\\s*(.*?)\\s*Inspector\\s*:\\s*(.*?)\\s*Inspector Phone`, 'i'))
   if (result) {
     const [, record, date, code, name, outcome, comments, inspector] = result
     const at = isoDate(date)

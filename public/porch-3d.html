@@ -504,7 +504,20 @@
   }
   const WING = 14;                                    // depth of the house wing beside a corner porch
   const offHouse = (s) => s.kind === 'patio' || (s.kind === 'porch' && s.tie === 'free');
-  const rect = (s) => ({ x0: s.x - s.w / 2, x1: s.x + s.w / 2, z0: offHouse(s) ? s.z : 0, z1: (offHouse(s) ? s.z : 0) + s.d });
+  // A porch on a side wall of the house: built in its own frame (x along that wall, z out from
+  // it, like a back-wall porch) and turned onto the side. HSIDES: the house's side walls, set by buildHouse.
+  const sideOf = (s) => s && s.kind === 'porch' && s.tie !== 'free' && (s.wall === 'left' || s.wall === 'right') ? s.wall : null;
+  let HSIDES = [-22, 22];
+  const sideFrame = (s) => { const w = sideOf(s); return w ? { x: w === 'left' ? HSIDES[0] : HSIDES[1], ry: w === 'left' ? -Math.PI / 2 : Math.PI / 2, c: 0, s: w === 'left' ? 1 : -1 } : null; };
+  const rect = (s) => {
+    const F = sideFrame(s);
+    if (F) {                                  // the side porch's footprint, turned onto its wall
+      const q = [[s.x - s.w / 2, 0], [s.x + s.w / 2, 0], [s.x + s.w / 2, s.d], [s.x - s.w / 2, s.d]].map(([u, v]) => [F.x - v * F.s, u * F.s]);
+      const xs = q.map(p => p[0]), zs = q.map(p => p[1]);
+      return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+    }
+    return { x0: s.x - s.w / 2, x1: s.x + s.w / 2, z0: offHouse(s) ? s.z : 0, z1: (offHouse(s) ? s.z : 0) + s.d };
+  };
   const ROOF_LABEL = { shed: 'Shed roof', gable: 'Gable roof', semivault: 'Semi-vaulted roof', hip: 'Hip roof' };
   const TIE_LABEL = { wall: 'Wall tie', roof: 'Roof tie', free: 'Freestanding' };
   // Gable end infill: the estimate's glass gable ends, else siding (screen porches default to screen).
@@ -2859,7 +2872,7 @@
     // A gable, semi-vault or hip porch tied into the house roof sets the house eave, so the
     // gutters, soffits and 1′ overhangs of house, porch and wing all run at one level.
     att.forEach(s => { if (s.kind === 'porch' && s.tie === 'roof' && s.roof !== 'shed' && matchE == null) matchE = porchGeom(s).beamTop; });
-    att.forEach(s => {
+    [...att, ...S.sections.filter(sideOf)].forEach(s => {
       if (s.kind !== 'porch') return;
       const g = porchGeom(s);
       // Roof-tie shed: the house eave sits where the porch rafters (3/12 min) reach the wall,
@@ -2870,7 +2883,7 @@
       E = Math.max(E, top + 1.3);
     });
     if (matchE != null) {
-      const need = att.filter(s => s.kind === 'porch' && (s.tie === 'wall' || (s.tie === 'roof' && s.roof === 'shed'))).length;
+      const need = [...att, ...S.sections.filter(sideOf)].filter(s => s.kind === 'porch' && (s.tie === 'wall' || (s.tie === 'roof' && s.roof === 'shed'))).length;
       E = need || stories > 1 ? Math.max(E, matchE) : matchE;          // wall-tie / shed-tie porches (or an upper story) need the wall higher
     }
     const fTop = hs?.walkout ? 0.8 : Math.min(Math.max(FF - 0.6, 0.8), 2.6);   // a walkout shows its lower level
@@ -2878,6 +2891,7 @@
     // A house with its real outline and a hip roof (Google's measurements, or drawn): walls along
     // the outline and the roof built from it (outlineHouse). Otherwise the box house below.
     const OL = outlineRoofOk(hs) ? hs.outline : null;
+    HSIDES = OL ? [Math.min(...OL.map(q => q[0])), Math.max(...OL.map(q => q[0]))] : [hx - HW / 2, hx + HW / 2];
     let CG = [], ridgeTop = 0, OLP = [];
     if (OL) { const r = outlineHouse(hs, fTop, lowTop, E, pitch); ridgeTop = r.top; OLP = r.parts; }
     else {
@@ -3133,7 +3147,9 @@
         B(1.0, 0.05, zEnd, M.trim(), xm + out * (WING / 2 + 0.5), E - 0.03, zEnd / 2, { cast: false }); }
       windowAt(group(xm, WIN_Y, zEnd), 3, 4.6);
     }));
-    tree(hx - HW / 2 - 16, -6, 1.1, true); tree(hx + HW / 2 + 14, -22, 1.25, true); tree(hx - 6, -HD - 18, 1.3, true);
+    // the trees beside the house stand clear of a porch on that side
+    const sideReach = (w) => Math.max(0, ...S.sections.filter(x => sideOf(x) === w).map(x => x.d + 2));
+    tree(hx - HW / 2 - 16 - sideReach('left'), -6, 1.1, true); tree(hx + HW / 2 + 14 + sideReach('right'), -22, 1.25, true); tree(hx - 6, -HD - 18, 1.3, true);
     treeline(hx, 0);
     return E;
   }
@@ -3540,12 +3556,12 @@
     model.traverse(o => { if (o.geometry && ![balGeo, balGeoSq, crownGeo, trunkGeo].includes(o.geometry)) o.geometry.dispose(); });
     model = new THREE.Group(); scene.add(model); secGroups.length = 0;
     R = rng(1); G = model;
-    const att = S.sections.filter(s => !offHouse(s));
+    const att = S.sections.filter(s => !offHouse(s) && !sideOf(s));   // on the back wall
     GLOW.length = 0;                                            // before anything is built: porches and patios carry lights too
     SCENERY.near.length = 0; SCENERY.ring = null; SCENERY.key = '';
     const E = buildHouse(att);
     S.sections.forEach(s => {
-      const g = group(); g.userData.sec = s.id; secGroups.push(g);
+      const F = sideFrame(s), g = F ? group(F.x, 0, 0, F.ry) : group(); g.userData.sec = s.id; secGroups.push(g);
       withG(g, () => { if (s.kind === 'porch') { buildPorch(s, E); if (s.fireplace) porchFireplace(s); } else if (s.kind === 'deck') buildDeck(s); else buildPatio(s); });
     });
 

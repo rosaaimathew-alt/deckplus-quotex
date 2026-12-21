@@ -206,7 +206,11 @@ export async function applyEmailsToJobs(orgId, { now = Date.now(), deps = null }
     for (const x of mine) if (!emailAt[county] || x.receivedAt > emailAt[county]) emailAt[county] = x.receivedAt
     const wrote = await saveJobReading(ctx, orgId, job, (prev) => {
       const next = applyInspectionEmails(prev, mine, new Date(now).toISOString().slice(0, 10))
-      return next === prev ? null : { reading: next, passed: passedOf(job, next), finals: true }
+      if (next === prev) return null
+      const passed = passedOf(job, next)
+      // a fail notice that replaced a guessed pass takes back that stage's tick
+      const unpassed = prev?.permits ? passedOf(job, prev).filter(k => !passed.includes(k)) : []
+      return { reading: next, passed, unpassed, finals: true }
     })
     if (wrote) saved++
   }
