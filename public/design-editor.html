@@ -857,7 +857,11 @@
     const house = edges(pts).filter(isHouse), back = house.length ? Math.min(...pts.map(q => q[1])) : null;
     const [ccx, ccz] = centroid(pts);
     const touches = (A, B) => A.some(q => inPoly(q[0], q[1], B) || edges(B).some(([a, b]) => projSeg(q[0], q[1], a, b).d < 0.6));
-    const flush = porch || S.els.some(o => o.type === 'porch' && o !== e && (touches(pts, polyOf(o)) || touches(polyOf(o), pts)));
+    // A room walled in under the deck is built on the deck's posts: they stand flush under the
+    // outside band (beams flush, no cantilever), down the sides too, from one against the house
+    // to the corner, so the walls below go up between them.
+    const room = e.type === 'deck' && BELOW_WALLS.includes(e.below);
+    const flush = porch || room || S.els.some(o => o.type === 'porch' && o !== e && (touches(pts, polyOf(o)) || touches(polyOf(o), pts)));
     const cantFor = (reach) => Math.min(CANT_MAX, Math.max(0.5, Math.round(reach * 0.12 * 2) / 2));
     const runs = [], flats = [];
     // A beam halfway back runs the full width of the deck at that line, edge to edge
@@ -876,14 +880,14 @@
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 2) return;
       const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2; let nx = -uz, nz = ux;
       if (pts.length > 4 ? inPoly(mx + nx * 0.05, mz + nz * 0.05, pts) : nx * (mx - ccx) + nz * (mz - ccz) < 0) { nx = -nx; nz = -nz; }
-      if (nz < 0.3 && house.length) return;                        // a side running out from the house: joists rest on it
-      if (!house.length && Math.abs(nz) < 0.3) return;            // freestanding: beams at front and back only
+      if (nz < 0.3 && house.length && !room) return;               // a side running out from the house: joists rest on it
+      if (!house.length && Math.abs(nz) < 0.3 && !room) return;   // freestanding: beams at front and back only
       if (house.length && !flush && Math.abs(uz) < 0.05) { flats.push({ lo: Math.min(a[0], b[0]), hi: Math.max(a[0], b[0]), z: a[1] }); return; }
       // a porch's beam sits flush under its front wall, where the roof columns land
       const cant = flush ? 0.25 : cantFor(house.length ? Math.abs(mz - back) : 8);
       const A = [a[0] - nx * cant, a[1] - nz * cant], B = [b[0] - nx * cant, b[1] - nz * cant], flat = Math.abs(uz) < 0.05;
       // a joist span over 14′ gets a second beam halfway back
-      const midZ = house.length && flat && A[1] - back > MAX_SPAN ? back + (A[1] - back) / 2 : null;
+      const midZ = house.length && flat && A[1] - back > MAX_SPAN && !(room && nz < 0.3) ? back + (A[1] - back) / 2 : null;
       runs.push({ A, B, ux, uz, flat, cant, porch, flush, sup: midZ ?? back });
       if (midZ != null) { const [x0, x1] = across(midZ, Math.min(A[0], B[0]), Math.max(A[0], B[0])), fw = B[0] >= A[0]; runs.push({ A: [fw ? x0 : x1, midZ], B: [fw ? x1 : x0, midZ], ux: fw ? 1 : -1, uz: 0, flat: true, cant: 0, mid: true, sup: back }); }
     });
@@ -905,13 +909,16 @@
     });
     runs.forEach(r => {
       if (r.hang) return;
-      const len = r.len = Math.hypot(r.B[0] - r.A[0], r.B[1] - r.A[1]), inset = Math.min(1, len / 4);
+      const len = r.len = Math.hypot(r.B[0] - r.A[0], r.B[1] - r.A[1]), inset = room && !r.mid ? Math.min(0.25, len / 4) : Math.min(1, len / 4);
       // a porch: a post under each roof column; a deck: posts no more than 8′ apart
       const under = r.porch && r.flat && !r.mid ? porchColumns(e).filter(c => Math.abs(c[1] - r.A[1]) < 0.6).map(c => (c[0] - r.A[0]) / r.ux).filter(t => t >= -0.01 && t <= len + 0.01).sort((p, q) => p - q) : [];
       const bays = Math.max(1, Math.ceil((len - 2 * inset) / 8));
       r.postT = under.length >= 2 ? under : Array.from({ length: bays + 1 }, (_, i) => inset + (len - 2 * inset) * i / bays);
       r.posts = r.postT.map(t => [r.A[0] + r.ux * t, r.A[1] + r.uz * t]);
     });
+    // a corner post shared by two sides is one post
+    if (room) { const kept = []; runs.forEach(r => { if (r.hang) return; const keep = r.postT.map((t, k) => !kept.some(q => Math.hypot(q[0] - r.posts[k][0], q[1] - r.posts[k][1]) < 0.4));
+      r.shared = r.postT.filter((t, k) => !keep[k]); r.postT = r.postT.filter((t, k) => keep[k]); r.posts = r.posts.filter((q, k) => keep[k]); kept.push(...r.posts); }); }
     return { runs: runs.filter(r => r.hang || r.len >= 2), back };
   }
   // The outline moved inward by d(i) feet on side i (each corner where the moved sides meet).
@@ -1480,7 +1487,7 @@
         const len = r.len, px = -uz, pz = ux;
         [-0.17, 0, 0.17].forEach(o => el('line', { x1: A[0] + px * o, y1: A[1] + pz * o, x2: B[0] + px * o, y2: B[1] + pz * o, stroke: BM, 'stroke-width': P * 1.3 }, fg));
         if (r.thru) tag(Math.min(A[0], B[0]) + len * 0.74, (r.thru[1] + A[1]) / 2, 'Joists carry through', '#0f766e', -90);
-        const posts = r.postT, m = posts.length - 1;
+        const posts = r.postT;
         const at = (t) => [A[0] + ux * t, A[1] + uz * t];
         posts.forEach(t => {
           const [qx, qz] = at(t); postNo++;
@@ -1489,7 +1496,8 @@
           const tt = el('text', { x: qx + 0.75, y: qz + 0.5 + P * 10, 'font-size': PT * 10.5, fill: '#111827', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700 }, frameLayer); tt.textContent = `F${postNo}`;
         });
         const ang = Math.atan2(uz, ux) * 180 / Math.PI, up = ang > 90 || ang < -90 ? ang + 180 : ang;
-        for (let i = 0; i < m; i++) { const [qx, qz] = at((posts[i] + posts[i + 1]) / 2); tag(qx - px * (0.45 + P * 8), qz - pz * (0.45 + P * 8), `${fmt(posts[i + 1] - posts[i])} Beam Span`, '#b42318', up); }
+        const sp = [...posts, ...(r.shared || [])].sort((p1, p2) => p1 - p2);   // a corner post another side drew still ends this one's span
+        for (let i = 0; i < sp.length - 1; i++) { const [qx, qz] = at((sp[i] + sp[i + 1]) / 2); tag(qx - px * (0.45 + P * 8), qz - pz * (0.45 + P * 8), `${fmt(sp[i + 1] - sp[i])} Beam Span`, '#b42318', up); }
         // joists lap over an inner beam (each overlaps the next by 1′6″ beside it), with a
         // ladder of blocks on each side
         if (r.mid) {
@@ -3550,7 +3558,7 @@
           + pick('trans', 'Transition boards', [['auto', `Auto (runs over ${BOARD_MAX}′)`], ['none', 'None'], ['center', 'One, centered'], ['two', 'Two']], e.trans || 'auto')
           + `<label>On this deck<span class="ro">${transitionsOf(e).length || 'None'}</span></label>`, '12′, 16′ and 20′ boards; a border doubles the rim joist')
         + grp('Framing', pick('posts', 'Posts', [['auto', '4×4 to 8′ tall, 6×6 above'], ['6x6', 'Always 6×6']], e.posts || 'auto')
-          + pick('bracing', 'Bracing', [['auto', 'By height'], ['none', 'None'], ['knee', 'Knee braces'], ['cross', 'Knee braces + cross bracing']], e.bracing || 'auto'))
+          + pick('bracing', 'Bracing', [['auto', BELOW_WALLS.includes(e.below) ? 'None (walls below)' : 'By height'], ['none', 'None'], ['knee', 'Knee braces'], ['cross', 'Knee braces + cross bracing']], e.bracing || 'auto'))
         + grp('Below the deck', pick('below', 'Below the deck', BELOW_OPTS, e.below || '')
           + (BELOW_WALLS.includes(e.below) && Number(e.h) < 7 ? `<span class="ro phint">Needs about 7′ under the deck for a room: this deck is ${fmt(e.h)} high</span>` : ''),
           '')

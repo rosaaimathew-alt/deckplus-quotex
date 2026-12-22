@@ -1878,11 +1878,11 @@
       [-L / 2, L / 2].forEach(u => B(0.3, top - 0.05, 0.08, m, u, top / 2, out * 0.08));
     });
   }
-  // A wall under a raised deck, from grade up under its fascia (a room made below the deck):
-  // panels of glass (sunroom windows), Eze-Breeze vents or screen between white aluminium
-  // mullions about every 3½ ft, on a sill track and under a header.
+  // One bay of wall under a raised deck, between two of its posts (a room made below the deck):
+  // glass (sunroom windows), Eze-Breeze vents or screen, split by slim white mullions about
+  // every 3½ ft, on a sill track and under a header at the beam.
   function belowWall(ax, az, bx, bz, top, kind) {
-    const L = Math.hypot(bx - ax, bz - az); if (L < 0.5 || top < 2) return;
+    const L = Math.hypot(bx - ax, bz - az); if (L < 0.4 || top < 2) return;
     const th = Math.atan2(-(bz - az), bx - ax), fr = M.railWhite();
     const infill = kind === 'screen' ? M.screen() : kind === 'ezebreeze' ? M.ezeGlass() : M.gableGlass();
     const g = group((ax + bx) / 2, 0, (az + bz) / 2, th);
@@ -1891,9 +1891,37 @@
       B(L, 0.22, 0.2, fr, 0, 0.11, 0);                       // sill track
       B(L, 0.22, 0.2, fr, 0, top - 0.11, 0);                 // header under the fascia
       const n = Math.max(1, Math.ceil(L / 3.5));
-      for (let k = 0; k <= n; k++) B(0.16, top, 0.2, fr, -L / 2 + L * k / n, top / 2, 0);
+      for (let k = 1; k < n; k++) B(0.14, top, 0.2, fr, -L / 2 + L * k / n, top / 2, 0);
+      [-L / 2 + 0.05, L / 2 - 0.05].forEach(u => B(0.1, top, 0.22, fr, u, top / 2, 0));   // the frame against each post
       if (kind === 'ezebreeze') for (let k = 0; k < n; k++) for (let j = 1; j < 4; j++) B(L / n - 0.16, 0.05, 0.08, fr, -L / 2 + L * (k + 0.5) / n, 0.22 + (top - 0.44) * j / 4, 0);
       else if (kind === 'screen') B(L, 0.12, 0.14, fr, 0, 3, 0);   // chair rail
+    });
+  }
+  // A sunroom wall under a raised deck, built like a sunroom porch's: a framed wall with the
+  // house's siding outside, from grade up under the deck's fascia, round the posts; 36″×60″
+  // windows on a 30″ knee wall (a door where asked), white sashes and trim. The deck and its
+  // railing are its roof. From a to b along the deck's edge, holes as distances from a.
+  function belowSunroom(a, b, top, inN, holes) {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1 || top < 3) return;
+    const th = Math.atan2(-(b[1] - a[1]), b[0] - a[0]), out = -(Math.sign(Math.sin(th) * inN[0] + Math.cos(th) * inN[1]) || 1), T = 0.5, t = M.railWhite();   // out: +1 when the group's z faces the yard
+    const g = group((a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2, th);
+    withG(g, () => {
+      const shp = new THREE.Shape(); shp.moveTo(-L / 2, 0); shp.lineTo(L / 2, 0); shp.lineTo(L / 2, top); shp.lineTo(-L / 2, top); shp.closePath();
+      const box = holes.map(h => { const y0 = h.door ? 0 : Math.min(SUN.knee / 12, top - 2.4), y1 = h.door ? Math.min(SUN.doorH / 12, top - 0.35) : Math.min(y0 + SUN.h / 12, top - 0.45); return { u0: h.a - L / 2, u1: h.b - L / 2, y0, y1, door: h.door }; });
+      box.forEach(h => { const pth = new THREE.Path(); pth.moveTo(h.u0, h.y0); pth.lineTo(h.u1, h.y0); pth.lineTo(h.u1, h.y1); pth.lineTo(h.u0, h.y1); pth.closePath(); shp.holes.push(pth); });
+      const wall = new THREE.Mesh(new THREE.ExtrudeGeometry(shp, { depth: T, bevelEnabled: false }), M.porchSiding()); wall.castShadow = wall.receiveShadow = true;
+      wall.position.z = out > 0 ? -T : 0; G.add(wall);
+      [-L / 2 + 0.2, L / 2 - 0.2].forEach(u => B(0.42, top, 0.08, t, u, top / 2, out * 0.04));                         // corner boards
+      box.forEach(h => {
+        const mid = (h.u0 + h.u1) / 2, w = h.u1 - h.u0, yc = (h.y0 + h.y1) / 2, hh = h.y1 - h.y0, zi = -out * T / 2;
+        B(w, hh, 0.04, M.glass(), mid, yc, zi, { cast: false });
+        B(w, 0.16, 0.12, M.railWhite(), mid, h.y1 - 0.08, zi + out * 0.06); B(w, 0.16, 0.12, M.railWhite(), mid, h.y0 + 0.08, zi + out * 0.06);
+        [h.u0 + 0.08, h.u1 - 0.08].forEach(u => B(0.16, hh, 0.12, M.railWhite(), u, yc, zi + out * 0.06));
+        if (h.door) B(0.06, 0.45, 0.06, M.brass(), h.u1 - 0.35, 3.1, zi + out * 0.14); else B(w, 0.12, 0.1, M.railWhite(), mid, yc, zi + out * 0.08);
+        B(w + 0.7, 0.36, 0.08, t, mid, h.y1 + 0.18, out * 0.04);                                                     // head trim
+        [h.u0 - 0.17, h.u1 + 0.17].forEach(u => B(0.34, hh, 0.08, t, u, yc, out * 0.04));                            // side trim
+        if (!h.door) B(w + 0.8, 0.12, 0.24, t, mid, h.y0 - 0.06, out * 0.1);                                         // sill
+      });
     });
   }
   function skirting(x0, x1, z0, z1, fy, cuts, st = S.skirt) {
@@ -3213,8 +3241,6 @@
       }
       (p.edges || []).forEach(ed => {
         const [a, b] = [ed.a, ed.b], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        if (room && !ed.house) { const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
-          (ed.skirt || [[0, L]]).forEach(([t0, t1]) => belowWall(a[0] + ux * t0, a[1] + uz * t0, a[0] + ux * t1, a[1] + uz * t1, h - 0.975, p.below)); }
         const pst = room ? 'none' : p.skirt || S.skirt;
         if (!ed.house && pst && pst !== 'none' && h - 0.975 >= 0.6) {
           const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
@@ -3230,6 +3256,41 @@
       (p.posts || []).forEach(([x, z]) => {
         if (h - 0.9 - bh > 0.2) B(0.46, h - 0.9 - bh, 0.46, M.pt(), x, (h - 0.9 - bh) / 2, z);
         const f = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.3, 14), M.footing()); f.position.set(x, 0.08, z); f.receiveShadow = true; G.add(f);
+      });
+      // a room below: on each outside side, the walls go up between the posts that stand flush
+      // under its band (the editor puts them there, one against the house), up to the beam
+      const doorEdge = room ? (p.edges || []).filter(ed => !ed.house).sort((e1, e2) => Math.hypot(e2.b[0] - e2.a[0], e2.b[1] - e2.a[1]) - Math.hypot(e1.b[0] - e1.a[0], e1.b[1] - e1.a[1]))[0] : null;
+      if (room) (p.edges || []).forEach(ed => {
+        if (ed.house) return;
+        const [a, b] = [ed.a, ed.b], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) return;
+        const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+        let nx = -uz, nz = ux; if (nx * (ccx - mx) + nz * (ccz - mz) < 0) { nx = -nx; nz = -nz; }   // inward
+        const off = 0.25, la = [a[0] + nx * off, a[1] + nz * off];
+        const ts = (p.posts || []).map(([x, z]) => { const dx = x - la[0], dz = z - la[1]; return { t: dx * ux + dz * uz, d: Math.abs(-dx * uz + dz * ux) }; })
+          .filter(q => q.d < 0.35 && q.t > -0.4 && q.t < L + 0.4).map(q => q.t).sort((p1, p2) => p1 - p2);
+        const stops = [ts.length && ts[0] < 0.6 ? null : { t: 0, half: 0 }, ...ts.map(t => ({ t, half: 0.23 })), ts.length && ts[ts.length - 1] > L - 0.6 ? null : { t: L, half: 0 }].filter(Boolean);
+        const top = h - 0.9 - bh;
+        if (p.below === 'sunroom') {
+          // windows 2′ in from each corner and clear of the posts inside the wall, a door mid-way
+          // along the longest outside side
+          const holes = [];
+          for (let k = 0; k + 1 < stops.length; k++) {
+            const lo = Math.max(stops[k].t + stops[k].half + 0.25, SUN.corner / 12), hi = Math.min(stops[k + 1].t - stops[k + 1].half - 0.25, L - SUN.corner / 12);
+            if (hi - lo < SUN.w / 12) continue;
+            const mid = (lo + hi) / 2; if (ed.skirt && !ed.skirt.some(([s0, s1]) => mid > s0 - 0.3 && mid < s1 + 0.3)) continue;
+            const door = ed === doorEdge && lo <= L / 2 && L / 2 <= hi ? Math.max(lo + SUN.door / 24, Math.min(hi - SUN.door / 24, L / 2)) : null;
+            holes.push(...sunWall(lo, hi, 0, 0, door));
+          }
+          const ia = [a[0], a[1]], ib = [b[0], b[1]];
+          belowSunroom(ia, ib, h - 0.975, [nx, nz], holes);
+          return;
+        }
+        for (let k = 0; k + 1 < stops.length; k++) {
+          const t0 = stops[k].t + stops[k].half, t1 = stops[k + 1].t - stops[k + 1].half; if (t1 - t0 < 0.4) continue;
+          // only where the side is open (not where a porch or another floor stands against it)
+          const mid = (t0 + t1) / 2; if (ed.skirt && !ed.skirt.some(([s0, s1]) => mid > s0 - 0.3 && mid < s1 + 0.3)) continue;
+          belowWall(la[0] + ux * t0, la[1] + uz * t0, la[0] + ux * t1, la[1] + uz * t1, top, p.below);
+        }
       });
     });
     (fr.wraps || []).forEach(wr => {
@@ -3745,7 +3806,7 @@
     const free = S.free || {}, plats = free.plats || [];
     const extra = [
       ...plats.map(p => { const xs = p.pts.map(q => q[0]), zs = p.pts.map(q => q[1]), w = Math.round(Math.max(...xs) - Math.min(...xs)), d = Math.round(Math.max(...zs) - Math.min(...zs)), sk = p.skirt || S.skirt;
-        const bl = { ceiling: ', with a white under-deck ceiling beneath it', sunroom: ', the space under it enclosed with floor-to-ceiling sunroom windows into a room', ezebreeze: ', the space under it enclosed with Eze-Breeze vinyl windows into a porch room', screen: ', the space under it screened in into a porch room' }[p.below] || '';
+        const bl = { ceiling: ', with a white under-deck ceiling beneath it', sunroom: ', the space under it enclosed as a sunroom: sided knee walls with 36×60 inch windows and a door, the deck above as its roof', ezebreeze: ', the space under it enclosed with Eze-Breeze vinyl windows into a porch room', screen: ', the space under it screened in into a porch room' }[p.below] || '';
         return `${w}×${d} ft ${p.kind === 'landing' ? 'stair landing' : 'deck'} ${ftIn(p.h)} above grade${bl}${!bl.includes('enclosed') && !bl.includes('screened') && sk && sk !== 'none' ? ` with ${SK[sk]}` : ''}`; }),
       ...(free.stairs || []).filter(st => st.top - st.bottom > 0.3).map(st => st.block ? `${st.w} ft wide stone block steps with ${st.n - 1} treads down from the raised patio` : `${st.w} ft wide stairs with ${st.n - 1} treads${st.boxed ? ', boxed sides' : ''}`),
       ...(free.wraps || []).map(w => `${w.block ? 'stone block steps' : 'box steps'} with ${w.n - 1} treads wrapping around ${w.corners === 1 ? 'a corner' : w.corners + ' corners'} of the ${w.block ? 'raised patio' : 'deck'}`),
@@ -3838,7 +3899,7 @@
       const xs = q.pts.map(v => v[0]), zs = q.pts.map(v => v[1]), w = Math.round(Math.max(...xs) - Math.min(...xs)), d = Math.round(Math.max(...zs) - Math.min(...zs)), sk = q.skirt || S.skirt;
       const room = ['sunroom', 'ezebreeze', 'screen'].includes(q.below);
       L.push(`NEW ${q.kind === 'landing' ? 'STAIR LANDING' : 'DECK'}: ${w} ft × ${d} ft, ${ftIn(q.h)} above grade, on square wood posts with concrete footings${!room && sk && sk !== 'none' ? `, ${sk === 'lattice' ? 'stained square-grid lattice' : sk === 'pt' ? 'stained wood board' : 'horizontal composite board'} skirting` : ''}.`);
-      if (q.below === 'ceiling' || room) L.push(`- Under the deck: a white under-deck ceiling below the joists${room ? `; the outside sides closed in from grade to the ceiling with ${q.below === 'sunroom' ? 'floor-to-ceiling sunroom glass panels' : q.below === 'ezebreeze' ? 'Eze-Breeze vinyl window panels' : 'screen panels'} in white aluminium frames, making a room under the deck. The house wall stays as is.` : '.'}`);
+      if (q.below === 'ceiling' || room) L.push(`- Under the deck: a white under-deck ceiling below the joists${room ? `; the outside sides closed in from grade to the ceiling with ${q.below === 'sunroom' ? 'framed walls built round the deck posts, the house siding outside, 36×60 inch windows on a 30 inch knee wall starting 2 ft from the corners, and a door' : q.below === 'ezebreeze' ? 'Eze-Breeze vinyl window panels in white aluminium frames' : 'screen panels in white aluminium frames'}, making a room under the deck. The house wall stays as is.` : '.'}`);
     });
     { const yd = S.free?.yard || [], n = (k) => yd.filter(p => p.kind === k).length, ft = (v) => Math.round(v);
       yd.forEach(p => { const t = { firepit: `a ${p.style === 'square' ? 'square' : 'round'} stone fire pit about ${ft(p.w)} ft across with a fire burning`, fireplace: `an outdoor masonry fireplace about ${ft(p.w)} ft wide with a raised hearth and a chimney`,
