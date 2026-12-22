@@ -33,6 +33,9 @@ const NOTHING_READ_MS = 24 * 3600 * 1000
 // time it still refuses. Busy with nothing read: 30 minutes.
 const REST_BLOCKED_MS = (downRuns) => Math.min(6, 2 ** Math.max(0, (downRuns || 1) - 1)) * 3600 * 1000
 const REST_BUSY_MS = 30 * 60 * 1000
+// A county that refuses us while its inspection emails keep arriving is read
+// from the emails: its site is asked once a day, only to see if it answers again.
+const REST_EMAILED_MS = 24 * 3600 * 1000
 
 // Whether a county is being left alone right now: 'rest' (skip its jobs),
 // 'probe' (its rest is over: read just one job to see if it answers again),
@@ -54,7 +57,7 @@ export const countyOf = (p) => p.imported?.jurisdiction || p.imported?.county ||
 //                       were put off by a busy answer
 //   total               every tracked job in the county (this run may have
 //                       covered only a few of them)
-export function gradeRun(prevHealth = {}, stats = {}, now = new Date().toISOString()) {
+export function gradeRun(prevHealth = {}, stats = {}, now = new Date().toISOString(), permitPulse = null) {
   const health = { ...prevHealth }
   const changes = []
   for (const [county, s] of Object.entries(stats)) {
@@ -78,7 +81,7 @@ export function gradeRun(prevHealth = {}, stats = {}, now = new Date().toISOStri
       lastOk: s.ok, lastFailed: s.failed, lastBusy: busy, tracked: total,
       ...(s.ok ? { lastOkAt: now } : {}),
       // left alone for a while: blocked → 1–6 h; busy and nothing read → 30 min
-      restUntil: down ? new Date(new Date(now).getTime() + REST_BLOCKED_MS(downRuns)).toISOString()
+      restUntil: down ? new Date(new Date(now).getTime() + (emailCovered(permitPulse, county, new Date(now).getTime()) ? REST_EMAILED_MS : REST_BLOCKED_MS(downRuns))).toISOString()
         : (busy >= 2 && !s.ok ? new Date(new Date(now).getTime() + REST_BUSY_MS).toISOString() : null),
       ...(down ? { lastError: (s.failed ? s.lastError : '') || (nothingRead ? 'Nothing in this county has been read for a day' : '') || prev.lastError || 'Unknown error', since: prev.down ? prev.since : now } : { since: null }),
     }
@@ -87,7 +90,7 @@ export function gradeRun(prevHealth = {}, stats = {}, now = new Date().toISOStri
     // Down twice in a row and nobody told yet → email. Back up after a "down"
     // email → email that it's resolved.
     const tell = down
-      ? (downRuns >= 2 && !(emailedDown && prev.down) && !recently('down') ? 'down' : null)
+      ? (downRuns >= 2 && !(emailedDown && prev.down) && !recently('down') && !emailCovered(permitPulse, county, new Date(now).getTime()) ? 'down' : null)
       : (prev.down && emailedDown ? 'up' : null)
     if (tell) {
       changes.push({ county, state: tell, error: next.lastError, failed: s.failed, total })

@@ -14,6 +14,10 @@
 //   "Your inspector is en route … Permit: RES-ELC-26-025983 Date: 12/15/2026
 //    Inspector: John Leaird … Type: RF - Rough Inspection"
 //   "Project Number: RES-ADD-26-001287 Please find your Certificate of Completion attached."
+// Cabarrus (CitizenAccess@cabarruscounty.us) numbers its records BU2026-03081,
+// EL2026-05231, and reminds the day of a visit:
+//   "BU2026-03081 for 9243 SANGER has a(an) Framing (Sheathing, Exterior, …)
+//    inspection with Elbert Branch scheduled for 12/18/2026."
 // Since Dec 17 the result notice carries the site address before the date
 // ("…Inspection Result Information: Address: 8907 CROSSTIMBERS DR … Date: …")
 // and passes are emailed too, not only fails.
@@ -23,7 +27,8 @@
 // taken as passed (and says so in its note); a Certificate of Completion is
 // the final passed.
 
-const RECORD = '([A-Z]{2,5}-[A-Z]{2,5}-\\d{2}-\\d{4,7})'
+// RES-ALT-26-003684 (Mecklenburg) or BU2026-03081 (Cabarrus)
+const RECORD = '([A-Z]{2,5}-[A-Z]{2,5}-\\d{2}-\\d{4,7}|[A-Z]{2}\\d{4}-\\d{4,6})'
 const isoDate = (us) => {
   const m = String(us || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/)
   return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : ''
@@ -63,6 +68,14 @@ export function parseInspectionEmail({ subject, body, gmail_id: gmailId, receive
       record: finished[1].toUpperCase(), kind: 'completion', receivedAt,
       inspection: { id, code: 'FI', name: 'Final Inspection', result: 'Passed', status: 'completed', date: day, time: '', inspector: '', source: 'email',
         notes: [{ by: 'Inspection inbox', at: day, text: 'Certificate of Completion emailed by the county' }] },
+    }
+  }
+  const reminder = text.match(new RegExp(`${RECORD}\\s+for\\s+.*?\\s+has\\s+a\\s*\\(an\\)\\s+(.+?)\\s+inspection\\s+with\\s+(.+?)\\s+scheduled\\s+for\\s+(\\d{1,2}/\\d{1,2}/\\d{4})`, 'i'))
+  if (reminder) {
+    const [, record, name, inspector, date] = reminder
+    return {
+      record: record.toUpperCase(), kind: 'scheduled', receivedAt,
+      inspection: { id, code: '', name: name.trim(), result: '', status: 'Scheduled', date: isoDate(date), time: '', inspector: inspector.trim(), source: 'email' },
     }
   }
   const scheduled = text.match(new RegExp(`${RECORD}\\s*,?\\s*has an inspection scheduled for\\s*(\\d{1,2}/\\d{1,2}/\\d{4})`, 'i'))
@@ -129,8 +142,9 @@ export function applyInspectionEmails(reading, items, today = new Date().toISOSt
 }
 
 // A county whose inspection emails arrived this recently is still reaching
-// the office, even while its site refuses the app's reads.
-export const EMAIL_FRESH_MS = 3 * 86400000
+// the office, even while its site refuses the app's reads. Two weeks: a
+// county like Cabarrus emails only around a visit, days apart.
+export const EMAIL_FRESH_MS = 14 * 86400000
 export const emailCovered = (permitPulse, county, now = Date.now()) => {
   const at = permitPulse?.emailAt?.[county]
   return !!at && now - new Date(at).getTime() < EMAIL_FRESH_MS

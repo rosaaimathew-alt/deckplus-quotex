@@ -326,7 +326,7 @@ async function recordHealth(ctx, orgId, stats) {
   if (!stats) return
   let changes = []
   await updatePulse(ctx.sb, orgId, (cur) => {
-    const g = gradeRun(cur?.health, stats)
+    const g = gradeRun(cur?.health, stats, undefined, cur)
     changes = g.changes
     return { ...(cur || {}), health: g.health }
   })

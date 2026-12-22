@@ -157,7 +157,7 @@ export async function startPulse(by, { force = false } = {}) {
 function recordHealth(stats) {
   if (!stats) return
   const { permitPulse, setPermitPulse } = useStore.getState()
-  const { health, changes } = gradeRun(permitPulse?.health, stats)
+  const { health, changes } = gradeRun(permitPulse?.health, stats, undefined, permitPulse)
   setPermitPulse({ ...(permitPulse || {}), health })
   changes.forEach(sendConnectionAlert)
 }
