@@ -851,6 +851,36 @@
   // its own beam and posts at its front. A deck attached to a porch has its beams flush, like
   // the porch's. → runs: { A, B, ux, uz, len, flat, cant, mid, sup (what carries the joists
   // behind it), postT (posts, as distances along it), posts } or { hang, A, B, over }.
+  // ── A sunroom under a deck: its windows ──────────────────────────────────
+  // Laid out like a sunroom porch's: 36″ windows 8½″ apart, 2′ in from an outside corner (right
+  // up to the house wall at the house end), as many as fit, centred; a 36″ door mid-way along the
+  // longest outside side. The deck's posts stand in the gaps between them (beamPlan) and the 3D
+  // draws these same openings, so the plan, the framing and the picture agree.
+  const SUNW = { w: 3, gap: 8.5 / 12, corner: 2, door: 3 };
+  function sunHoles(L, bufA, bufB, doorAt) {
+    const lo = bufA, hi = L - bufB, holes = []; let regions = [[lo, hi]];
+    if (doorAt != null && hi - lo >= SUNW.door) {
+      const d0 = Math.max(lo, Math.min(hi - SUNW.door, doorAt - SUNW.door / 2));
+      holes.push({ a: d0, b: d0 + SUNW.door, door: true }); regions = [[lo, d0 - SUNW.gap], [d0 + SUNW.door + SUNW.gap, hi]];
+    }
+    regions.forEach(([r0, r1]) => {
+      const n = Math.floor((r1 - r0 + SUNW.gap) / (SUNW.w + SUNW.gap) + 1e-9); if (n < 1) return;
+      let u = r0 + (r1 - r0 - (n * SUNW.w + (n - 1) * SUNW.gap)) / 2;
+      for (let i = 0; i < n; i++) { holes.push({ a: u, b: u + SUNW.w, door: false }); u += SUNW.w + SUNW.gap; }
+    });
+    return holes.sort((p, q) => p.a - q.a);
+  }
+  // → { [edge index]: openings along it from its first corner }, or null
+  function belowHoles(e, pts) {
+    if (e.type !== 'deck' || e.below !== 'sunroom') return null;
+    const out = {}, side = edges(pts).map(([a, b], i) => ({ i, a, b, L: Math.hypot(b[0] - a[0], b[1] - a[1]) })).filter(x => !onHouse(x.a, x.b));
+    // the door: where it was dragged (e.bdoor = which side, e.bdoorAt = its centre along it;
+    // -1 = no door), or mid-way along the longest outside side
+    const door = e.bdoor === -1 ? null : side.find(x => x.i === e.bdoor) || side.slice().sort((p, q) => q.L - p.L)[0];
+    const atHouse = (q) => Math.abs(q[1]) < 0.05;
+    side.forEach(x => { out[x.i] = sunHoles(x.L, atHouse(x.a) ? 0.55 : SUNW.corner, atHouse(x.b) ? 0.55 : SUNW.corner, x === door && x.L >= 5 ? (door.i === e.bdoor && Number.isFinite(e.bdoorAt) ? e.bdoorAt : x.L / 2) : null); });
+    return out;
+  }
   const CANT_MAX = 2;
   function beamPlan(e, pts, porch = false) {
     const isHouse = ([a, b]) => onHouse(a, b);
@@ -875,7 +905,8 @@
       for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i] <= cx + 0.01 && cx <= xs[i + 1] + 0.01) return [Math.min(lo, xs[i]), Math.max(hi, xs[i + 1])];
       return [lo, hi];
     };
-    edges(pts).forEach(([a, b]) => {
+    const holesOf = room ? belowHoles(e, pts) : null;
+    edges(pts).forEach(([a, b], ei) => {
       if (isHouse([a, b])) return;
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 2) return;
       const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2; let nx = -uz, nz = ux;
@@ -888,7 +919,7 @@
       const A = [a[0] - nx * cant, a[1] - nz * cant], B = [b[0] - nx * cant, b[1] - nz * cant], flat = Math.abs(uz) < 0.05;
       // a joist span over 14′ gets a second beam halfway back
       const midZ = house.length && flat && A[1] - back > MAX_SPAN && !(room && nz < 0.3) ? back + (A[1] - back) / 2 : null;
-      runs.push({ A, B, ux, uz, flat, cant, porch, flush, sup: midZ ?? back });
+      runs.push({ A, B, ux, uz, flat, cant, porch, flush, sup: midZ ?? back, holes: holesOf?.[ei] || null });
       if (midZ != null) { const [x0, x1] = across(midZ, Math.min(A[0], B[0]), Math.max(A[0], B[0])), fw = B[0] >= A[0]; runs.push({ A: [fw ? x0 : x1, midZ], B: [fw ? x1 : x0, midZ], ux: fw ? 1 : -1, uz: 0, flat: true, cant: 0, mid: true, sup: back }); }
     });
     // sides in one line: one beam, also across a gap the floor covers (under a bump-out)
@@ -914,6 +945,18 @@
       const under = r.porch && r.flat && !r.mid ? porchColumns(e).filter(c => Math.abs(c[1] - r.A[1]) < 0.6).map(c => (c[0] - r.A[0]) / r.ux).filter(t => t >= -0.01 && t <= len + 0.01).sort((p, q) => p - q) : [];
       const bays = Math.max(1, Math.ceil((len - 2 * inset) / 8));
       r.postT = under.length >= 2 ? under : Array.from({ length: bays + 1 }, (_, i) => inset + (len - 2 * inset) * i / bays);
+      // a sunroom below: posts no more than 8′ apart, each in a gap between two windows
+      if (r.holes?.length) {
+        const gaps = r.holes.slice(1).map((h, k) => (r.holes[k].b + h.a) / 2), end = len - inset, ts = [inset];
+        // no gap within reach (a door or a long stretch of wall): evenly spaced, nudged clear of any opening
+        const clear = (t) => { const hh = r.holes.find(o => t > o.a - 0.3 && t < o.b + 0.3); return hh ? (t - (hh.a - 0.3) < hh.b + 0.3 - t ? hh.a - 0.3 : hh.b + 0.3) : t; };
+        while (end - ts[ts.length - 1] > 8 + 1e-6) {
+          const cur = ts[ts.length - 1], g = gaps.filter(t => t > cur + 0.5 && t <= cur + 8 + 1e-6).pop();
+          if (g != null) { ts.push(g); continue; }
+          const n = Math.ceil((end - cur) / 8 - 1e-9); for (let k = 1; k < n; k++) ts.push(clear(cur + (end - cur) * k / n)); break;
+        }
+        ts.push(end); r.postT = ts;
+      }
       r.posts = r.postT.map(t => [r.A[0] + r.ux * t, r.A[1] + r.uz * t]);
     });
     // a corner post shared by two sides is one post
@@ -1643,6 +1686,28 @@
       t.textContent = fmt(L);
       if (t.dataset.dim) { const tl = document.createElementNS(NS, 'title'); tl.textContent = 'Click to type an exact length'; t.appendChild(tl); }
     });
+    // Overall size of a shape that isn't a plain rectangle (an L, a notch, a clipped corner):
+    // its full width and depth outside the side-by-side lengths, so 8′ + 4′ also reads 12′.
+    const overallDims = (pts) => {
+      if (pts.length <= 4 || ROOF) return;
+      const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+      const off = P * 50, tk = P * 3.6, g = el('g', { 'pointer-events': 'none' }, dimLayer);
+      const run = (A, B, ext, label) => {
+        ext.forEach(([q, r]) => el('line', { x1: q[0], y1: q[1], x2: r[0], y2: r[1], stroke: '#94a3b8', 'stroke-width': P }, g));
+        el('line', { x1: A[0], y1: A[1], x2: B[0], y2: B[1], stroke: '#475569', 'stroke-width': P * 1.1 }, g);
+        const ux = Math.sign(B[0] - A[0]), uz = Math.sign(B[1] - A[1]);
+        [A, B].forEach(q => el('line', { x1: q[0] - (ux + uz) * tk, y1: q[1] - (uz - ux) * tk, x2: q[0] + (ux + uz) * tk, y2: q[1] + (uz - ux) * tk, stroke: '#1e293b', 'stroke-width': P * 1.5 }, g));
+        const tx = (A[0] + B[0]) / 2, tz = (A[1] + B[1]) / 2, rot = uz ? -90 : 0;
+        const t = el('text', { x: tx, y: tz, 'font-size': PT * 11.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#1e293b', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700,
+          stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', transform: `rotate(${rot} ${tx} ${tz})` }, g);
+        t.textContent = `${label} overall`;
+      };
+      const zb = z1 + off, xr = x1 + off;
+      const lowAt = (x) => Math.max(...pts.filter(q => Math.abs(q[0] - x) < 0.01).map(q => q[1]));
+      const rightAt = (z) => Math.max(...pts.filter(q => Math.abs(q[1] - z) < 0.01).map(q => q[0]));
+      run([x0, zb], [x1, zb], [[[x0, lowAt(x0) + P * 4], [x0, zb + P * 5]], [[x1, lowAt(x1) + P * 4], [x1, zb + P * 5]]], fmt(x1 - x0));
+      run([xr, z0], [xr, z1], [[[rightAt(z0) + P * 4, z0], [xr + P * 5, z0]], [[rightAt(z1) + P * 4, z1], [xr + P * 5, z1]]], fmt(z1 - z0));
+    };
     const FL0 = frameLayer, DL0 = dimLayer;
     order.forEach(e => {
       // a side porch's framing marks and dimensions are drawn in its frame too
@@ -1722,11 +1787,16 @@
         // a room walled in under the deck: its walls dashed just inside the outside sides
         if (e.type === 'deck' && BELOW_WALLS.includes(e.below)) {
           const r = insetPoly(pts, 0.6);
+          const bh = belowHoles(e, pts);
           edges(pts).forEach(([a, b], i) => { if (onHouse(a, b)) return; const q1 = r[i], q2 = r[(i + 1) % r.length];
-            el('line', { x1: q1[0], y1: q1[1], x2: q2[0], y2: q2[1], stroke: '#0e7490', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 8} ${P * 4}`, 'pointer-events': 'none' }, grp); });
+            el('line', { x1: q1[0], y1: q1[1], x2: q2[0], y2: q2[1], stroke: '#0e7490', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 8} ${P * 4}`, 'pointer-events': 'none' }, grp);
+            // the sunroom's windows (light blue) and door (amber) where they go along the wall
+            const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, ox = q1[0] - a[0] - ux * ((q1[0] - a[0]) * ux + (q1[1] - a[1]) * uz), oz = q1[1] - a[1] - uz * ((q1[0] - a[0]) * ux + (q1[1] - a[1]) * uz);
+            (bh?.[i] || []).forEach(hh => el('line', { x1: a[0] + ox + ux * hh.a, y1: a[1] + oz + uz * hh.a, x2: a[0] + ox + ux * hh.b, y2: a[1] + oz + uz * hh.b, stroke: hh.door ? '#d97706' : '#38bdf8', 'stroke-width': P * 5, 'pointer-events': 'none' }, grp)); });
         }
         // edge lengths
         if (e.id === sel || e.type === 'deck') edgeLabels(pts, e);
+        if (e.type === 'deck') overallDims(pts);
       } else if (stairInfo(e).run) {
         // a stair stretched round a corner: treads mitred at each corner; in Framing, its framing
         const info = stairInfo(e), r = info.run, D = Math.max(info.len, 0.6), pts = runPoly(r, D);
@@ -1895,6 +1965,15 @@
         const dr = doorPts(e, PDOOR[e.id]);
         el('circle', { cx: dr.c[0], cy: dr.c[1], r: hs * 0.62, fill: '#b03a2e', stroke: '#fff', 'stroke-width': P * 2, 'data-h': 'door', style: 'cursor:grab' }, HG);
       }
+      // a sunroom under a deck: its door, dragged along the room's walls
+      if (e.type === 'deck' && e.below === 'sunroom' && !CUSTOMER) {
+        const pts = polyOf(e), bh = belowHoles(e, pts);
+        edges(pts).forEach(([a, b], i) => (bh?.[i] || []).filter(hh => hh.door).forEach(hh => {
+          const L = Math.hypot(b[0] - a[0], b[1] - a[1]), t = (hh.a + hh.b) / 2, [cx, cz] = centroid(pts), mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+          let nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L; if (nx * (cx - mx) + nz * (cz - mz) < 0) { nx = -nx; nz = -nz; }
+          el('circle', { cx: a[0] + (b[0] - a[0]) * t / L + nx * 0.6, cy: a[1] + (b[1] - a[1]) * t / L + nz * 0.6, r: hs * 0.62, fill: '#d97706', stroke: '#fff', 'stroke-width': P * 2, 'data-h': 'bdoor', style: 'cursor:grab' }, el('g', {}));
+        }));
+      }
       if (e.type === 'porch' && e.fireplace && !CUSTOMER) {
         const c = fireAt(e);
         el('circle', { cx: c[0], cy: c[1], r: hs * 0.62, fill: '#c2410c', stroke: '#fff', 'stroke-width': P * 2, 'data-h': 'fire', style: 'cursor:grab' }, HG);
@@ -1993,7 +2072,7 @@
       ev.stopPropagation();
       if (ev.key === 'Escape') { close(); return; }
       if (ev.key !== 'Enter') return;
-      const s = inp.value.replace(/[′’]/g, "'").replace(/[″”]/g, '"').replace(/\s+/g, '').replace(/'-/, "'").replace(/ft$/i, '');
+      const s = inp.value.replace(/[′’]/g, "'").replace(/[″”]/g, '"').replace(/ft$/i, '').replace(/\s+/g, ' ').trim().replace(/'\s*-?\s*/, "'");
       const L = parseLen(s);
       if (!(L >= 1 && L <= 400)) { inp.classList.add('bad'); return; }
       const why = setEdgeLen(e, i, L);
@@ -2029,7 +2108,9 @@
     return '';
   }
   function parseLen(t) {
-    const s = String(t || '').trim(); let m;
+    // inches may carry a fraction: 12'6-1/2" · 12' 6 1/2 · 6-1/2" · 3/4"
+    let s = String(t || '').trim(); let m;
+    s = s.replace(/(\d+)[- ](\d+)\/(\d+)/g, (_, w, n, d) => String(+w + +n / +d)).replace(/(^|['-])(\d+)\/(\d+)/g, (_, pre, n, d) => pre + String(+n / +d)).replace(/'\s+/, "'");
     if ((m = s.match(/^(\d*\.?\d+)"$/))) return +m[1] / 12;
     if ((m = s.match(/^(\d+)['-](\d*\.?\d*)"?$/))) return +m[1] + (+m[2] || 0) / 12;
     return /^\d*\.?\d+$/.test(s) ? +s : NaN;
@@ -2236,6 +2317,7 @@
       else if (h === 'size') drag = { kind: 'size', e };
       else if (h.startsWith('kend')) { const sd = Number(h.slice(4)), c = Math.cos(rad(e.rot || 0)), sn = Math.sin(rad(e.rot || 0)); drag = { kind: 'kend', e, sd, o: [e.x - sd * (e.w / 2) * c, e.z + sd * (e.w / 2) * sn], c, sn }; }
       else if (h === 'door') drag = { kind: 'door', e };
+      else if (h === 'bdoor') drag = { kind: 'bdoor', e };
       else if (h === 'fire') drag = { kind: 'fire', e };
       else if (h === 'box') drag = { kind: 'box', e, x0: e.x - e.w / 2 };
       else if (h === 'se0' || h === 'se1') {
@@ -2339,6 +2421,14 @@
       if (hitC) { e.fireWall = hitC.wl; e.firePos = 0; return changed(false); }
       const cur = e.fireWall || 'front', best = cand.filter(c => (c.wall === cur && !curC) || c.d < 2.5).sort((a, b) => a.d - b.d)[0] || (curC ? cand.sort((a, b) => a.d - b.d)[0] : null);   // it stays on its wall until the pointer is at another
       if (best) { const lim = fireLim(e, best.wall); e.fireWall = best.wall; e.firePos = Math.max(-lim, Math.min(lim, snapV(best.pos, 0.5))); }
+    }
+    if (drag.kind === 'bdoor') {
+      // the sunroom-below's door: onto the nearest outside side, slid along it (½′ steps)
+      const pts = polyOf(e); let best = null;
+      edges(pts).forEach(([a, b], i) => { if (onHouse(a, b)) return; const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 5) return;
+        const t = ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / L, tc = Math.max(0, Math.min(L, t)), d = Math.hypot(a[0] + (b[0] - a[0]) * tc / L - x, a[1] + (b[1] - a[1]) * tc / L - z);
+        if (!best || d < best.d) best = { i, d, t: snapV(Math.max(2 + SUNW.door / 2, Math.min(L - 2 - SUNW.door / 2, t)), 0.5) }; });
+      if (best) { e.bdoor = best.i; e.bdoorAt = best.t; }
     }
     if (drag.kind === 'door') {
       // Slide along the porch's own walls (not the house side); jumps to the nearest wall.
@@ -3110,7 +3200,7 @@
     }
     if (tool === 'poly' && draft) {
       // a length typed for the side being drawn: Enter puts the corner that far along it
-      if (/^[0-9.'"-]$/.test(ev.key)) { ev.preventDefault(); draft.typed = ((draft.typed || '') + ev.key).slice(0, 8); drawPlan(); return; }
+      if (/^[0-9.'"/-]$/.test(ev.key)) { ev.preventDefault(); draft.typed = ((draft.typed || '') + ev.key).slice(0, 10); drawPlan(); return; }
       if (k === 'escape' && draft.typed) { draft.typed = ''; drawPlan(); return; }
       if (k === 'backspace' || k === 'delete') {     // takes back what was typed, then the last corner
         ev.preventDefault();
@@ -3560,6 +3650,12 @@
         + grp('Framing', pick('posts', 'Posts', [['auto', '4×4 to 8′ tall, 6×6 above'], ['6x6', 'Always 6×6']], e.posts || 'auto')
           + pick('bracing', 'Bracing', [['auto', BELOW_WALLS.includes(e.below) ? 'None (walls below)' : 'By height'], ['none', 'None'], ['knee', 'Knee braces'], ['cross', 'Knee braces + cross bracing']], e.bracing || 'auto'))
         + grp('Below the deck', pick('below', 'Below the deck', BELOW_OPTS, e.below || '')
+          + (e.below === 'sunroom' ? (() => { const side = edges(pts).map(([a, b], i) => ({ i, a, b, L: Math.hypot(b[0] - a[0], b[1] - a[1]) })).filter(x => !onHouse(x.a, x.b) && x.L >= 5);
+              const name = (x) => { const ux = x.b[0] - x.a[0], uz = x.b[1] - x.a[1]; return Math.abs(ux) >= Math.abs(uz) ? (Math.max(x.a[1], x.b[1]) >= Math.max(...pts.map(q => q[1])) - 0.05 ? 'Front' : 'Back') : ((x.a[0] + x.b[0]) / 2 < (Math.min(...pts.map(q => q[0])) + Math.max(...pts.map(q => q[0]))) / 2 ? 'Left side' : 'Right side'); };
+              const bh = belowHoles(e, pts), cur = side.find(x => (bh?.[x.i] || []).some(hh => hh.door));
+              const at = cur ? (bh[cur.i].find(hh => hh.door).a + SUNW.door / 2) : 0;
+              return pick('bdoor', 'Door on', [...side.map(x => [String(x.i), `${name(x)} (${fmt(x.L)})`]), ['-1', 'No door']], cur ? String(cur.i) : '-1')
+                + (cur ? num('bdoorAt', 'Door centre from its first corner (ft)', Math.round(at * 2) / 2, 0.5, 0) : ''); })() : '')
           + (BELOW_WALLS.includes(e.below) && Number(e.h) < 7 ? `<span class="ro phint">Needs about 7′ under the deck for a room: this deck is ${fmt(e.h)} high</span>` : ''),
           '')
         + (BELOW_WALLS.includes(e.below) ? '' : grp('Skirting', pick('skirt', 'Skirting', [['', 'Same as all decks'], ...[['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']]], e.skirt || '')));
@@ -3603,6 +3699,8 @@
       else if (k === 'corners') e.round = v === 'free' ? 999 : v === 'round' ? (Number(e.round) > 0 && Number(e.round) < 999 ? Number(e.round) : 4) : 0;
       else {
         e[k] = v;
+        if (k === 'bdoor') { e.bdoor = Number(v); delete e.bdoorAt; }
+        if (k === 'bdoorAt') e.bdoorAt = Number(v);
         if (e.type === 'porch') {
           if (k === 'tie') { if (v === 'free') { if (e.roof === 'shed' || e.roof === 'hip') e.roof = 'gable'; e.z = Math.max(e.z || 0, 6); e.enclose = 'front2'; delete e.wall; } else e.z = 0; }
           // onto a side wall: flush with the back corner of the house, tied to that wall
@@ -3701,7 +3799,8 @@
     S.els.filter(e => e.type === 'deck' || e.type === 'landing').forEach(e => {
       const pts = polyOf(e), h = e.h, [cx, cz] = centroid(pts), eds = [], posts = [];
       let houseSpan = null;
-      edges(pts).forEach(([a, b]) => {
+      const bh = belowHoles(e, pts);
+      edges(pts).forEach(([a, b], ei) => {
         const L = Math.hypot(b[0] - a[0], b[1] - a[1]), house = onHouse(a, b);
         if (house) houseSpan = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
         const rails = [];
@@ -3711,7 +3810,7 @@
         });
         if (!house) { const n = Math.max(1, Math.ceil(L / 8)); for (let k = 0; k <= n; k++) { let x = a[0] + (b[0] - a[0]) * k / n, z = a[1] + (b[1] - a[1]) * k / n; const d = Math.hypot(cx - x, cz - z) || 1; posts.push([x + (cx - x) / d * .9, z + (cz - z) / d * .9]); } }
         // Skirting runs along the open part of the edge (not where another piece at this height joins it).
-        eds.push({ a, b, house, rails, skirt: house ? [] : subtract(0, L, sharedCuts(a, b, e)) });
+        eds.push({ a, b, house, rails, skirt: house ? [] : subtract(0, L, sharedCuts(a, b, e)), ...(bh?.[ei] ? { holes: bh[ei] } : {}) });
       });
       // a deck stands on its drop beams' posts, as drawn in the framing; a landing on posts around its edge
       const fr = e.type === 'deck' ? beamPlan(e, pts).runs.filter(r => !r.hang) : [], beams = fr.map(r => [...r.A, ...r.B]);
