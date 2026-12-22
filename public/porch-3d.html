@@ -1878,6 +1878,24 @@
       [-L / 2, L / 2].forEach(u => B(0.3, top - 0.05, 0.08, m, u, top / 2, out * 0.08));
     });
   }
+  // A wall under a raised deck, from grade up under its fascia (a room made below the deck):
+  // panels of glass (sunroom windows), Eze-Breeze vents or screen between white aluminium
+  // mullions about every 3½ ft, on a sill track and under a header.
+  function belowWall(ax, az, bx, bz, top, kind) {
+    const L = Math.hypot(bx - ax, bz - az); if (L < 0.5 || top < 2) return;
+    const th = Math.atan2(-(bz - az), bx - ax), fr = M.railWhite();
+    const infill = kind === 'screen' ? M.screen() : kind === 'ezebreeze' ? M.ezeGlass() : M.gableGlass();
+    const g = group((ax + bx) / 2, 0, (az + bz) / 2, th);
+    withG(g, () => {
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(L, top - 0.4), infill); pane.position.set(0, 0.2 + (top - 0.4) / 2, 0); pane.userData.noAO = true; G.add(pane);
+      B(L, 0.22, 0.2, fr, 0, 0.11, 0);                       // sill track
+      B(L, 0.22, 0.2, fr, 0, top - 0.11, 0);                 // header under the fascia
+      const n = Math.max(1, Math.ceil(L / 3.5));
+      for (let k = 0; k <= n; k++) B(0.16, top, 0.2, fr, -L / 2 + L * k / n, top / 2, 0);
+      if (kind === 'ezebreeze') for (let k = 0; k < n; k++) for (let j = 1; j < 4; j++) B(L / n - 0.16, 0.05, 0.08, fr, -L / 2 + L * (k + 0.5) / n, 0.22 + (top - 0.44) * j / 4, 0);
+      else if (kind === 'screen') B(L, 0.12, 0.14, fr, 0, 3, 0);   // chair rail
+    });
+  }
   function skirting(x0, x1, z0, z1, fy, cuts, st = S.skirt) {
     if (!st || st === 'none') return;
     const top = fy - 0.975; if (top < 0.6) return;            // underside of the fascia
@@ -3187,9 +3205,17 @@
       (p.trims || []).forEach(t => lay(t.pts, t.along ? along : across));
       (p.breakers || []).forEach(([x0, z0, x1, z1]) => lay([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], across));
       const ccx = p.pts.reduce((u, q) => u + q[0], 0) / p.pts.length, ccz = p.pts.reduce((u, q) => u + q[1], 0) / p.pts.length;
+      // under the deck: a ceiling under the joists, and for a room, walls on its outside sides
+      const room = ['sunroom', 'ezebreeze', 'screen'].includes(p.below);
+      if ((room || p.below === 'ceiling') && h > 2) {
+        const cm = mat('underCeiling', () => std({ color: '#f4f4f1', roughness: 0.6, side: THREE.DoubleSide }));
+        const c = new THREE.Mesh(new THREE.ShapeGeometry(sh), cm); c.rotation.x = -Math.PI / 2; c.position.y = h - 0.93; c.receiveShadow = true; G.add(c);
+      }
       (p.edges || []).forEach(ed => {
         const [a, b] = [ed.a, ed.b], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        const pst = p.skirt || S.skirt;
+        if (room && !ed.house) { const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
+          (ed.skirt || [[0, L]]).forEach(([t0, t1]) => belowWall(a[0] + ux * t0, a[1] + uz * t0, a[0] + ux * t1, a[1] + uz * t1, h - 0.975, p.below)); }
+        const pst = room ? 'none' : p.skirt || S.skirt;
         if (!ed.house && pst && pst !== 'none' && h - 0.975 >= 0.6) {
           const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
           let nx = -uz, nz = ux; if (nx * (mx - ccx) + nz * (mz - ccz) < 0) { nx = -nx; nz = -nz; }
@@ -3719,7 +3745,8 @@
     const free = S.free || {}, plats = free.plats || [];
     const extra = [
       ...plats.map(p => { const xs = p.pts.map(q => q[0]), zs = p.pts.map(q => q[1]), w = Math.round(Math.max(...xs) - Math.min(...xs)), d = Math.round(Math.max(...zs) - Math.min(...zs)), sk = p.skirt || S.skirt;
-        return `${w}×${d} ft ${p.kind === 'landing' ? 'stair landing' : 'deck'} ${ftIn(p.h)} above grade${sk && sk !== 'none' ? ` with ${SK[sk]}` : ''}`; }),
+        const bl = { ceiling: ', with a white under-deck ceiling beneath it', sunroom: ', the space under it enclosed with floor-to-ceiling sunroom windows into a room', ezebreeze: ', the space under it enclosed with Eze-Breeze vinyl windows into a porch room', screen: ', the space under it screened in into a porch room' }[p.below] || '';
+        return `${w}×${d} ft ${p.kind === 'landing' ? 'stair landing' : 'deck'} ${ftIn(p.h)} above grade${bl}${!bl.includes('enclosed') && !bl.includes('screened') && sk && sk !== 'none' ? ` with ${SK[sk]}` : ''}`; }),
       ...(free.stairs || []).filter(st => st.top - st.bottom > 0.3).map(st => st.block ? `${st.w} ft wide stone block steps with ${st.n - 1} treads down from the raised patio` : `${st.w} ft wide stairs with ${st.n - 1} treads${st.boxed ? ', boxed sides' : ''}`),
       ...(free.wraps || []).map(w => `${w.block ? 'stone block steps' : 'box steps'} with ${w.n - 1} treads wrapping around ${w.corners === 1 ? 'a corner' : w.corners + ' corners'} of the ${w.block ? 'raised patio' : 'deck'}`),
     ];
@@ -3809,7 +3836,9 @@
     // decks, landings, stairs drawn in the editor
     (S.free?.plats || []).forEach(q => {
       const xs = q.pts.map(v => v[0]), zs = q.pts.map(v => v[1]), w = Math.round(Math.max(...xs) - Math.min(...xs)), d = Math.round(Math.max(...zs) - Math.min(...zs)), sk = q.skirt || S.skirt;
-      L.push(`NEW ${q.kind === 'landing' ? 'STAIR LANDING' : 'DECK'}: ${w} ft × ${d} ft, ${ftIn(q.h)} above grade, on square wood posts with concrete footings${sk && sk !== 'none' ? `, ${sk === 'lattice' ? 'stained square-grid lattice' : sk === 'pt' ? 'stained wood board' : 'horizontal composite board'} skirting` : ''}.`);
+      const room = ['sunroom', 'ezebreeze', 'screen'].includes(q.below);
+      L.push(`NEW ${q.kind === 'landing' ? 'STAIR LANDING' : 'DECK'}: ${w} ft × ${d} ft, ${ftIn(q.h)} above grade, on square wood posts with concrete footings${!room && sk && sk !== 'none' ? `, ${sk === 'lattice' ? 'stained square-grid lattice' : sk === 'pt' ? 'stained wood board' : 'horizontal composite board'} skirting` : ''}.`);
+      if (q.below === 'ceiling' || room) L.push(`- Under the deck: a white under-deck ceiling below the joists${room ? `; the outside sides closed in from grade to the ceiling with ${q.below === 'sunroom' ? 'floor-to-ceiling sunroom glass panels' : q.below === 'ezebreeze' ? 'Eze-Breeze vinyl window panels' : 'screen panels'} in white aluminium frames, making a room under the deck. The house wall stays as is.` : '.'}`);
     });
     { const yd = S.free?.yard || [], n = (k) => yd.filter(p => p.kind === k).length, ft = (v) => Math.round(v);
       yd.forEach(p => { const t = { firepit: `a ${p.style === 'square' ? 'square' : 'round'} stone fire pit about ${ft(p.w)} ft across with a fire burning`, fireplace: `an outdoor masonry fireplace about ${ft(p.w)} ft wide with a raised hearth and a chimney`,

@@ -163,6 +163,8 @@
   .keyc em { font-style: normal; font-size: 11.5px; color: var(--muted); }
   body.roof-plan .keyc .dk, body:not(.roof-plan) .keyc .rk { display: none; }
   .plan-wrap { position: relative; min-width: 0; background: var(--plan-bg); }
+  .dim-edit { position: absolute; width: 96px; height: 30px; z-index: 6; padding: 0 8px; border: 2px solid var(--accent, #2563eb); border-radius: 6px; background: #fff; color: #1e293b; font: 600 14px Inter, system-ui, sans-serif; text-align: center; box-shadow: 0 4px 12px rgba(0,0,0,.15); }
+  .dim-edit.bad { border-color: #dc2626; }
   body[data-view="split"] .plan-wrap { border-right: 1px solid var(--line); }
   #plan { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; }
   .view-wrap { position: relative; min-width: 0; background: #d9e6ec; }
@@ -789,6 +791,11 @@
   const elH = (e) => e.type === 'patio' ? Math.max(0, Number(e.wallH) || 0) + (e.mat === 'concrete' ? 0.33 : 0.25) : e.type === 'porch' ? (e.floor === 'deck' ? e.h : 0.33) : (e.h || 0);
   const stairHost = (e) => e.type === 'deck' || e.type === 'landing' || (e.type === 'patio' && Number(e.wallH) > 0);
   const PORCH_NAMES = { sunroom: 'Sunroom', ezebreeze: 'Eze-Breeze porch', screen: 'Screen porch', open: 'Open porch' };
+  // Under a raised deck: left open, a ceiling (an under-deck drainage system), or a room made by
+  // walling in its outside sides under the ceiling.
+  const BELOW_OPTS = [['', 'Open'], ['ceiling', 'Under-deck ceiling only'], ['sunroom', 'Room: sunroom windows'], ['ezebreeze', 'Room: Eze-Breeze'], ['screen', 'Room: screen']];
+  const BELOW_WALLS = ['sunroom', 'ezebreeze', 'screen'];
+  const BELOW_NAMES = { ceiling: 'under-deck ceiling', sunroom: 'sunroom windows below', ezebreeze: 'Eze-Breeze room below', screen: 'screen room below' };
   const ROOF_NAMES = { shed: 'Shed', gable: 'Gable', semivault: 'Semi-vault', hip: 'Hip' };
   const TIE_NAMES = { wall: 'Wall tie', roof: 'Roof tie', free: 'Freestanding' };
   const centroid = (pts) => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
@@ -1417,7 +1424,7 @@
         const t2 = el('text', { x: cx, y: ty + P * 15, 'font-size': PT * 11, 'text-anchor': 'middle', fill: '#475569', 'font-family': 'Inter, system-ui, sans-serif', stroke: '#f3f6fa', 'stroke-width': P * 4, 'paint-order': 'stroke' }, frameLayer);
         t2.textContent = [ROOF_NAMES[e.roof], !hidden('pitch') && `${pitch}/12`, 'rafters 16″ o.c.', '1′ overhang'].filter(Boolean).join(' · ');
       }
-      edgeLabels(flood ? [[L, 0], [R, 0], [R, Bz], [L, Bz]] : outline, e);
+      edgeLabels(flood ? [[L, 0], [R, 0], [R, Bz], [L, Bz]] : outline, e, false);
     }
     let frameLayer = el('g', { 'pointer-events': 'none' });
     let postNo = 0;
@@ -1601,7 +1608,9 @@
     // length): extension lines, a dimension line with 45° ticks, and the length on a halo.
     let dimLayer = el('g', { 'pointer-events': 'none' });
     const stairPolys = S.els.filter(o => o.type === 'stairs').map(stairFootprint);
-    const edgeLabels = (pts, self) => edges(pts).forEach(([a, b]) => {
+    // A number is clicked to type an exact length for that side (editDim below); not on the
+    // roof plan, which measures the roof's outline, not a piece's own corners.
+    const edgeLabels = (pts, self, editable = true) => edges(pts).forEach(([a, b], i) => {
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1.5) return;
       if (ROOF && self?.type !== 'porch') return;
       if (onHouse(a, b)) return;
@@ -1621,8 +1630,10 @@
       const at = [0.5, 0.25, 0.75, 0.14, 0.86].find(k => L * Math.min(k, 1 - k) > half && free(k)) ?? 0.5;
       const ang = Math.atan2(uz, ux) * 180 / Math.PI, up = ang > 90 || ang < -90 ? ang + 180 : ang, tx = A[0] + ux * L * at, tz = A[1] + uz * L * at;
       const t = el('text', { x: tx, y: tz, 'font-size': PT * 11.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#1e293b', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 600,
-        stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', 'stroke-linejoin': 'round', transform: `rotate(${up} ${tx} ${tz})` }, g);
+        stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', 'stroke-linejoin': 'round', transform: `rotate(${up} ${tx} ${tz})`,
+        ...(editable && self && !CUSTOMER && !EXPORT ? { 'data-dim': `${self.id}:${i}`, 'pointer-events': 'all', style: 'cursor:text' } : {}) }, g);
       t.textContent = fmt(L);
+      if (t.dataset.dim) { const tl = document.createElementNS(NS, 'title'); tl.textContent = 'Click to type an exact length'; t.appendChild(tl); }
     });
     const FL0 = frameLayer, DL0 = dimLayer;
     order.forEach(e => {
@@ -1698,8 +1709,14 @@
         t1.textContent = e.type === 'deck' ? 'Deck' : 'Landing';
         if (framed) { t1.setAttribute('fill', '#4b5563'); t1.setAttribute('font-size', P * 15); }
         const t2 = el('text', { x: cx, y: cz + P * 12, 'font-size': PT * 11, 'text-anchor': 'middle', fill: '#4a4c5e', 'font-family': 'Inter, system-ui, sans-serif' }, grp);
-        t2.textContent = `${fmt(e.h)} high${e.type === 'landing' ? ` · ${fmt(e.w)} × ${fmt(e.d)}` : ''}`;
+        t2.textContent = `${fmt(e.h)} high${e.type === 'landing' ? ` · ${fmt(e.w)} × ${fmt(e.d)}` : ''}${e.type === 'deck' && BELOW_NAMES[e.below] ? ` · ${BELOW_NAMES[e.below]}` : ''}`;
         if (hidden('sub')) t2.remove();
+        // a room walled in under the deck: its walls dashed just inside the outside sides
+        if (e.type === 'deck' && BELOW_WALLS.includes(e.below)) {
+          const r = insetPoly(pts, 0.6);
+          edges(pts).forEach(([a, b], i) => { if (onHouse(a, b)) return; const q1 = r[i], q2 = r[(i + 1) % r.length];
+            el('line', { x1: q1[0], y1: q1[1], x2: q2[0], y2: q2[1], stroke: '#0e7490', 'stroke-width': P * 2, 'stroke-dasharray': `${P * 8} ${P * 4}`, 'pointer-events': 'none' }, grp); });
+        }
         // edge lengths
         if (e.id === sel || e.type === 'deck') edgeLabels(pts, e);
       } else if (stairInfo(e).run) {
@@ -1946,6 +1963,63 @@
   // Two fingers on a touch screen zoom and slide the plan (pinch), whatever tool is on.
   const fingers = new Map(); let pinch = null, draft0 = null, sel0 = null;
   // A typed length: 16 · 12.5 · 12'6 · 12-6 · 6" → feet
+  // ── A side's length typed in ──────────────────────────────────────────────
+  // Clicking a dimension number on the plan opens a box over it; Enter sets that side to the
+  // length typed (16 · 12.5 · 12'6 · 12′-6″ · 6"), Esc or clicking away leaves it as it was.
+  // A box (patio, porch, landing) changes its width or depth. A shape drawn corner by corner
+  // (a deck, a reshaped patio) is stretched along that side like a CAD stretch: the end away
+  // from the house (or the right-hand end of a side running along the house) moves, and every
+  // corner as far out as it moves with it, so square corners stay square.
+  function editDim(t) {
+    const [id, ix] = t.dataset.dim.split(':'), e = byId(isNaN(+id) ? id : +id) || byId(id), i = +ix;
+    if (!e) return;
+    document.querySelectorAll('.dim-edit').forEach(n => n.remove());
+    const wrap = svg.parentElement, r = t.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+    const inp = document.createElement('input');
+    inp.className = 'dim-edit'; inp.type = 'text'; inp.inputMode = 'decimal'; inp.value = t.firstChild?.nodeValue || ''; inp.setAttribute('aria-label', 'Length of this side');
+    inp.style.left = `${Math.round(r.left - wr.left + r.width / 2 - 48)}px`; inp.style.top = `${Math.round(r.top - wr.top + r.height / 2 - 15)}px`;
+    wrap.appendChild(inp); inp.focus(); inp.select();
+    let done = false;
+    const close = () => { if (done) return; done = true; inp.remove(); };
+    inp.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') { close(); return; }
+      if (ev.key !== 'Enter') return;
+      const s = inp.value.replace(/[′’]/g, "'").replace(/[″”]/g, '"').replace(/\s+/g, '').replace(/'-/, "'").replace(/ft$/i, '');
+      const L = parseLen(s);
+      if (!(L >= 1 && L <= 400)) { inp.classList.add('bad'); return; }
+      const why = setEdgeLen(e, i, L);
+      if (why) { inp.classList.add('bad'); inp.title = why; const tp = $('tip'), was = tp.textContent; tp.textContent = why; setTimeout(() => { if (tp.textContent === why) tp.textContent = was; }, 4000); return; }
+      close(); if (sel !== e.id) sel = e.id; commit(); changed();
+    });
+    inp.addEventListener('blur', close);
+  }
+  // → '' when done, or why it can't be (the shape is left as it was)
+  function setEdgeLen(e, i, L) {
+    const box = (w) => { if (w) { e.w = L; } else { e.d = L; } return ''; };
+    if (e.type === 'porch' || e.type === 'landing' || e.type === 'yard' || (e.type === 'patio' && !e.pts)) {
+      const was = e.type === 'porch' ? { w: e.w, x: e.x } : null;
+      box(i % 2 === 0);
+      if (e.type === 'porch' && was && e.w !== was.w) fitPorch(e, 0);
+      return '';
+    }
+    if (!e.pts || e.path || isRound(e)) return 'That side can’t be typed: drag it instead';
+    const pts = e.pts, n = pts.length, a = pts[i], b = pts[(i + 1) % n];
+    const L0 = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L0 < 0.01) return 'That side is too short to size';
+    const u = [(b[0] - a[0]) / L0, (b[1] - a[1]) / L0];
+    // the end that moves: away from the house, or the right-hand end of a side along it
+    const moveB = Math.abs(u[1]) >= Math.abs(u[0]) ? b[1] >= a[1] : b[0] >= a[0];
+    const dv = moveB ? u : [-u[0], -u[1]], end = moveB ? b : a, pe = end[0] * dv[0] + end[1] * dv[1], D = L - L0;
+    const next = pts.map(q => q[0] * dv[0] + q[1] * dv[1] >= pe - 0.02 ? [q[0] + dv[0] * D, q[1] + dv[1] * D] : [q[0], q[1]]);
+    // shrinking past another corner would fold the shape over
+    if (D < 0 && pts.some(q => { const pq = q[0] * dv[0] + q[1] * dv[1]; return pq < pe - 0.02 && pq > pe + D - 0.02; })) return 'That’s shorter than the corners behind it: drag those first';
+    const fixed = e.type === 'deck' ? next.map(hc) : next.map(q => [q[0], Math.max(0, q[1])]);
+    if (fixed.some((q, k) => Math.abs(q[0] - next[k][0]) > 0.01 || Math.abs(q[1] - next[k][1]) > 0.01)) return 'That would run into the house';
+    const segs = edges(fixed), cross = (p, q, r, s2) => { const o = (a1, b1, c1) => Math.sign((b1[0] - a1[0]) * (c1[1] - a1[1]) - (b1[1] - a1[1]) * (c1[0] - a1[0])); return o(p, q, r) * o(p, q, s2) < 0 && o(r, s2, p) * o(r, s2, q) < 0; };
+    for (let j = 0; j < n; j++) for (let k = j + 2; k < n; k++) { if (j === 0 && k === n - 1) continue; if (cross(...segs[j], ...segs[k])) return 'That would make the sides cross: drag a corner instead'; }
+    e.pts = fixed;
+    return '';
+  }
   function parseLen(t) {
     const s = String(t || '').trim(); let m;
     if ((m = s.match(/^(\d*\.?\d+)"$/))) return +m[1] / 12;
@@ -2083,6 +2157,8 @@
     }
     if (CUSTOMER) { if (ev.button > 0) return; drag = { kind: 'pan', s0: [ev.clientX, ev.clientY], vb0: { ...vb } }; svg.setPointerCapture(ev.pointerId); return; }
     if (ev.button > 0) return;
+    // a side's length clicked: type the exact size and the shape follows (not while drawing)
+    { const dt = tool !== 'poly' && ev.target.closest('[data-dim]'); if (dt) { ev.preventDefault(); ev.stopPropagation(); editDim(dt); return; } }
     const [x, z] = toFt(ev), hEl = ev.target.closest('[data-h]');
     if (tool === 'poly') {
       if (POLY_FOR === 'walk') {                    // a walkway: a point wherever it is clicked; the last point clicked again finishes it
@@ -3475,7 +3551,10 @@
           + `<label>On this deck<span class="ro">${transitionsOf(e).length || 'None'}</span></label>`, '12′, 16′ and 20′ boards; a border doubles the rim joist')
         + grp('Framing', pick('posts', 'Posts', [['auto', '4×4 to 8′ tall, 6×6 above'], ['6x6', 'Always 6×6']], e.posts || 'auto')
           + pick('bracing', 'Bracing', [['auto', 'By height'], ['none', 'None'], ['knee', 'Knee braces'], ['cross', 'Knee braces + cross bracing']], e.bracing || 'auto'))
-        + grp('Skirting', pick('skirt', 'Skirting', [['', 'Same as all decks'], ...[['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']]], e.skirt || ''));
+        + grp('Below the deck', pick('below', 'Below the deck', BELOW_OPTS, e.below || '')
+          + (BELOW_WALLS.includes(e.below) && Number(e.h) < 7 ? `<span class="ro phint">Needs about 7′ under the deck for a room: this deck is ${fmt(e.h)} high</span>` : ''),
+          '')
+        + (BELOW_WALLS.includes(e.below) ? '' : grp('Skirting', pick('skirt', 'Skirting', [['', 'Same as all decks'], ...[['none', 'None'], ['horizontal', 'Composite, horizontal'], ['pt', 'PT boards, stained'], ['lattice', 'Lattice, stained']]], e.skirt || '')));
     } else if (e.type === 'yard') {
       const Y = YARD[e.kind] || YARD.shrub, stoneKinds = ['firepit', 'fireplace', 'kitchen', 'wall'];
       h = `<b class="ptitle">${e.label ? String(e.label).replace(/</g, '&lt;') : Y.name}</b>`
@@ -3628,7 +3707,7 @@
       });
       // a deck stands on its drop beams' posts, as drawn in the framing; a landing on posts around its edge
       const fr = e.type === 'deck' ? beamPlan(e, pts).runs.filter(r => !r.hang) : [], beams = fr.map(r => [...r.A, ...r.B]);
-      plats.push({ hdoor: Number(e.hdoor) || 0, pts, h, edges: eds, posts: fr.length ? fr.flatMap(r => r.posts) : posts, beams, houseSpan, skirt: e.skirt || null, ...topBoards(e) });
+      plats.push({ hdoor: Number(e.hdoor) || 0, pts, h, edges: eds, posts: fr.length ? fr.flatMap(r => r.posts) : posts, beams, houseSpan, skirt: e.skirt || null, below: e.type === 'deck' ? e.below || '' : '', ...topBoards(e) });
     });
     S.els.filter(e => e.type === 'stairs' && e.of == null).forEach(e => { const i = stairInfo(e);
       if (i.run) { const r = i.run; if (i.n > 1) wraps.push({ block: e.on != null, top: i.top, bottom: 0, n: i.n, rise: i.rise, len: Math.round(r.len * 2) / 2, corners: r.corners.length,
