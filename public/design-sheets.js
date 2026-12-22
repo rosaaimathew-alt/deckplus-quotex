@@ -97,7 +97,8 @@
         posts.push({ x: q[0], z: q[1], t: b.r.postT[i], beam: bi, ht, size: postRule === '6x6' || ht > 8 ? '6x6' : '4x4', first: i === 0, last: i === b.r.posts.length - 1 });
       }));
 
-      const mode = e.bracing || 'auto';
+      // a room walled in below: the walls brace the posts, so no knee braces unless asked for
+      const mode = e.bracing || (['sunroom', 'ezebreeze', 'screen'].includes(e.below) ? 'none' : 'auto');
       const knee = mode === 'knee' || mode === 'cross' || (mode === 'auto' && (attached ? h >= 4 : h >= 2.5));
       const cross = mode === 'cross' || (mode === 'auto' && h >= 10);
       // a knee brace leaves the post a third of the way down and meets the beam at 45°
