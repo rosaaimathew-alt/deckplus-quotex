@@ -194,6 +194,40 @@ export async function sendAsRep(rep, { to, bcc, subject, html, attachments }) {
   return true
 }
 
+// The office looks a customer up on every rep's Google calendar ("she booked
+// but doesn't remember with whom"). Searches the last 60 and next 120 days for
+// the words typed (Google matches title, notes, place and guests).
+export async function findOnCalendars(sb, q, now = Date.now()) {
+  const words = String(q || '').trim().slice(0, 80)
+  if (words.length < 2) return { reps: [] }
+  const { data, error } = await sb.from('rr_reps').select('*').order('position')
+  if (error) throw error
+  const reps = await Promise.all((data || []).filter(r => repCalendarId(r)).map(async (rep) => {
+    try {
+      const cal = await calendarFor(rep)
+      if (!cal) return { rep: rep.name, error: 'Google is not connected', matches: [] }
+      const { data: ev } = await cal.events.list({
+        calendarId: calendarMode() === 'workspace' ? 'primary' : repCalendarId(rep),
+        q: words, singleEvents: true, orderBy: 'startTime', maxResults: 25,
+        timeMin: new Date(now - 60 * 86_400_000).toISOString(),
+        timeMax: new Date(now + 120 * 86_400_000).toISOString(),
+      })
+      return {
+        rep: rep.name,
+        matches: (ev.items || []).filter(e => e.status !== 'cancelled').map(e => ({
+          title: e.summary || '(no title)',
+          start: e.start?.dateTime || e.start?.date || null,
+          end: e.end?.dateTime || e.end?.date || null,
+          place: e.location || '',
+        })),
+      }
+    } catch (err) {
+      return { rep: rep.name, error: String(err?.response?.data?.error_description || err?.message || err).slice(0, 160), matches: [] }
+    }
+  }))
+  return { reps }
+}
+
 export async function googleBusyStrict(rep, fromMs, toMs) {
   const cal = await calendarFor(rep)
   if (!cal) return null

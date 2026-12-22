@@ -139,10 +139,57 @@ function LeadRow({ lead, onOpen, onProfile }) {
   )
 }
 
+// Office only: a customer says they booked but can't remember the rep. Looks the
+// words typed in the search up on every rep's Google calendar (api/booking.js
+// ?check=find), so visits a rep put on their calendar by hand show up too.
+function CalendarFind({ query }) {
+  const [res, setRes] = useState(null)      // { q, reps } | { q, error }
+  const [busy, setBusy] = useState(false)
+  const q = query.trim()
+  if (q.length < 2) return null
+  const run = async () => {
+    setBusy(true)
+    try {
+      const r = await fetch(`/api/booking?check=find&q=${encodeURIComponent(q)}`)
+      const data = await r.json().catch(() => ({}))
+      setRes(r.ok ? { q, reps: data.reps || [] } : { q, error: data.error || 'Something went wrong. Try again.' })
+    } catch {
+      setRes({ q, error: "Couldn't reach the server. Check your internet connection and try again." })
+    }
+    setBusy(false)
+  }
+  const at = (iso) => (iso && iso.length > 10
+    ? new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    : iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }) + ' (all day)' : '')
+  const shown = res && res.q === q ? res : null
+  const hits = shown?.reps?.flatMap(r => r.matches.map(m => ({ ...m, rep: r.rep }))) || []
+  const failed = shown?.reps?.filter(r => r.error) || []
+  return (
+    <div className="mt-4 text-sm">
+      <button type="button" onClick={run} disabled={busy}
+        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-gray-200 bg-white font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">
+        <CalendarDays size={15} /> {busy ? 'Looking…' : `Look for “${q}” on the reps' Google calendars`}
+      </button>
+      {shown?.error && <p className="mt-2 text-red-600">{shown.error}</p>}
+      {shown?.reps && (
+        <div className="mt-2 space-y-1">
+          {hits.length === 0 && <p className="text-gray-500">Not on any rep's calendar (last 60 days and next 120).</p>}
+          {hits.map((h, i) => (
+            <p key={i} className="text-gray-800"><span className="font-semibold">{h.rep}</span> · {at(h.start)} · {h.title}{h.place ? ` · ${h.place}` : ''}</p>
+          ))}
+          {failed.length > 0 && <p className="text-amber-700">Couldn't check: {failed.map(r => `${r.rep} (${r.error})`).join(', ')}</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Leads() {
   const navigate = useNavigate()
   const proposals = useStore(s => s.proposals)
   const members = useStore(s => s.members)
+  const me = useStore(s => s.me)
+  const office = me?.role === 'office' || me?.role === 'admin'
   const { canChoose, reps, repId, setRep } = useScopedProposals()
   const { bookings, reps: rrReps, loading, error } = useBookings()
   const [query, setQuery] = useState('')
@@ -214,6 +261,7 @@ export default function Leads() {
             </table>
           </FitTable>
         )}
+      {office && <CalendarFind query={query} />}
       {shown.length > limit && (
         <button type="button" onClick={() => setLimit(n => n + PAGE)}
           className="mt-3 w-full h-10 rounded-lg border border-gray-200 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50">
