@@ -1643,6 +1643,28 @@
       t.textContent = fmt(L);
       if (t.dataset.dim) { const tl = document.createElementNS(NS, 'title'); tl.textContent = 'Click to type an exact length'; t.appendChild(tl); }
     });
+    // Overall size of a shape that isn't a plain rectangle (an L, a notch, a clipped corner):
+    // its full width and depth outside the side-by-side lengths, so 8′ + 4′ also reads 12′.
+    const overallDims = (pts) => {
+      if (pts.length <= 4 || ROOF) return;
+      const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+      const off = P * 50, tk = P * 3.6, g = el('g', { 'pointer-events': 'none' }, dimLayer);
+      const run = (A, B, ext, label) => {
+        ext.forEach(([q, r]) => el('line', { x1: q[0], y1: q[1], x2: r[0], y2: r[1], stroke: '#94a3b8', 'stroke-width': P }, g));
+        el('line', { x1: A[0], y1: A[1], x2: B[0], y2: B[1], stroke: '#475569', 'stroke-width': P * 1.1 }, g);
+        const ux = Math.sign(B[0] - A[0]), uz = Math.sign(B[1] - A[1]);
+        [A, B].forEach(q => el('line', { x1: q[0] - (ux + uz) * tk, y1: q[1] - (uz - ux) * tk, x2: q[0] + (ux + uz) * tk, y2: q[1] + (uz - ux) * tk, stroke: '#1e293b', 'stroke-width': P * 1.5 }, g));
+        const tx = (A[0] + B[0]) / 2, tz = (A[1] + B[1]) / 2, rot = uz ? -90 : 0;
+        const t = el('text', { x: tx, y: tz, 'font-size': PT * 11.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: '#1e293b', 'font-family': 'Inter, system-ui, sans-serif', 'font-weight': 700,
+          stroke: '#fbfcfd', 'stroke-width': P * 4, 'paint-order': 'stroke', transform: `rotate(${rot} ${tx} ${tz})` }, g);
+        t.textContent = `${label} overall`;
+      };
+      const zb = z1 + off, xr = x1 + off;
+      const lowAt = (x) => Math.max(...pts.filter(q => Math.abs(q[0] - x) < 0.01).map(q => q[1]));
+      const rightAt = (z) => Math.max(...pts.filter(q => Math.abs(q[1] - z) < 0.01).map(q => q[0]));
+      run([x0, zb], [x1, zb], [[[x0, lowAt(x0) + P * 4], [x0, zb + P * 5]], [[x1, lowAt(x1) + P * 4], [x1, zb + P * 5]]], fmt(x1 - x0));
+      run([xr, z0], [xr, z1], [[[rightAt(z0) + P * 4, z0], [xr + P * 5, z0]], [[rightAt(z1) + P * 4, z1], [xr + P * 5, z1]]], fmt(z1 - z0));
+    };
     const FL0 = frameLayer, DL0 = dimLayer;
     order.forEach(e => {
       // a side porch's framing marks and dimensions are drawn in its frame too
@@ -1727,6 +1749,7 @@
         }
         // edge lengths
         if (e.id === sel || e.type === 'deck') edgeLabels(pts, e);
+        if (e.type === 'deck') overallDims(pts);
       } else if (stairInfo(e).run) {
         // a stair stretched round a corner: treads mitred at each corner; in Framing, its framing
         const info = stairInfo(e), r = info.run, D = Math.max(info.len, 0.6), pts = runPoly(r, D);
@@ -1993,7 +2016,7 @@
       ev.stopPropagation();
       if (ev.key === 'Escape') { close(); return; }
       if (ev.key !== 'Enter') return;
-      const s = inp.value.replace(/[′’]/g, "'").replace(/[″”]/g, '"').replace(/\s+/g, '').replace(/'-/, "'").replace(/ft$/i, '');
+      const s = inp.value.replace(/[′’]/g, "'").replace(/[″”]/g, '"').replace(/ft$/i, '').replace(/\s+/g, ' ').trim().replace(/'\s*-?\s*/, "'");
       const L = parseLen(s);
       if (!(L >= 1 && L <= 400)) { inp.classList.add('bad'); return; }
       const why = setEdgeLen(e, i, L);
@@ -2029,7 +2052,9 @@
     return '';
   }
   function parseLen(t) {
-    const s = String(t || '').trim(); let m;
+    // inches may carry a fraction: 12'6-1/2" · 12' 6 1/2 · 6-1/2" · 3/4"
+    let s = String(t || '').trim(); let m;
+    s = s.replace(/(\d+)[- ](\d+)\/(\d+)/g, (_, w, n, d) => String(+w + +n / +d)).replace(/(^|['-])(\d+)\/(\d+)/g, (_, pre, n, d) => pre + String(+n / +d)).replace(/'\s+/, "'");
     if ((m = s.match(/^(\d*\.?\d+)"$/))) return +m[1] / 12;
     if ((m = s.match(/^(\d+)['-](\d*\.?\d*)"?$/))) return +m[1] + (+m[2] || 0) / 12;
     return /^\d*\.?\d+$/.test(s) ? +s : NaN;
@@ -3110,7 +3135,7 @@
     }
     if (tool === 'poly' && draft) {
       // a length typed for the side being drawn: Enter puts the corner that far along it
-      if (/^[0-9.'"-]$/.test(ev.key)) { ev.preventDefault(); draft.typed = ((draft.typed || '') + ev.key).slice(0, 8); drawPlan(); return; }
+      if (/^[0-9.'"/-]$/.test(ev.key)) { ev.preventDefault(); draft.typed = ((draft.typed || '') + ev.key).slice(0, 10); drawPlan(); return; }
       if (k === 'escape' && draft.typed) { draft.typed = ''; drawPlan(); return; }
       if (k === 'backspace' || k === 'delete') {     // takes back what was typed, then the last corner
         ev.preventDefault();
