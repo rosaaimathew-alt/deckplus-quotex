@@ -14,7 +14,7 @@
 import { fileURLToPath } from 'url'
 import { dirname, resolve } from 'path'
 import dotenv from 'dotenv'
-import { db, loadTurn, repBusy, computeSlots, repRules, createGoogleEvent, buildIcs, sendAsRep, googleBusyStrict, calendarMode, googleCalendarLink } from './_round-robin.js'
+import { db, loadTurn, repBusy, computeSlots, repRules, createGoogleEvent, buildIcs, sendAsRep, googleBusyStrict, calendarMode, googleCalendarLink, findOnCalendars } from './_round-robin.js'
 import { sendMail } from './_mailer.js'
 import { sendDueReport } from './_lead-report.js'
 import { sendDueMarketingReport, marketingApi } from './_marketing-report.js'
@@ -492,6 +492,7 @@ export default async function handler(req, res) {
       return res.status(401).json({ error: 'Unauthorized' })
     }
     if (req.method === 'GET' && req.query?.check === 'google') return await checkGoogle(res)
+    if (req.method === 'GET' && req.query?.check === 'find') return res.status(200).json(await findOnCalendars(db(), req.query.q))
     if (req.method === 'GET' && req.query?.report) {
       // The daily run also sends the reminders to sign a contract that are due
       // (api/_contractReminders.js). It never throws, so the report still goes.
