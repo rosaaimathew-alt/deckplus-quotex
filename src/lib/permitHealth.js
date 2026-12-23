@@ -21,6 +21,7 @@
 // it comes back after such an email. Never on every check.
 import { locateAddress } from './permitFees.js'
 import { emailCovered } from './inspectionEmail.js'
+import { SITE_COUNTIES } from './permitRules.js'
 
 const DOWN_SHARE = 0.3
 const DOWN_MIN_FAILED = 2
@@ -60,7 +61,11 @@ export const countyOf = (p) => p.imported?.jurisdiction || p.imported?.county ||
 export function gradeRun(prevHealth = {}, stats = {}, now = new Date().toISOString(), permitPulse = null) {
   const health = { ...prevHealth }
   const changes = []
+  // Only counties whose site is read are graded: an email or by-hand county
+  // (permitRules.js) has no site connection to go down, and never emails
+  for (const county of Object.keys(health)) if (!SITE_COUNTIES.includes(county)) delete health[county]
   for (const [county, s] of Object.entries(stats)) {
+    if (!SITE_COUNTIES.includes(county)) continue
     const busy = s.busy || 0
     const ran = s.ok + s.failed + busy
     if (!ran) continue
@@ -106,6 +111,7 @@ export function gradeRun(prevHealth = {}, stats = {}, now = new Date().toISOStri
 export function connectionAlerts(permitPulse, { hasJobs = true, now = Date.now() } = {}) {
   const out = []
   for (const [county, h] of Object.entries(permitPulse?.health || {})) {
+    if (!SITE_COUNTIES.includes(county)) continue
     // Its site refuses us, but its inspection emails still bring the results in
     if (h.down && emailCovered(permitPulse, county, now)) continue
     if (h.down) out.push({ key: `down-${county}`, county, since: h.since, error: h.lastError, failed: h.lastFailed, total: h.tracked || (h.lastOk || 0) + (h.lastFailed || 0) })

@@ -11,7 +11,8 @@
 // changed or deleted in the mailbox.
 import { encryptSecret, decryptSecret, signState, vaultGet, vaultSet } from './_mailboxes.js'
 import { db } from './_round-robin.js'
-import { parseInspectionEmail, applyInspectionEmails } from '../src/lib/inspectionEmail.js'
+import { parseInspectionEmail, applyInspectionEmails, streetKey } from '../src/lib/inspectionEmail.js'
+import { countyByEmail } from '../src/lib/permitRules.js'
 import { countyOf } from '../src/lib/permitHealth.js'
 import { passedStagesOf } from '../src/lib/pulseCore.js'
 
@@ -196,16 +197,35 @@ export async function applyEmailsToJobs(orgId, { now = Date.now(), deps = null }
   if (error) throw new Error(`inspection_emails: ${error.message}`)
   const items = (mails || []).map(parseInspectionEmail).filter(Boolean)
   if (!items.length) return { jobs: 0 }
-  const records = new Set(items.map(x => x.record))
-  const jobs = (await loadJobs(ctx.sb, orgId)).filter(p => (p.countyPermit?.permits || []).some(x => records.has(String(x.record || '').toUpperCase())))
+  const all = await loadJobs(ctx.sb, orgId)
+  const up = (r) => String(r || '').toUpperCase()
+  const hasRecord = (job, rec) => (job.countyPermit?.permits || []).some(x => up(x.record) === rec)
+  // A Mecklenburg or Cabarrus job whose reading doesn't have the email's permit
+  // yet (their sites are never read): the permit number the office typed on
+  // the job, else the one open job at the email's street address.
+  const typed = (job) => up([job.imported?.permit, job.jobData?.countyLink, ...Object.values(job.jobData?.permits || {}).map(x => x?.number)].filter(Boolean).join(' '))
+  const open = all.filter(j => countyByEmail(j) && !(j.jobData?.completedStages || []).includes('closed'))
+  const claims = new Map()   // job id → records it takes from the emails
+  for (const rec of new Set(items.map(x => x.record))) {
+    if (all.some(j => hasRecord(j, rec))) continue
+    let hit = open.filter(j => typed(j).includes(rec))
+    if (!hit.length) {
+      const key = streetKey(items.find(x => x.record === rec && x.address)?.address)
+      hit = key ? open.filter(j => streetKey(j.address) === key) : []
+    }
+    if (hit.length === 1) claims.set(hit[0].id, [...(claims.get(hit[0].id) || []), rec])
+  }
+  const recordsOf = (job) => new Set([...(job.countyPermit?.permits || []).map(x => up(x.record)), ...(claims.get(job.id) || [])])
+  const jobs = all.filter(j => items.some(x => recordsOf(j).has(x.record)))
   const emailAt = {}
   let saved = 0
   for (const job of jobs) {
-    const mine = items.filter(x => job.countyPermit.permits.some(pm => String(pm.record || '').toUpperCase() === x.record))
+    const recs = recordsOf(job)
+    const mine = items.filter(x => recs.has(x.record))
     const county = countyOf(job)
     for (const x of mine) if (!emailAt[county] || x.receivedAt > emailAt[county]) emailAt[county] = x.receivedAt
     const wrote = await saveJobReading(ctx, orgId, job, (prev) => {
-      const next = applyInspectionEmails(prev, mine, new Date(now).toISOString().slice(0, 10))
+      const next = applyInspectionEmails(withPermits(prev, claims.get(job.id)), mine, new Date(now).toISOString().slice(0, 10))
       if (next === prev) return null
       const passed = passedOf(job, next)
       // a fail notice that replaced a guessed pass takes back that stage's tick
@@ -223,6 +243,12 @@ export async function applyEmailsToJobs(orgId, { now = Date.now(), deps = null }
     })
   }
   return { jobs: saved, matched: jobs.length }
+}
+// The job's reading with a permit added for each record the emails gave it
+const withPermits = (prev, recs = []) => {
+  const have = new Set((prev?.permits || []).map(x => String(x.record || '').toUpperCase()))
+  const add = recs.filter(r => !have.has(r)).map(record => ({ record, type: '', status: '', completed: [], upcoming: [], source: 'email' }))
+  return add.length ? { ...(prev || {}), permits: [...(prev?.permits || []), ...add] } : prev
 }
 // The stages the county has passed on this job, by the new reading
 const passedOf = (job, reading) => passedStagesOf(job, { permits: reading.permits }, reading)
