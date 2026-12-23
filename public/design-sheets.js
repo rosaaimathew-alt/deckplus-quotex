@@ -300,6 +300,34 @@
         }
         top = Math.max(top, h + RAIL_H); if (!railDim || h > railDim.h) railDim = { h };
       })));
+      // a room walled in under a deck: sided walls up under the fascia with the editor's windows
+      // (36″×60″ on a 30″ knee wall, transoms above where there's height) and door, or Eze-Breeze /
+      // screen panels with a mullion every 3½′. Sides seen edge-on are just the wall.
+      const GLASS = '#dbe8f3', SIDING = '#f3f1ec';
+      (model.free.plats || []).filter(q => q.below && q.below !== 'ceiling').forEach(q => (q.edges || []).forEach(ed => {
+        if (ed.house) return;
+        const a = ed.a, b = ed.b, L = dist(a, b); if (L < 1) return;
+        const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, at = (t) => [a[0] + ux * t, a[1] + uz * t];
+        const top = q.h - 0.975; if (top < 2) return;
+        const s = span([a, b]), near = s.near + 0.02, faces = (s.u1 - s.u0) / L > 0.25;
+        box([a, b], 0, top, { fill: q.below === 'sunroom' ? SIDING : '#fff', near });
+        if (!faces) return;
+        const pane = (t0, t1, y0, y1, o = {}) => { const r = span([at(t0), at(t1)]);
+          parts.push({ t: 'rect', u0: r.u0, u1: r.u1, y0, y1, near: near + 0.01, fill: o.fill || GLASS, stroke: INK, sw: o.sw || 1 }); return r; };
+        if (q.below === 'sunroom') {
+          (ed.holes || []).forEach(h => {
+            const y0 = h.door ? 0 : Math.min(30 / 12, top - 2.4), y1 = h.door ? Math.min(80 / 12, top - 0.35) : Math.min(y0 + 5, top - 0.45);
+            const r = pane(h.a, h.b, y0, y1, { sw: 1.2 });
+            if (h.door) parts.push({ t: 'line', u0: r.u1 - 0.35, u1: r.u1 - 0.35, y0: 3, y1: 3.4, near: near + 0.02, stroke: INK, sw: 1.6 });
+            else parts.push({ t: 'line', u0: r.u0, u1: r.u1, y0: (y0 + y1) / 2, y1: (y0 + y1) / 2, near: near + 0.02, stroke: INK, sw: 0.8 });
+            const room = top - 0.35 - (y1 + 0.33); if (room >= 0.67) pane(h.a, h.b, y1 + 0.33, y1 + 0.33 + Math.min(2, room));
+          });
+        } else {
+          const n = Math.max(1, Math.ceil(L / 3.5));
+          pane(0, L, 0.2, top - 0.2, { fill: q.below === 'screen' ? '#eef0f2' : GLASS });
+          for (let k = 1; k < n; k++) { const r = span([at(L * k / n), at(L * k / n)]); parts.push({ t: 'line', u0: r.u0, u1: r.u0, y0: 0.2, y1: top - 0.2, near: near + 0.02, stroke: INK, sw: 1.2 }); }
+        }
+      }));
       // stairs: each step a riser-high box; a line under them for the stringer; a rail on four risers or more
       (model.free.stairs || []).forEach(st => {
         const dx = Math.sin(st.rot * Math.PI / 180), dz = Math.cos(st.rot * Math.PI / 180), px = dz, pz = -dx, w2 = st.w / 2, n = st.n, rise = st.rise;
