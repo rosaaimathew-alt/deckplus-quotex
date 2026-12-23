@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useStore } from '../store'
 import {
   PERMIT_KEYS, isInspectionKey, today, daysUntil, INSPECTION_TYPES, inspectionLabel,
-  countyByStage, countyPassed, countyLast, isFailResult, isPassResult, isPartialResult, jobCounty, jobJurisdiction, countyConnected, noPermit, addToHistory,
+  countyByStage, countyPassed, countyLast, isFailResult, isPassResult, isPartialResult, jobCounty, jobJurisdiction, countyConnected, countyByEmail, noPermit, addToHistory,
 } from '../lib/permitTracking'
 import { runPermitPulse } from '../lib/permitPulse'
 import { pointedReading } from '../lib/pulseCore'
@@ -299,8 +299,8 @@ function CountyPanel({ proposal, readOnly }) {
       </div>
 
       {!countyConnected(proposal)
-        ? <p className="text-xs text-amber-700">This {jobJurisdiction(proposal) ? 'city' : 'county'}'s permit site isn't connected yet. Record inspection results by hand below.</p>
-        : !cp && <p className="text-xs text-gray-400 italic">Not checked yet. The county site is read at 8 AM and 1 PM.</p>}
+        ? <p className="text-xs text-amber-700">Record this {jobJurisdiction(proposal) ? 'city' : 'county'}'s inspection results by hand below.</p>
+        : !cp && <p className="text-xs text-gray-400 italic">{countyByEmail(proposal) ? "Nothing yet. Results come in from the county's emails." : 'Not checked yet. The county site is read at 8 AM and 1 PM.'}</p>}
       {(err || cp?.error) && (
         <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 flex items-start gap-1.5">
           <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {err || cp.error}

@@ -39,12 +39,12 @@ const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim()
 export function parseInspectionEmail({ subject, body, gmail_id: gmailId, received_at: receivedAt } = {}) {
   const text = flat(`${subject || ''} ${body || ''}`)
   const id = `email-${gmailId || ''}`
-  const result = text.match(new RegExp(`numbered\\s+${RECORD}\\s+Inspection Result Information:\\s*(?:Address:\\s*.*?\\s+)?Date:\\s*(\\d{1,2}/\\d{1,2}/\\d{4})\\s*Type:\\s*([A-Z]{1,4})\\s*-\\s*(.+?)\\s+Result:\\s*(.+?)\\s+Comments:\\s*(.*?)\\s*Inspector\\s*:\\s*(.*?)\\s*Inspector Phone`, 'i'))
+  const result = text.match(new RegExp(`numbered\\s+${RECORD}\\s+Inspection Result Information:\\s*(?:Address:\\s*(.*?)\\s+)?Date:\\s*(\\d{1,2}/\\d{1,2}/\\d{4})\\s*Type:\\s*([A-Z]{1,4})\\s*-\\s*(.+?)\\s+Result:\\s*(.+?)\\s+Comments:\\s*(.*?)\\s*Inspector\\s*:\\s*(.*?)\\s*Inspector Phone`, 'i'))
   if (result) {
-    const [, record, date, code, name, outcome, comments, inspector] = result
+    const [, record, address, date, code, name, outcome, comments, inspector] = result
     const at = isoDate(date)
     return {
-      record: record.toUpperCase(), kind: 'result', receivedAt,
+      record: record.toUpperCase(), kind: 'result', receivedAt, address: (address || '').trim(),
       inspection: {
         id, code: code.toUpperCase(), name: name.trim(), result: outcome.trim(), status: 'completed',
         date: at, time: '', inspector: inspector.trim(), source: 'email',
@@ -70,11 +70,11 @@ export function parseInspectionEmail({ subject, body, gmail_id: gmailId, receive
         notes: [{ by: 'Inspection inbox', at: day, text: 'Certificate of Completion emailed by the county' }] },
     }
   }
-  const reminder = text.match(new RegExp(`${RECORD}\\s+for\\s+.*?\\s+has\\s+a\\s*\\(an\\)\\s+(.+?)\\s+inspection\\s+with\\s+(.+?)\\s+scheduled\\s+for\\s+(\\d{1,2}/\\d{1,2}/\\d{4})`, 'i'))
+  const reminder = text.match(new RegExp(`${RECORD}\\s+for\\s+(.*?)\\s+has\\s+a\\s*\\(an\\)\\s+(.+?)\\s+inspection\\s+with\\s+(.+?)\\s+scheduled\\s+for\\s+(\\d{1,2}/\\d{1,2}/\\d{4})`, 'i'))
   if (reminder) {
-    const [, record, name, inspector, date] = reminder
+    const [, record, address, name, inspector, date] = reminder
     return {
-      record: record.toUpperCase(), kind: 'scheduled', receivedAt,
+      record: record.toUpperCase(), kind: 'scheduled', receivedAt, address: address.trim(),
       inspection: { id, code: '', name: name.trim(), result: '', status: 'Scheduled', date: isoDate(date), time: '', inspector: inspector.trim(), source: 'email' },
     }
   }
@@ -86,6 +86,13 @@ export function parseInspectionEmail({ subject, body, gmail_id: gmailId, receive
     }
   }
   return null
+}
+
+// An address → "9243 sanger": the house number and the street's first word
+// (a direction like "N" skipped), to tell which job an email is about.
+export const streetKey = (address) => {
+  const m = String(address || '').toLowerCase().match(/\b(\d+)\s+(?:[nsew]\.?\s+)?([a-z0-9]+)/)
+  return m ? `${m[1]} ${m[2]}` : ''
 }
 
 const plusDays = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10)

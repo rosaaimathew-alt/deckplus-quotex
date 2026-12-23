@@ -4,7 +4,7 @@
 // screen's run (lib/permitPulse.js) and the server's scheduled run
 // (api/_permit-tick.js), so the two always agree. Plain rules only (no store,
 // no screens); imports name their .js file for Node.
-import { permitTracked, countyPassedStages, countyConnected, jobCounty, keepHistory } from './permitRules.js'
+import { permitTracked, countyPassedStages, countySiteRead, jobCounty, keepHistory } from './permitRules.js'
 import { isJob, getStages } from './jobStages.js'
 import { countyOf, isBusyError, countyRest } from './permitHealth.js'
 
@@ -89,8 +89,9 @@ export function pointedReading(prev, value, at = new Date().toISOString()) {
 // day for permits that don't exist yet.
 export const pulseActive = (p) => (p.countyPermit?.permits || []).length > 0 || (p.jobData?.completedStages || []).length > 0
 
-// Every job the check covers: ongoing, tracked, in a connected county.
-export const pulseTracked = (p) => isJob(p) && permitTracked(p) && countyConnected(p)
+// Every job the check covers: ongoing, tracked, in a county whose permit site
+// is read (permitRules.js SITE_COUNTIES; email and by-hand counties never are).
+export const pulseTracked = (p) => isJob(p) && permitTracked(p) && countySiteRead(p)
 
 // A county that is being left alone (permitHealth.js countyRest) is skipped;
 // once its rest is over, only one of its jobs is read, to see whether it

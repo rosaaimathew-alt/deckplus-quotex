@@ -26,7 +26,14 @@ import { locateAddress } from './permitFees.js'
 
 // Counties whose permit site the inspection check reads. Jobs in any other
 // county are still on the board; the office records their results by hand.
-export const CONNECTED_COUNTIES = ['Mecklenburg', 'Cabarrus', 'Union', 'York', 'Lancaster', 'Rock Hill']
+// Where each county's inspection results come from:
+//   SITE_COUNTIES   read off the county's permit site at 8 AM and 1 PM
+//   EMAIL_COUNTIES  the county's emails to the permit inbox (api/_inspection-inbox.js);
+//                   their sites are never read
+// Every other county (and Rock Hill) is recorded by hand on the board.
+export const SITE_COUNTIES = ['Union']
+export const EMAIL_COUNTIES = ['Mecklenburg', 'Cabarrus']
+export const CONNECTED_COUNTIES = [...SITE_COUNTIES, ...EMAIL_COUNTIES]
 
 // The job's county (and, where a city runs its own inspections, that city).
 export const jobCounty = (p) => p.imported?.county || locateAddress(p.address).county || ''
@@ -39,7 +46,10 @@ export const jobDescription = (p, building = null) => String(p?.jobData?.permitD
   || building?.description || ''
 // A city that inspects its own jobs (Rock Hill, Tega Cay, Waxhaw) is connected
 // on its own, not through its county.
-export const countyConnected = (p) => CONNECTED_COUNTIES.includes(jobJurisdiction(p) || jobCounty(p))
+const resultsFrom = (p) => jobJurisdiction(p) || jobCounty(p)
+export const countyConnected = (p) => CONNECTED_COUNTIES.includes(resultsFrom(p))
+export const countySiteRead = (p) => SITE_COUNTIES.includes(resultsFrom(p))
+export const countyByEmail = (p) => EMAIL_COUNTIES.includes(resultsFrom(p))
 
 // Every ongoing job in a county we work in is on the inspections board.
 // The office marked the job "No permit needed" (Permits tab or the job's menu):

@@ -9,7 +9,7 @@ import { runPermitPulse } from '../lib/permitPulse'
 import { locateAddress } from '../lib/permitFees'
 import {
   usePermitAccess, permitTracked, BOARD_COLUMNS, boardCells, countyFinaled, inspectionLabel, INSPECTION_TYPES, addToHistory,
-  jobCounty, jobJurisdiction, jobDescription, countyConnected, CONNECTED_COUNTIES, closeIfFinaled,
+  jobCounty, jobJurisdiction, jobDescription, countyConnected, CONNECTED_COUNTIES, EMAIL_COUNTIES, closeIfFinaled,
 } from '../lib/permitTracking'
 import { X, Loader, ExternalLink, ChevronDown, ChevronRight, AlertTriangle, ShieldCheck, Printer, Plus, Trash2, Pencil } from 'lucide-react'
 import { buildWeeklyReportHtml } from '../lib/inspectionReport'
@@ -99,9 +99,11 @@ function AddJobModal({ onClose, onAdded }) {
         {county && (
           <div className="text-xs rounded-lg px-3 py-2 bg-gray-50 border border-gray-100 space-y-2">
             <p className="text-gray-600">
-              <b>{county} County{f.jurisdiction ? ` · ${f.jurisdiction}` : ''}.</b> {CONNECTED_COUNTIES.includes(f.jurisdiction || county)
+              <b>{county} County{f.jurisdiction ? ` · ${f.jurisdiction}` : ''}.</b> {EMAIL_COUNTIES.includes(f.jurisdiction || county)
+                ? "Inspections update on their own from the county's emails."
+                : CONNECTED_COUNTIES.includes(f.jurisdiction || county)
                 ? 'Its permit site is connected: inspections update on their own.'
-                : "Its permit site isn't connected yet: record inspection results on the board by hand."}
+                : 'Record inspection results on the board by hand.'}
             </p>
             <label className="flex items-center gap-2 text-gray-600">
               Inspected by a city instead of the county?
@@ -232,7 +234,7 @@ function OfficeResultForm({ proposal, connected }) {
         <span className="text-sm font-semibold text-gray-800">Results recorded by the office</span>
         {!open && <button onClick={() => setOpen(true)} className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-medium"><Plus size={12} /> Record a result</button>}
       </div>
-      {!connected && <p className="text-[11px] text-amber-700">This county's permit site isn't connected yet, so its inspections are recorded here by hand.</p>}
+      {!connected && <p className="text-[11px] text-amber-700">This county's inspections are recorded here by hand.</p>}
       {list.map(o => (
         <div key={o.id} className="flex items-start gap-2 text-xs bg-gray-50 rounded-lg px-2.5 py-1.5">
           <div className="flex-1">
@@ -512,7 +514,7 @@ export default function InspectionBoard() {
                     {j.failed && <AlertTriangle size={12} className="text-red-500 shrink-0" />}
                     {j.pm && <span className="text-[10px] font-semibold text-gray-500 bg-gray-100 rounded px-1.5 py-0.5">PM {j.pm}</span>}
                     {j.county && <span className={`text-[10px] font-semibold rounded px-1.5 py-0.5 ${j.connected ? 'text-gray-500 bg-gray-100' : 'text-amber-800 bg-amber-50'}`}
-                      title={j.connected ? 'Inspections update from the county site' : 'Not connected yet: results are recorded by hand'}>{j.jurisdiction || j.county}{j.connected ? '' : ' · by hand'}</span>}
+                      title={j.connected ? 'Inspections update on their own' : 'Results are recorded by hand'}>{j.jurisdiction || j.county}{j.connected ? '' : ' · by hand'}</span>}
                   </div>
                   {j.type && <div className="text-xs text-gray-700 truncate" title={j.type}>{j.type}</div>}
                   <div className="text-[11px] text-gray-400 truncate">{j.p.address}</div>
