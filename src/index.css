@@ -180,6 +180,10 @@
 .dp-address { text-align: left !important; margin-left: 2em; }
 .dp-payments { margin: 0.2em 0 0.6em 2.6em; }
 .dp-payments p { margin-bottom: 0.15em; text-align: left; }
+.dp-addl { margin: 0.2em 0 0.6em 2.6em; break-inside: avoid; }
+.dp-addl-head { margin-bottom: 0.15em; text-align: left; }
+.dp-addl-input { display: block; width: 100%; border: 1px dashed #d1d5db; resize: vertical; padding: 0.3em 0.4em; }
+.dp-addl-text { white-space: pre-wrap; text-align: left; }
 .dp-bullets { margin: 0.2em 0 0.7em 1.4em; padding-left: 1.2em; list-style: disc; }
 .dp-bullets li { margin-bottom: 0.35em; text-align: justify; }
 .dp-bullets .dp-indent { list-style: none; margin: 0 0 0.35em 1.2em; }

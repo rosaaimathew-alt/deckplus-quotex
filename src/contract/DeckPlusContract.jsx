@@ -121,12 +121,32 @@ function PaymentLine({ text, ctx }) {
   return due.own ? <><Inline text={due.head} ctx={ctx} />{due.own}</> : <Inline text={text} ctx={ctx} />
 }
 
+// Additional / conditional terms for this one job, typed by the office under
+// the clause 3 payment lines. Not part of the lawyer-reviewed wording: it is
+// the office's own text, and prints only when something is written in it.
+function AdditionalTerms({ ctx }) {
+  const text = String(ctx.values.additionalTerms ?? '')
+  const has = text.trim() !== ''
+  if (!ctx.editing && !has) return null
+  return (
+    <div className={`dp-addl${has ? '' : ' no-print'}`}>
+      <p className="dp-addl-head"><b>Additional / Conditional Terms:</b></p>
+      {ctx.editing && <textarea className="dp-blank-input dp-addl-input no-print" value={text}
+        rows={Math.max(2, text.split('\n').length + 1)}
+        placeholder="Optional — terms or conditions for this job only (e.g. price depends on HOA approval). Leave empty and nothing prints."
+        onChange={e => ctx.onValue('additionalTerms', e.target.value)} aria-label="Additional / conditional terms" />}
+      {has && <div className={`dp-addl-text${ctx.editing ? ' print-only' : ''}`}>{text}</div>}
+    </div>
+  )
+}
+
 // ── Pages 1–3 ───────────────────────────────────────────────────────────────
 function AgreementPages({ ctx }) {
   const clause = (c) => (
     <div key={c.n} className="dp-clause">
       {c.paras.map((p, i) => <p key={i} className={p.startsWith('{{') ? 'dp-address' : ''}><Inline text={p} ctx={ctx} /></p>)}
       {c.payments && <div className="dp-payments">{c.payments.map((p, i) => <p key={i}><PaymentLine text={p} ctx={ctx} /></p>)}</div>}
+      {c.payments && <AdditionalTerms ctx={ctx} />}
       {c.subclauses && c.subclauses.map((p, i) => <p key={`s${i}`}><Inline text={p} ctx={ctx} /></p>)}
     </div>
   )
