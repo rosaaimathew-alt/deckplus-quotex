@@ -30,8 +30,8 @@ export default function PermitDesk() {
   const navigate = useNavigate()
   const d = usePermitDesk()
   const openJob = (id) => navigate(`/projects?tab=jobs&job=${id}`)
-  const th = 'px-4 py-2.5 text-xs font-semibold text-gray-500 text-left whitespace-nowrap'
-  const td = 'px-4 py-2.5 whitespace-nowrap'
+  const th = 'px-3 sm:px-4 py-2.5 text-xs font-semibold text-gray-500 text-left whitespace-nowrap'
+  const td = 'px-3 sm:px-4 py-2.5'
 
   const alerts = [
     ...d.inspections.filter(i => i.status !== 'Scheduled').map(i => ({ tone: 'bg-red-500', title: `Re-inspect ${i.what.toLowerCase()} · ${i.name}`, sub: i.date ? `Failed ${short(i.date)}` : 'Failed', id: i.id, cta: 'Open job' })),
@@ -55,15 +55,15 @@ export default function PermitDesk() {
 
       <section>
         <Head title="Permits in progress" link="Open jobs" to="/projects?tab=jobs" />
-        <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
+        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           {d.permits.length === 0 ? <p className="px-4 py-6 text-sm text-gray-400">No permits waiting.</p> : (
             <table className="w-full text-sm tabular-nums">
-              <thead><tr className="bg-gray-50 border-b border-gray-200"><th className={th}>Job</th><th className={th}>Permit</th><th className={th}>County / HOA</th><th className={th}>Submitted</th><th className={`${th} text-right`}>Days</th><th className={th}>Status</th></tr></thead>
+              <thead><tr className="bg-gray-50 border-b border-gray-200"><th className={th}>Job</th><th className={th}>Permit</th><th className={`${th} hidden md:table-cell`}>County / HOA</th><th className={`${th} hidden sm:table-cell`}>Submitted</th><th className={`${th} text-right`}>Days</th><th className={th}>Status</th></tr></thead>
               <tbody className="divide-y divide-gray-100">
                 {d.permits.map((x, i) => (
                   <tr key={i} onClick={() => openJob(x.id)} className="cursor-pointer hover:bg-gray-50">
-                    <td className={`${td} font-semibold text-gray-900`}>{x.name}</td><td className={td}>{x.permit}</td><td className={td}>{x.where}</td>
-                    <td className={td}>{short(x.submitted)}</td><td className={`${td} text-right`}>{x.days ?? '—'}</td>
+                    <td className={`${td} font-semibold text-gray-900`}>{x.name}</td><td className={td}>{x.permit}</td><td className={`${td} hidden md:table-cell`}>{x.where}</td>
+                    <td className={`${td} hidden sm:table-cell whitespace-nowrap`}>{short(x.submitted)}</td><td className={`${td} text-right`}>{x.days ?? '—'}</td>
                     <td className={td}><Tag t={x.status} />{x.status === 'Approved' && x.approved ? <span className="ml-2 text-xs text-gray-500">{short(x.approved)}</span> : null}</td>
                   </tr>
                 ))}
@@ -76,7 +76,7 @@ export default function PermitDesk() {
       <div className="grid lg:grid-cols-2 gap-5 items-start">
         <section>
           <Head title="Inspections this week" link="Open inspections" to="/projects?tab=inspections" />
-          <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
+          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             {d.inspections.length === 0 ? <p className="px-4 py-6 text-sm text-gray-400">Nothing scheduled this week.</p> : (
               <table className="w-full text-sm">
                 <thead><tr className="bg-gray-50 border-b border-gray-200"><th className={th}>Job</th><th className={th}>Inspection</th><th className={th}>Date</th><th className={th}>Result</th></tr></thead>
