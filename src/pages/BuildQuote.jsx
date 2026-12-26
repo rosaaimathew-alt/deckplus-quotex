@@ -1161,8 +1161,47 @@ export default function BuildQuote() {
                     onChange={e => setPkgSetup(cur => ({ ...cur, show: e.target.checked }))} />
                 </label>
               </div>
-              <div className="overflow-x-auto px-2 pb-3">
-                <table className="w-full text-sm min-w-[40rem] table-fixed">
+              {/* Phones: one card per option, so nothing scrolls sideways */}
+              <div className="sm:hidden p-3 space-y-2">
+                {cols.map(k => {
+                  const o = k === 'better' ? better : opt(k)
+                  const pick = pickOf(k)
+                  return (
+                    <div key={k} className={`rounded-lg p-3 space-y-2 ${k === 'better' ? 'border-2 border-[var(--brand-500)] bg-[var(--brand-50)]' : 'border border-gray-200'}`}>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p><span className="text-sm font-bold text-[var(--brand-700)]">{label[k]}</span>
+                          <span className="ml-2 text-xs text-gray-500">{k === 'better' ? 'Your quote' : k === 'good' ? 'One step down' : 'One step up'}</span></p>
+                        <p className="text-right">
+                          {k === 'better'
+                            ? <span className="font-bold text-gray-900">${money2(better ? better.total : subtotal)}</span>
+                            : o ? <><span className="font-bold text-gray-900">${money2(o.total)}</span>
+                                <span className="block text-xs text-gray-500">{o.total < (better?.total || 0) ? '−' : '+'}${money2(Math.abs(o.total - (better?.total || 0)))}</span></>
+                            : <span className="text-xs text-gray-400">Not offered</span>}
+                        </p>
+                      </div>
+                      {k === 'better' ? (
+                        <p className="text-sm text-gray-700">{deckName(pkgDeck.collKey)}{hasRail ? ` · ${railName(pkgDeck.rail)}` : ''}</p>
+                      ) : (
+                        <>
+                          <select aria-label={`${label[k]} decking`} value={pick.collKey || ''} onChange={e => setPick(k, { collKey: e.target.value || null })}
+                            className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm bg-white">
+                            <option value="">Decking: not offered</option>
+                            {DECKING_CHOICES.map(c => <option key={c} value={c}>{deckName(c)}</option>)}
+                          </select>
+                          {hasRail && (
+                            <select aria-label={`${label[k]} railing`} value={pick.rail || ''} onChange={e => setPick(k, { rail: e.target.value })}
+                              className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm bg-white">
+                              {RAIL_CHOICES.map(c => <option key={c} value={c}>{railName(c)}</option>)}
+                            </select>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+              <div className="hidden sm:block px-2 pb-3">
+                <table className="w-full text-sm table-fixed">
                   <thead>
                     <tr>
                       <th className="w-20" />

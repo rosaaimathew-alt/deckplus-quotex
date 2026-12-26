@@ -42,12 +42,12 @@ export default function Hub({ title, subtitle, tabs, actions = null, defaultTab,
   if (layout === 'rail') return (
     <div className="min-h-full flex flex-col sm:flex-row">
       <nav aria-label={`${title} views`}
-        className="no-print shrink-0 border-b sm:border-b-0 border-gray-200 flex sm:flex-col gap-1 p-2 sm:pl-5 sm:pr-0 sm:pt-6 sm:w-[124px] sm:sticky sm:top-0 sm:self-start">
+        className="no-print shrink-0 border-b sm:border-b-0 border-gray-200 flex flex-wrap sm:flex-nowrap sm:flex-col gap-1 p-2 sm:pl-5 sm:pr-0 sm:pt-6 sm:w-[124px] sm:sticky sm:top-0 sm:self-start">
         {visible.map(t => {
           const on = t.key === current.key
           return (
             <button key={t.key} onClick={() => setActive(t.key)} aria-current={on ? 'page' : undefined} title={t.hint || t.label}
-              className={`relative flex-1 min-w-0 sm:flex-none sm:w-full flex flex-col items-center gap-1 px-1 py-2.5 rounded-lg text-sm transition-colors ${
+              className={`relative flex-auto sm:flex-none sm:w-full flex flex-col items-center gap-1 px-2.5 sm:px-1 py-2.5 rounded-lg text-sm whitespace-nowrap transition-colors ${
                 on ? 'bg-[var(--brand-50)] text-[var(--brand-800)] font-semibold' : 'text-gray-600 font-medium hover:bg-gray-100 hover:text-gray-900'
               }`}>
               {t.label}
@@ -68,12 +68,14 @@ export default function Hub({ title, subtitle, tabs, actions = null, defaultTab,
       <div className="no-print max-w-7xl w-full mx-auto px-4 sm:px-6 pt-5 sm:pt-6 flex items-center gap-x-4 gap-y-3 flex-wrap">
         <h1 className="qx-title text-2xl font-bold text-gray-900 leading-tight">{title}</h1>
         {visible.length > 1 && (
-          <nav className="inline-flex max-w-full overflow-x-auto rounded-lg border border-gray-300 bg-white divide-x divide-gray-200" aria-label={`${title} views`}>
+          // Never scrolls sideways: on a phone the switch takes the whole row,
+          // the views share it, and on the narrowest screens they wrap.
+          <nav className="flex flex-wrap w-full sm:w-auto max-w-full rounded-lg border border-gray-300 bg-white divide-x divide-gray-200 overflow-hidden" aria-label={`${title} views`}>
             {visible.map(t => {
               const on = t.key === current.key
               return (
                 <button key={t.key} onClick={() => setActive(t.key)} aria-current={on ? 'page' : undefined} title={t.hint || undefined}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 text-sm whitespace-nowrap transition-colors ${
+                  className={`flex flex-auto sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3.5 py-1.5 text-[13px] sm:text-sm whitespace-nowrap transition-colors ${
                     on ? 'bg-[var(--brand-50)] text-[var(--brand-800)] font-semibold' : 'text-gray-600 font-medium hover:bg-gray-50 hover:text-gray-900'
                   }`}>
                   {t.label}
