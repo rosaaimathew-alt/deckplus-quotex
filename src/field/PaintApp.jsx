@@ -312,10 +312,10 @@ export function PaintJobsList() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold text-gray-900">Jobs</h1>
-      <div className="flex border-b border-gray-200 overflow-x-auto" role="tablist">
+      <div className="flex border-b border-gray-200" role="tablist">
         {STATUS_TABS.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={`flex-1 px-1 h-11 text-[13px] font-semibold whitespace-nowrap border-b-2 -mb-px ${tab === k ? 'border-[var(--brand-600)] text-[var(--brand-700)]' : 'border-transparent text-gray-500'}`}>
+            className={`flex-1 min-w-0 px-1 h-11 text-[13px] leading-tight font-semibold border-b-2 -mb-px ${tab === k ? 'border-[var(--brand-600)] text-[var(--brand-700)]' : 'border-transparent text-gray-500'}`}>
             {label} <span className="font-normal">{counts[k]}</span>
           </button>
         ))}

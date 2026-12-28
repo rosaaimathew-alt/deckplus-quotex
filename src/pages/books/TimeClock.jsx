@@ -7,7 +7,7 @@
 // What to look at is marked on the painter's line: a day that ended at 4:30
 // because they didn't clock out at the job, a stretch with no location (the
 // app was closed), a location check away from the job.
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Download, Loader2 } from 'lucide-react'
 import StatCard from '../../components/StatCard'
@@ -110,7 +110,7 @@ export default function TimeClock() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="p-4 sm:p-6 lg:px-8 max-w-[1500px] space-y-5">
       <PageHead title="Time clock">
         <button className={btnHead} onClick={download} disabled={!rows.length}><Download size={16} /> Download for payroll</button>
       </PageHead>
@@ -139,13 +139,13 @@ export default function TimeClock() {
             <StatCard label="Gaps in location" value={gaps} tone={gaps ? 'text-amber-700' : 'text-gray-900'} sub="45+ minutes, app closed" />
           </div>
 
-          <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
+          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs font-semibold text-gray-500 border-b border-gray-200">
                   <th className="px-4 py-3">Painter</th>
                   {days.map(d => (
-                    <th key={d} className="px-2 py-3 text-right whitespace-nowrap">
+                    <th key={d} className="hidden lg:table-cell px-2 py-3 text-right whitespace-nowrap">
                       <button onClick={() => setDay(day === d ? '' : d)} className={`hover:text-gray-900 ${day === d ? 'text-[var(--brand-700)] underline' : ''}`}>{dayName(d)}</button>
                     </th>
                   ))}
@@ -157,16 +157,33 @@ export default function TimeClock() {
                 {rows.map(w => {
                   const notes = [w.open && 'clocked in now', w.autoOuts && `${w.autoOuts}× ended at 4:30`, w.gaps && `${w.gaps} gap${w.gaps > 1 ? 's' : ''}`,
                     w.offSite && `${w.offSite} check${w.offSite > 1 ? 's' : ''} away`, w.refusedOuts && `${w.refusedOuts} clock out${w.refusedOuts > 1 ? 's' : ''} refused`].filter(Boolean)
+                  const pick = () => setWho(who === w.userId ? null : w.userId)
+                  const tone = who === w.userId ? 'bg-[var(--brand-50)]' : 'hover:bg-gray-50'
                   return (
-                    <tr key={w.userId || w.worker} onClick={() => setWho(who === w.userId ? null : w.userId)}
-                      className={`border-b border-gray-100 cursor-pointer ${who === w.userId ? 'bg-[var(--brand-50)]' : 'hover:bg-gray-50'}`}>
+                    <Fragment key={w.userId || w.worker}>
+                    <tr onClick={pick} className={`lg:border-b border-gray-100 cursor-pointer ${tone}`}>
                       <td className="px-4 py-3">
                         <p className="font-semibold text-gray-900">{w.worker}</p>
                         {notes.length > 0 && <p className="text-xs text-amber-700">{notes.join(' · ')}</p>}
                       </td>
-                      {days.map(d => <td key={d} className="px-2 py-3 text-right tabular-nums text-gray-700">{w.days[d] ? hm(w.days[d]) : <span className="text-gray-300">–</span>}</td>)}
-                      <td className="px-4 py-3 text-right tabular-nums font-bold text-gray-900">{hm(w.total)}</td>
+                      {days.map(d => <td key={d} className="hidden lg:table-cell px-2 py-3 text-right tabular-nums text-gray-700">{w.days[d] ? hm(w.days[d]) : <span className="text-gray-300">–</span>}</td>)}
+                      <td className="px-4 py-3 text-right align-top lg:align-middle tabular-nums font-bold text-gray-900">{hm(w.total)}</td>
                     </tr>
+                    {/* Phones and tablets: the week as a strip under the name, so nothing scrolls sideways */}
+                    <tr onClick={pick} className={`lg:hidden border-b border-gray-100 cursor-pointer ${tone}`}>
+                      <td colSpan={2} className="px-3 pb-3">
+                        <div className="grid grid-cols-7 gap-1 text-center tabular-nums">
+                          {days.map(d => (
+                            <button key={d} type="button" onClick={e => { e.stopPropagation(); setDay(day === d ? '' : d) }}
+                              className={`rounded py-1 ${day === d ? 'bg-[var(--brand-100)] text-[var(--brand-800)]' : 'bg-gray-50 text-gray-700'}`}>
+                              <span className="block text-[10px] font-semibold text-gray-500">{dayName(d, { weekday: 'short' })}</span>
+                              <span className="block text-[11px] sm:text-xs">{w.days[d] ? hm(w.days[d]) : <span className="text-gray-300">–</span>}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                    </Fragment>
                   )
                 })}
               </tbody>
