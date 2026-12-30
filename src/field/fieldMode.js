@@ -5,8 +5,10 @@
 // done in the field ever gets out of step with the desktop tools.
 //
 // Who sees what:
-//   • Desktop / tablet (≥ 768px): always the full app on '/'. Field mode is
-//     still reachable at /field if someone wants it.
+//   • Desktop (≥ 768px): always the full app on '/'. Field mode is still
+//     reachable at /field if someone wants it.
+//   • iPad / tablet: opens in the full app; the Field mode button is in the
+//     menu, and someone who picks it stays in Field mode on that tablet.
 //   • Phone: a PM lands in field mode by default; everyone else lands in the
 //     full app. Either can flip with one button, and the choice is remembered
 //     on that phone.
@@ -46,6 +48,18 @@ export function useIsPhone() {
   return phone
 }
 
+// iPad or another touch tablet (wider than a phone). iPadOS reports itself as
+// a Mac, so it is told apart by its touch screen.
+const isTablet = () => {
+  if (typeof navigator === 'undefined') return false
+  if (/iPad|Android(?!.*Mobile)|Tablet/i.test(navigator.userAgent)) return true
+  return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1
+}
+export function useIsTablet() {
+  const phone = useIsPhone()
+  return !phone && isTablet()
+}
+
 // Roles that can switch to it at all (managers like to see what PMs see).
 export const canUseField = (role) => role === 'pm' || role === 'manager'
 
@@ -53,9 +67,11 @@ export const canUseField = (role) => role === 'pm' || role === 'manager'
 export function useFieldHome() {
   const role = useStore(s => s.role || 'manager')
   const phone = useIsPhone()
+  const tablet = useIsTablet()
   if (role === 'paint') return true          // the paint PM only ever gets Field mode
-  if (!phone || !canUseField(role)) return false
+  if (!(phone || tablet) || !canUseField(role)) return false
   const pref = readViewPref()
+  if (tablet) return pref === 'field'        // a tablet opens Field mode only when picked
   if (pref === 'full') return false
   if (pref === 'field') return true
   return FIELD_ROLES.has(role)

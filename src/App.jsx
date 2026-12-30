@@ -27,7 +27,7 @@ import { openTodoCount } from './lib/todos'
 import { DEMO, resetDemo } from './demo'
 import PushCard from './components/PushCard'
 import MailboxNudge from './components/MailboxNudge'
-import { useIsPhone, canUseField, setViewPref } from './field/fieldMode'
+import { useIsPhone, useIsTablet, canUseField, setViewPref } from './field/fieldMode'
 
 const ROLE_LABEL = { sales: 'Sales', pm: 'Project manager', manager: 'Manager' }
 
@@ -156,7 +156,8 @@ export default function AppShell() {
   const { destinations, can, role } = useNav()
   const badges = useBadges()
   const isPhone = useIsPhone()
-  const showFieldSwitch = isPhone && canUseField(role)
+  const isTablet = useIsTablet()
+  const showFieldSwitch = (isPhone || isTablet) && canUseField(role)
   const isDark = theme === 'dark'
   const closeSidebar = () => setSidebarOpen(false)
   const autoExpireStaleSent = useStore(s => s.autoExpireStaleSent)
