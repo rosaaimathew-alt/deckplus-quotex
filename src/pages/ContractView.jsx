@@ -446,7 +446,15 @@ export default function ContractView() {
         isSmallContract: true,   // two parties (client + Deck Plus); no GC link
       }
       const post = async (body) => {
-        const res  = await fetch(`/api/sign/create`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+        // A dropped connection ("Failed to fetch") gets one quiet retry, then a plain message.
+        const send = () => fetch(`/api/sign/create`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+        let res
+        try { res = await send() } catch {
+          await new Promise(r => setTimeout(r, 1500))
+          try { res = await send() } catch {
+            throw new Error("Couldn't reach Deck Plus. Check the internet connection and press Create signing links again.")
+          }
+        }
         const text = await res.text()
         let result
         try { result = JSON.parse(text) } catch { throw new Error(`Server returned non-JSON (HTTP ${res.status}): ${text.slice(0, 300)}`) }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { rangeText, DEPOSIT_PCT } from '../lib/priceRange'
+import { rangeText } from '../lib/priceRange'
 import PackageChoices from '../components/PackageChoices'
 import ProposalSign from '../components/ProposalSign'
 
@@ -229,9 +229,7 @@ export default function PublicProposal() {
           <div style={{ background: TINT, border: `1px solid ${FAINT}`, borderRadius: 8, padding: '16px 18px', marginTop: 26, fontSize: 12, color: SOFT, lineHeight: 1.7 }}>
             <p style={{ margin: '0 0 8px', fontWeight: 600, color: INK }}>Terms &amp; Conditions</p>
             <p style={{ margin: '0 0 8px' }}>{expiry ? `This proposal is valid until ${expiry}.` : 'This proposal is valid for 30 days from the date above.'}</p>
-            <p style={{ margin: '0 0 8px' }}><strong style={{ color: INK }}>Payment:</strong> A {DEPOSIT_PCT}% deposit is required to schedule work. Progress payments will follow different stages of completion as labeled in a scope of work document drafted once the proposal has been accepted.</p>
             <p style={{ margin: '0 0 8px' }}><strong style={{ color: INK }}>Site Conditions:</strong> Pricing is based on normal site conditions. Any unforeseen conditions may result in additional costs with prior written approval.</p>
-            <p style={{ margin: '0 0 8px' }}><strong style={{ color: INK }}>Warranty:</strong> All projects include a standard 1-year warranty on materials and a 5-year structural warranty.</p>
             <p style={{ margin: '0 0 4px', fontWeight: 600, color: INK }}>Addendums</p>
             <p style={{ margin: 0 }}>Any changes resulting in additional charges must be paid at the time of the change. If the inspector requires engineering, it will result in an additional charge.</p>
           </div>
